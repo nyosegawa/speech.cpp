@@ -17,6 +17,7 @@ from nemo.collections.asr.models import ASRModel
 NEMO = importlib.metadata.version("nemo-toolkit")
 # The environment the scripts run in: haas/'s, the one that holds Haas-ASR, or this folder's.
 ENVIRONMENT = "haas" if importlib.util.find_spec("haas_asr") else None
+# The checkpoints that transcribe() runs whole, which dump.py dumps.
 MODELS = {
     "parakeet-tdt_ctc-0.6b-ja": {
         "repository": "nvidia/parakeet-tdt_ctc-0.6b-ja",
@@ -61,6 +62,23 @@ MODELS = {
         "size": 2464122880,
         "sha256": "c03ff845976a8eb31f5ee6a653dd5f2cf471d4f416730b59c2c2d249820b337d",
         "environment": "haas",
+    },
+}
+# The cache-aware streaming checkpoints, which dump_streaming.py runs chunk by chunk; dump.py runs the others whole.
+STREAMING_MODELS = {
+    "nemotron-3.5-asr-streaming-0.6b": {
+        "repository": "nvidia/nemotron-3.5-asr-streaming-0.6b",
+        "revision": "ea30d66debe3740a08b573244286791d423d6b3e",
+        "file": "nemotron-3.5-asr-streaming-0.6b.nemo",
+        "size": 2368284501,
+        "sha256": "210214ed94039bf6bfbb9a047c7fa289628db75b103e2bf6381fa78285436a74",
+    },
+    "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": {
+        "repository": "dena-ai/nemotron-3.5-asr-streaming-0.6b-ja-dialogue",
+        "revision": "066a05795cf1286cf4ecb14a0bc9d449c1390ea9",
+        "file": "nemotron-3.5-asr-streaming-0.6b-ja-dialogue.nemo",
+        "size": 2553047040,
+        "sha256": "a1c2e63cf94f00b70f93957f574c5a80cc01fa8d1d44903c68818331538cdff6",
     },
 }
 
