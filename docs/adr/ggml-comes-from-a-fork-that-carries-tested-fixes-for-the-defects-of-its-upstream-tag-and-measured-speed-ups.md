@@ -252,8 +252,10 @@ The alternatives were turned down:
 - Metal staging the operands of an F16 or quantized matrix in float where the activations ask, as for an F32 matrix.
   The scale keeps the speed of half precision on the tensor API, where float staging took 1.5 to 2 times as long, and
   loses nothing the CPU keeps: its products of quantized matrices quantize the activations to eight bits.
-- Vulkan scaling the activations as Metal does. Its matrix shaders read B in a dozen variants, against one switch to the
-  scalar shaders that already stage float for an F32 matrix.
+- Vulkan scaling the activations as Metal does, which would keep the cooperative matrices. Its matrix shaders read B in
+  a dozen variants, against one switch to the scalar shaders that already stage float for an F32 matrix, which costs
+  NVIDIA's GPUs about a tenth of a prompt's speed: on an RTX 2080 Qwen3-ASR 1.7B Q8_0 recognized 12.8 s in 0.55 s
+  against 0.49 s (2026-11-29).
 - RE-USE's activations scaled down before its projection in speech.cpp. The defect would stay for every other graph.
 - Mamba-1 written with ggml's operations, with an SSM_SCAN of Mamba-1 on Vulkan and a faster one on Metal. The
   operations would still pass every step's activations through memory between them, and the backward direction would

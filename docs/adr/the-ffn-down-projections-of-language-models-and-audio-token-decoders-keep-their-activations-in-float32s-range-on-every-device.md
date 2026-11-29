@@ -66,6 +66,11 @@ The alternatives were turned down:
 ## Consequences
 
 Products that ask keep their results on Metal bit for bit while their activations stay within 32768, which covers every
-official model above; past it, they are scaled where they overflowed before. On Vulkan they move off the cooperative
-matrix kernels to the scalar shaders where no q8_1 kernel takes their matrix. On the CPU an F16 model's down projections
-are computed in float, which changes their results by rounding.
+official model above: the audio of Drama-3 Q4_K, Qwen3-TTS 0.6B Q8_0 and Irodori-TTS v4.1 F16 and Q8_0 stayed the
+same bit for bit (Apple M5, 2026-11-29); past it, they are scaled where they overflowed before. On Vulkan they move off
+the cooperative matrix kernels to the scalar shaders where no q8_1 kernel takes their matrix, which on a GPU with
+NVIDIA's cooperative matrix 2 is every quantized type, and its prompts slow by about a tenth: on an RTX 2080,
+Qwen3-ASR 1.7B Q8_0 recognized 12.8 s in 0.55 s against 0.49 s, Qwen3-TTS 0.6B Q8_0 gave its first audio in 31 ms
+against 28 ms, and Irodori-TTS v4.1 F16's first audio stayed at 0.78 s (2026-11-29). A device's first run compiles the
+new pipelines, which took Drama-3-Japanese's first audio there to 16.7 s once. On the CPU an F16 model's down
+projections are computed in float, which changes their results by rounding.
