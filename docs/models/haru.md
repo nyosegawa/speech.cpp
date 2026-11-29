@@ -43,10 +43,9 @@ F16 lies as close to the official float32 as the official MLX code in float32 do
 8-bit and bfloat16 models. Q6_K and below lie further than the official 8-bit model, and Q4_K's text breaks: with
 `speak_first` and no card it writes runs of punctuation and stray characters where F16 and Q8_0 speak sentences.
 
-- **On the CPU use Q8_0.** F16 runs at RTFx 0.6 on an Apple M5's CPU and 0.21 on an i9-9900K, too slow to keep up,
-  and on an ARM CPU, such as a Mac's, its products are added in half precision, which overflows on a conversation with
-  a card and a voice and stops it with `device`. The CPU also rounds Q8_0's inputs to 8 bits, which
-  takes it further from the official model than on a GPU (20.3 dB of the hidden state).
+- **On the CPU use Q8_0.** F16 runs at RTFx 0.6 on an Apple M5's CPU and 0.21 on an i9-9900K, too slow to keep up.
+  The CPU also rounds Q8_0's inputs to 8 bits, which takes it further from the official model than on a GPU (20.3 dB
+  of the hidden state).
 - **On a GPU of 8 GB** a conversation of 60 minutes holds 1.7 GB of keys and values beside the weights: with nothing
   else on the GPU, Q8_0 needs `--max-seconds 600` or less and Q4_K holds the full hour, and other programs' memory
   leaves less ([A conversation](#a-conversation)).
