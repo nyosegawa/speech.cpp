@@ -70,6 +70,12 @@ that fail on the tag on an Apple M5, an RTX 2080 or MoltenVK:
   became inf. NVIDIA NemotronLabs RE-USE's activations reach 7.07e4 before its output projection, so its network's
   output held NaN on Metal and lay at -4.9 to -21 dB from the official's on Vulkan through MoltenVK, where the CPU gave
   109 dB (Apple M5, 2026-11-01), and its convolutions lay 51 to 61 dB from the official's on an RTX 2080.
+- **Products of F16 and quantized matrices staged in half.** The same request left Metal's `kernel_mul_mm` staging the
+  F32 activations of an F16 or quantized matrix in half precision on both of its paths, and Vulkan's fp16, coopmat and
+  coopmat2 shaders likewise, and Vulkan, as CUDA, refused a MUL_MAT_ID that asks for it; only Metal's MUL_MAT_ID scaled
+  such activations, by a power of two. The CPU converted the activations of an F16 matrix to F16 and, on NEON with FP16
+  arithmetic, summed the products in half precision. The inputs of a language model's FFN down projections pass 65504:
+  Drama-3-Japanese's prompts, whose inputs reach 86,682, gave logits that were not finite on Metal (2026-11-29).
 - **Vulkan's row-wise operations past 512 rows.** Vulkan dispatches NORM, L2_NORM, SUM_ROWS, MEAN, CUMSUM and
   RMS_NORM_BACK 512 rows to a row of workgroups once a tensor has more rows, and their shaders wrote the rows past the
   tensor's last into the memory after the output whenever the rows were no multiple of 512. A driver that drops writes
@@ -142,12 +148,18 @@ in 32.0 s on Metal; with MAMBA1 in 15.1 s, and with the convolution below as wel
   4.95 against 5.01, and 69 s recognized by Qwen3-ASR 0.6B Q8_0 in 2.41 against 2.39 s and by
   parakeet-tdt_ctc-0.6b-ja F16 in 1.44 against 1.45 s. On the RTX 5090, a run of the twenty sentences took about 24 s
   with robustness kept, as without it.
-- **Metal and Vulkan multiply an F32 matrix by F32 activations in float where the activations ask for it** with
-  ggml's own `ggml_prec_set_src(t, GGML_PREC_F32, 1)`, staging both operands as float on Metal's simdgroup and
-  tensor-API paths and in Vulkan's scalar shader on every device, as the CPU multiplies them; every other product is
-  computed as in ggml. A family whose activations pass what half precision holds asks for it on its products, as
-  SEMamba does. On an Apple M5 (2026-11-01) such a product takes 1.5 to 2 times as long on the tensor API (1024^3: 0.48
-  to 0.98 ms), 0.84 to 0.92 times on the simdgroup path and 1.07 to 1.22 times on Vulkan through MoltenVK.
+- **Every backend keeps F32 activations in their range where they ask for it** with ggml's own
+  `ggml_prec_set_src(t, GGML_PREC_F32, 1)`, for every matrix type; every other product is computed as in ggml. An F32
+  matrix is multiplied in float, both operands staged as float on Metal's simdgroup and tensor-API paths and in Vulkan's
+  scalar shader on every device, as the CPU multiplies them. Metal scales the activations of a matrix it stages in half
+  precision, F16 or quantized, by the power of two that brings them within 32768, as ggml's MUL_MAT_ID does, and the
+  products back, which is exact and leaves activations within 32768 as they were. Vulkan keeps them on q8_1 for a matrix
+  whose q8_1 kernel does not read the blocks' sums, and otherwise multiplies them in the scalar shaders that stage both
+  operands in float, for MUL_MAT and MUL_MAT_ID. The CPU multiplies an F16 matrix by them in float. A family whose
+  activations pass what half precision holds asks for it on its products, as
+  `the-ffn-down-projections-of-language-models-and-audio-token-decoders-keep-their-activations-in-float32s-range-on-every-device.md`
+  says. On an Apple M5 (2026-11-01) an F32 product that asks takes 1.5 to 2 times as long on the tensor API (1024^3:
+  0.48 to 0.98 ms), 0.84 to 0.92 times on the simdgroup path and 1.07 to 1.22 times on Vulkan through MoltenVK.
 - **Vulkan convolves with an F32 kernel in float, in the scalar shader on every device**, as it convolves on a device
   without cooperative matrices; an F16 kernel keeps the cooperative matrix shaders. A convolution has nothing its
   operands can ask with, and speech.cpp's one F32 kernel, SEMamba's, needs float. On an RTX 2080 (2026-11-01) SEMamba's
@@ -194,6 +206,7 @@ in 32.0 s on Metal; with MAMBA1 in 15.1 s, and with the convolution below as wel
   | the allocator plans a graph wired otherwise again | `test-gallocr-topology`: two graphs of as many nodes and leafs and the same sizes, wired otherwise, allocated one after the other with one allocator, on the CPU and Metal | the tag's `ggml_gallocr_alloc_graph()` plans such a graph again |
   | a depthwise convolution of one position per channel takes the kernel's layout | `test-backend-ops -o CONV_2D_DW`: inputs [1, 1, 64] by 3x3 and [1, 1, 1024] by 9x9 with a channel-fastest kernel, in F32 and F16, on Metal and Vulkan | the tag passes those cases |
   | F32 products in float where the activations ask for it, on Metal and Vulkan | `test-backend-ops -o MUL_MAT`: F32 by F32 whose src1 asks for `GGML_PREC_F32`, with values of 6.6e4 to 7.2e4 in the activations (128 to 64 at 151*81 and 251*161 positions, 129x77x1000, 1024x192x288) and in the matrix (129x77x1000), on Metal with and without the tensor API and on Vulkan | the tag passes those cases |
+  | activations that ask for F32 keep their range in products of F16 and quantized matrices, on Metal, Vulkan and the CPU | `test-backend-ops -o MUL_MAT -p src1_prec=f32` and `-o MUL_MAT_ID -p amax=100000`: F16, Q8_0, Q6_K, Q5_K, Q4_K, IQ4_NL and IQ3_XXS matrices of 2048x512 by activations of 6.6e4 to 1e5 at 1 to 363 rows, and 8 of 32 experts of them over 64 tokens, on Metal with and without the tensor API and on Vulkan | the tag passes those cases on Metal, Vulkan and the CPU |
   | Vulkan's convolutions of an F32 kernel in float | `test-backend-ops -o CONV_2D`: an F32 kernel with values of 6.6e4 to 7.2e4 in the input (64 to 64 channels over 323 by 403, 8 to 17 over 19 by 17) and in the kernel (the latter), on Vulkan on a device with cooperative matrices, such as the RTX 2080 | the tag passes those cases |
   | Vulkan's row-wise operations bounded | `test-backend-ops` NORM, RMS_NORM_BACK, L2_NORM, SUM_ROWS, MEAN and CUMSUM of rows of 64 with 513 rows, 513 over three dimensions and 40411, on Vulkan under a driver that writes outside a descriptor's range, such as MoltenVK | the tag passes those cases |
   | Mamba-1 as one operation (speed-up) | `test-backend-ops -o MAMBA1`: d_inner 256 at 251 tokens of 161 and 481 sequences and 161 and 481 tokens of 251, each way, sequences of 1 and 5 steps, and d_inner 128 and 512 on Metal, on Metal and Vulkan | the tag has an operation of Mamba-1 that SEMamba's graph can take, as fast on Metal and Vulkan |
@@ -236,6 +249,11 @@ The alternatives were turned down:
   product for it, for Vulkan's accumulation, so it would be every product again.
 - F32 products staged in half everywhere, for the speed of the tensor API and the cooperative matrices. Half loses the
   values past 65504, which RE-USE's activations reach.
+- Metal staging the operands of an F16 or quantized matrix in float where the activations ask, as for an F32 matrix.
+  The scale keeps the speed of half precision on the tensor API, where float staging took 1.5 to 2 times as long, and
+  loses nothing the CPU keeps: its products of quantized matrices quantize the activations to eight bits.
+- Vulkan scaling the activations as Metal does. Its matrix shaders read B in a dozen variants, against one switch to the
+  scalar shaders that already stage float for an F32 matrix.
 - RE-USE's activations scaled down before its projection in speech.cpp. The defect would stay for every other graph.
 - Mamba-1 written with ggml's operations, with an SSM_SCAN of Mamba-1 on Vulkan and a faster one on Metal. The
   operations would still pass every step's activations through memory between them, and the backward direction would
