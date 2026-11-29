@@ -69,8 +69,12 @@ Products that ask keep their results on Metal bit for bit while their activation
 official model above: the audio of Drama-3 Q4_K, Qwen3-TTS 0.6B Q8_0 and Irodori-TTS v4.1 F16 and Q8_0 stayed the
 same bit for bit (Apple M5, 2026-11-29); past it, they are scaled where they overflowed before. On Vulkan they move off
 the cooperative matrix kernels to the scalar shaders where no q8_1 kernel takes their matrix, which on a GPU with
-NVIDIA's cooperative matrix 2 is every quantized type, and its prompts slow by about a tenth: on an RTX 2080,
-Qwen3-ASR 1.7B Q8_0 recognized 12.8 s in 0.55 s against 0.49 s, Qwen3-TTS 0.6B Q8_0 gave its first audio in 31 ms
-against 28 ms, and Irodori-TTS v4.1 F16's first audio stayed at 0.78 s (2026-11-29). A device's first run compiles the
+NVIDIA's cooperative matrix 2 is every quantized type, and its prompts slow, the more the longer they are: on an RTX
+2080, Qwen3-ASR 1.7B Q8_0 recognized 12.8 s in 0.55 s against 0.49 s, Qwen3-TTS 0.6B Q8_0 gave its first audio in 31 ms
+against 28 ms, and Irodori-TTS v4.1 F16's first audio stayed at 0.78 s (2026-11-29). In speech-bench on the same
+machine against builds without the request (2026-11-30), Qwen3-ASR's RTFx in Q8_0 over 500 utterances of Common Voice
+fell from 49 to 40 with the 0.6B model and from 25 to 21 with the 1.7B, and Qwen3-TTS's first audio of its three long
+sentences came after 0.07 to 0.08 s against 0.04 s with the 0.6B model and after 0.10 to 0.11 s against 0.05 s with the
+1.7B, its RTFx within 3%. A device's first run compiles the
 new pipelines, which took Drama-3-Japanese's first audio there to 16.7 s once. On the CPU an F16 model's down
 projections are computed in float, which changes their results by rounding.

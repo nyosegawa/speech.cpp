@@ -208,31 +208,32 @@ Every stage of each port is compared with tensors dumped from the official imple
 official text on every check input in F32 and F16.
 
 Measured with [speech-bench](https://github.com/nyosegawa/speech-bench) on an Apple M5 (Metal) on 2026-10-16 and an
-RTX 2080 (Vulkan) on 2026-10-14 and 16, one request at a time. Speech: 20 Japanese sentences with seeds 1 and 2, three rounds, Irodori-TTS
-in the voice of one reference recording; the p50 time to first audio, the RTFx (the seconds of audio over the seconds
-they took, so larger is faster), and the CER of the speech as Qwen3-ASR 1.7B hears it. Drama 3 was measured on
-2026-10-16 with seeds 1 to 3, in the voice of one reference recording, with the RTX 2080 computing the experts of 35 of
-its 40 layers on the CPU.
+RTX 2080 (Vulkan) on 2026-10-14 and 16, one request at a time, and Qwen3-TTS, Drama 3 and Qwen3-ASR again on the RTX
+2080 on 2026-11-30 with 0.11.3's build. Speech: 20 Japanese sentences with seeds 1 and 2, three rounds, Irodori-TTS in
+the voice of one reference recording; the p50 time to first audio, the RTFx (the seconds of audio over the seconds they
+took, so larger is faster), and the CER of the speech as Qwen3-ASR 1.7B hears it. Drama 3 was measured with seeds 1
+to 3, in the voice of one reference recording, with the RTX 2080 computing the experts of 35 of its 40 layers on the CPU.
 
 | Model | Time to first audio, M5 / RTX 2080 | RTFx | CER |
 |---|---|---|---|
-| `qwen3-tts-0.6b`, Q8_0 | 0.029 s / 0.024 s | 3.7 / 5.2 | 8.1% / 6.0% |
-| `qwen3-tts-1.7b`, Q8_0 | 0.041 s / 0.032 s | 2.6 / 4.2 | 4.5% / 6.1% |
+| `qwen3-tts-0.6b`, Q8_0 | 0.029 s / 0.029 s | 3.7 / 5.0 | 8.1% / 8.5% |
+| `qwen3-tts-1.7b`, Q8_0 | 0.041 s / 0.041 s | 2.6 / 4.1 | 4.5% / 4.9% |
 | `irodori-tts-mf`, F16 | 0.16 s / 0.12 s | 9.0 / 18 | 6.1% / 6.4% |
 | `irodori-tts`, F16, 16 steps | 0.75 s / 0.52 s | 4.9 / 8.5 | 3.2% / 3.2% |
 | `irodori-tts-large`, Q8_0, 16 steps | 2.2 s / 1.25 s | 1.7 / 3.3 | 5.4% / 5.5% |
-| `drama-3`, Q4_K | 0.28 s / 0.58 s | 1.1 / 0.57 | 1.8% / 2.4% |
+| `drama-3`, Q4_K | 0.28 s / 0.57 s | 1.1 / 0.55 | 1.8% / 2.3% |
 
 Recognition: the 4,483 utterances of Common Voice 8.0's Japanese test set, trimmed to the voice, with the CER that
-accepts other spellings of the same words in parentheses, the same on both machines, and the p50 latency over the same
-utterances; parakeet-tdt-0.6b-v3 on 300 English utterances of FLEURS, three rounds.
+accepts other spellings of the same words in parentheses, the M5's, from which the RTX 2080's differs by 0.02 points at
+most, and the p50 latency over the same utterances; parakeet-tdt-0.6b-v3 on 300 English utterances of FLEURS, three
+rounds.
 
 | Model | CER on Common Voice ja | p50 latency, M5 / RTX 2080 |
 |---|---|---|
 | `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.9% (3.0%) | 0.025 s / 0.047 s |
 | `reazonspeech-v2`, Q8_0 | 12.0% (7.1%) | 0.049 s / 0.096 s |
-| `qwen3-asr-0.6b`, Q8_0 | 11.9% (7.0%) | 0.107 s / 0.072 s |
-| `qwen3-asr-1.7b`, Q8_0 | 9.5% (4.7%) | 0.257 s / 0.140 s |
+| `qwen3-asr-0.6b`, Q8_0 | 11.9% (7.0%) | 0.107 s / 0.081 s |
+| `qwen3-asr-1.7b`, Q8_0 | 9.5% (4.7%) | 0.257 s / 0.161 s |
 | `parakeet-tdt-0.6b-v3`, F16 | WER 8.8% on FLEURS en | 0.050 s / 0.083 s |
 | `haas-ja-v1.0`, Q8_0 | 4.4% (2.9%) on FLEURS ja | 0.042 s / 0.097 s |
 | `nemotron-3.5-transcribe`, IQ4_NL | 9.2% (5.3%) | 0.61 s / - |

@@ -254,8 +254,10 @@ The alternatives were turned down:
   loses nothing the CPU keeps: its products of quantized matrices quantize the activations to eight bits.
 - Vulkan scaling the activations as Metal does, which would keep the cooperative matrices. Its matrix shaders read B in
   a dozen variants, against one switch to the scalar shaders that already stage float for an F32 matrix, which costs
-  NVIDIA's GPUs about a tenth of a prompt's speed: on an RTX 2080 Qwen3-ASR 1.7B Q8_0 recognized 12.8 s in 0.55 s
-  against 0.49 s (2026-11-29).
+  NVIDIA's GPUs a prompt's speed, the more the longer it is: on an RTX 2080 Qwen3-ASR 1.7B Q8_0 recognized 12.8 s in
+  0.55 s against 0.49 s (2026-11-29), and in speech-bench Qwen3-ASR's RTFx in Q8_0 fell from 49 to 40 with the 0.6B
+  model and from 25 to 21 with the 1.7B, and Qwen3-TTS 1.7B's first audio of a long sentence came after 0.10 to 0.11 s
+  against 0.05 s (2026-11-30).
 - RE-USE's activations scaled down before its projection in speech.cpp. The defect would stay for every other graph.
 - Mamba-1 written with ggml's operations, with an SSM_SCAN of Mamba-1 on Vulkan and a faster one on Metal. The
   operations would still pass every step's activations through memory between them, and the backward direction would

@@ -135,15 +135,16 @@ Every stage is checked against the official implementation's tensors, on the CPU
 
 ## Speed
 
-speech-bench on 2026-10-16: the 20 sentences of its `prompts/speak-ja-JP.json` in a voice file of one reference of
-12.8 s, seeds 1 to 3, one request at a time through the worker, the Q4_K file; the medians of the three seeds. The
-voice's recordings run with the first request, and the later ones start from them. The RTFx is the seconds of audio over
-the seconds they took, so larger is faster, and the CER is of the speech as Qwen3-ASR 1.7B hears it, over the 60 takes.
+speech-bench, on the RTX 2080 on 2026-11-30 with 0.11.3 and on the other devices on 2026-10-16: the 20 sentences of
+its `prompts/speak-ja-JP.json` in a voice file of one reference of 12.8 s, seeds 1 to 3, one request at a time through
+the worker, the Q4_K file; the medians of the three seeds. The voice's recordings run with the first request, and the
+later ones start from them. The RTFx is the seconds of audio over the seconds they took, so larger is faster, and the CER
+is of the speech as Qwen3-ASR 1.7B hears it, over the 60 takes.
 
 | Device | Experts on the CPU | Time to first audio, p50 | Time to first audio, p90 | RTFx | CER | Memory |
 |---|---|---|---|---|---|---|
 | Apple M5 (32 GB), Metal | none | 0.28 s | 0.32 s | 1.1 | 1.8% | 19.6 GiB |
-| RTX 2080 (8 GB), Vulkan, i9-9900K | those of 35 of 40 layers | 0.58 s | 0.76 s | 0.57 | 2.4% | 6.9 GiB of the GPU's, 15.1 GiB of the CPU's |
+| RTX 2080 (8 GB), Vulkan, i9-9900K | those of 35 of 40 layers | 0.57 s | 0.78 s | 0.55 | 2.3% | 6.8 GiB of the GPU's, 15.2 GiB of the CPU's |
 | RTX 5090 (32 GB), Vulkan | none | 0.14 s | 0.16 s | 2.6 | 1.2% | 21.6 GiB of the GPU's |
 | H100 (80 GB), Vulkan | none | 0.12 s | 0.14 s | 2.6 | 1.5% | 21.7 GiB of the GPU's |
 
