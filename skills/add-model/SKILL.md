@@ -44,6 +44,10 @@ names keys, files and layouts.
 - The engine (`src/engines/<family>-engine.cpp`) declares the options the model takes, with defaults and ranges read
   from the file. An option without effect, or a value the model cannot compute, is refused with the option named, never
   ignored.
+- The FFN down projections of a transformer pretrained as a language model, or of one that predicts audio tokens one at
+  a time, multiply through `mul_mat_f32_activations()` (`mul_mat_id_f32_activations()` for experts): their inputs pass
+  half precision's 65504 at some tokens, in the official weights or in a fine-tune of them, and the GPUs' matrix kernels
+  stage activations in half precision otherwise. Any other product whose inputs reach that range does the same.
 
 ## 4. Checks
 

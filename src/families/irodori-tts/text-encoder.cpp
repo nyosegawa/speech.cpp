@@ -96,7 +96,7 @@ ggml_tensor * TextEncoder::modernbert(Graph & g, const std::vector<int32_t> & id
         h = layer_norm(x, b + "ffn_norm");
         ggml_tensor * act = ggml_gelu_erf(ctx, mul_mat(ctx, m_.tensor(b + "ffn_act"), h));
         h = ggml_mul(ctx, act, mul_mat(ctx, m_.tensor(b + "ffn_gate"), h));
-        x = ggml_add(ctx, x, mul_mat(ctx, m_.tensor(b + "ffn_down"), h));
+        x = ggml_add(ctx, x, mul_mat_f32_activations(ctx, m_.tensor(b + "ffn_down"), h));
         if (layers && l + 1 < layers_) layers->push_back(x);
     }
     x = layer_norm(x, "text.final_norm");
@@ -164,7 +164,7 @@ ggml_tensor * TextEncoder::t5gemma2(Graph & g, const std::vector<int32_t> & ids,
 
         h = rms_norm(x, b + "ffn_norm");
         h = ggml_mul(ctx, gelu_tanh(mul_mat(ctx, m_.tensor(b + "ffn_gate"), h)), mul_mat(ctx, m_.tensor(b + "ffn_up"), h));
-        x = ggml_add(ctx, x, rms_norm(mul_mat(ctx, m_.tensor(b + "ffn_down"), h), b + "ffn_post_norm"));
+        x = ggml_add(ctx, x, rms_norm(mul_mat_f32_activations(ctx, m_.tensor(b + "ffn_down"), h), b + "ffn_post_norm"));
         if (layers && l + 1 < layers_) layers->push_back(x);
     }
     x = rms_norm(x, "text.final_norm");
