@@ -7,6 +7,8 @@
 //
 // usage: fastconformer-streaming-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 
@@ -23,6 +25,20 @@
 using namespace fastconformer;
 
 namespace {
+
+std::vector<float> log_softmax(const std::vector<float> & logits, int classes) {
+    std::vector<float> out(logits.size());
+    for (size_t r = 0; r < logits.size() / (size_t) classes; r++) {
+        const float * row = &logits[r * classes];
+        double top = row[0];
+        for (int c = 1; c < classes; c++) top = std::max(top, (double) row[c]);
+        double sum = 0;
+        for (int c = 0; c < classes; c++) sum += std::exp((double) row[c] - top);
+        const double log_sum = top + std::log(sum);
+        for (int c = 0; c < classes; c++) out[r * classes + c] = (float) ((double) row[c] - log_sum);
+    }
+    return out;
+}
 
 std::vector<int64_t> ints(const Npy & npy) {
     std::vector<int64_t> out;
@@ -136,13 +152,63 @@ int main(int argc, char ** argv) {
                         g.output(prompted);
                         g.output(joint_input);
                         g.compute(backend, allocr);
+                        const std::vector<float> joint_frames_in = Graph::read(joint_input);
                         const Diff dp = compare(Graph::read(prompted), projected.f32);
                         print_diff("  " + language + " prompt", dp);
                         ok = ok && dp.snr_db > threshold_db;
+
+                        // The joint on NeMo's prompted frames and prediction outputs, at each of its evaluations. As in
+                        // the transducer check, whose bound this is, a wrong projection or activation falls far below.
+                        const Npy pred_output = read_npy((e.path() / "pred_output.npy").u8string());
+                        const Npy joint_frames = read_npy((e.path() / "joint_frames.npy").u8string());
+                        const Npy joint_steps = read_npy((e.path() / "joint_steps.npy").u8string());
+                        const Npy joint_output = read_npy((e.path() / "joint_output.npy").u8string());
+                        const int classes = (int) joint_output.shape[1];
+                        const int64_t evaluations = (int64_t) joint_frames.i32.size();
+                        Graph j;
+                        ggml_tensor * frames_in = ggml_get_rows(j.ctx(), j.input(joint_frames_in, joint_input->ne[0], joint_input->ne[1]),
+                                                                j.input(joint_frames.i32, evaluations));
+                        ggml_tensor * steps_in = recognizer.joint().project_prediction(
+                            j.ctx(), j.input(pred_output.f32, pred_output.shape[1], pred_output.shape[0]));
+                        steps_in = ggml_get_rows(j.ctx(), steps_in, j.input(joint_steps.i32, evaluations));
+                        ggml_tensor * logits = recognizer.joint().build(j.ctx(), frames_in, steps_in);
+                        j.output(logits);
+                        j.compute(backend, allocr);
+                        const std::vector<float> got = log_softmax(Graph::read(logits), classes);
+                        const Diff dj = compare(got, joint_output.f32);
+                        print_diff("  " + language + " joint log-probabilities", dj);
+                        ok = ok && dj.snr_db > 40;
                         // The decoding of NeMo's prompted output, whose tokens are NeMo's exactly.
-                        const Decoding decoding = recognizer.decoding(Graph::read(joint_input));
+                        const Decoding decoding = recognizer.decoding(joint_frames_in);
                         const std::vector<int32_t> ids = read_npy((e.path() / "ids.npy").u8string()).i32;
-                        const bool same_ids = decoding.ids == ids;
+                        bool same_ids = decoding.ids == ids;
+                        // Where the decodings part, NeMo's choice at that evaluation may be one whose margin over this
+                        // device's is smaller than the device's error in the log-probabilities of that evaluation: a near
+                        // tie, which the rounding of a GPU decides either way, reported and taken; any other parting fails.
+                        bool near_tie = false;
+                        if (!same_ids) {
+                            size_t first = 0;
+                            while (first < ids.size() && first < decoding.ids.size() && ids[first] == decoding.ids[first]) first++;
+                            const int blank = classes - 1;
+                            int64_t emitted = -1, at = -1;
+                            for (int64_t v = 0; v < evaluations && at < 0; v++) {
+                                const float * row = &joint_output.f32[(size_t) (v * classes)];
+                                if (std::max_element(row, row + classes) - row != blank && ++emitted == (int64_t) first) at = v;
+                            }
+                            if (at >= 0) {
+                                const float * want = &joint_output.f32[(size_t) (at * classes)];
+                                const float * ours = &got[(size_t) (at * classes)];
+                                const int64_t nemo_label = std::max_element(want, want + classes) - want;
+                                const int64_t our_label = std::max_element(ours, ours + classes) - ours;
+                                double error = 0;
+                                for (int c = 0; c < classes; c++) error = std::max(error, std::fabs((double) want[c] - ours[c]));
+                                const double margin = (double) want[nemo_label] - want[our_label];
+                                near_tie = our_label != nemo_label && margin < error;
+                                std::printf("    token %zu, at frame %d: NeMo's %lld leads this device's %lld by %.4f, its error there %.4f%s\n", first,
+                                            joint_frames.i32[(size_t) at], (long long) nemo_label, (long long) our_label, margin, error,
+                                            near_tie ? ": a near tie" : "");
+                            }
+                        }
                         const JsonValue meta = parse_json(dump_text(e.path() / "meta.json"));
                         const JsonValue * stripped = meta.member("text_stripped");
                         if (!stripped) throw std::runtime_error((e.path() / "meta.json").u8string() + " lacks text_stripped");
@@ -152,7 +218,7 @@ int main(int argc, char ** argv) {
                                     same_ids ? "NeMo's" : "NOT NeMo's", text == expected ? "NeMo's" : "NOT NeMo's",
                                     found.empty() ? "none" : found[0].c_str());
                         if (text != expected) std::printf("    ours: %s\n    NeMo: %s\n", text.c_str(), expected.c_str());
-                        ok = ok && same_ids && text == expected;
+                        ok = ok && ((same_ids && text == expected) || near_tie);
                     }
                 }
             }
