@@ -459,7 +459,7 @@ def semamba(model, devices, ctx):
 
 
 def common(ctx):
-    runs = [Run("fft-check", [], None, "")]
+    runs = [Run("fft-check", [], None, ""), Run("cpu-quota-check", [], None, "")]
     resample = os.path.join(ctx.reference, "resample", "out")
     runs.append(Run("resample-check", [resample], None, "") if os.path.isdir(resample) else missing("resample-check", "", resample))
     cases = os.path.join(ctx.reference, "unicode", "out", "normalization-cases.tsv")

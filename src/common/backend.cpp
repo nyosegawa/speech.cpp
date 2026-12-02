@@ -12,6 +12,7 @@
 #include <thread>
 #include <utility>
 
+#include "cpu-quota.h"
 #include "error.h"
 #include "ggml-cpu.h"
 #include "log.h"
@@ -83,52 +84,6 @@ std::set<int> allowed_cpus() {
         if (CPU_ISSET(c, &set)) out.insert(c);
     }
     return out;
-}
-
-/**
- * The whole CPUs of time the process's control groups allow it, at least 1, or none where none sets a quota. A
- * container's CPU limit (Docker's --cpus, a cloud's GPU pod) is such a quota, which neither the CPUs online nor the
- * affinity show: on a RunPod pod given 13.6 CPUs of a host of 64 cores (2026-12-02), five recognition workers sharing
- * it, most of them of 64 threads, took 0.2 to 0.9 s an utterance, and five of 2 threads 0.03 to 0.08 s. The group a
- * process names in /proc/self/cgroup is the host's path where the container has no cgroup namespace, so each folder
- * from it up to the root is read.
- */
-std::optional<int> cpu_quota() {
-    std::ifstream groups("/proc/self/cgroup");
-    std::optional<double> least;
-    std::string line;
-    while (std::getline(groups, line)) {
-        const size_t first = line.find(':'), second = line.find(':', first + 1);
-        if (first == std::string::npos || second == std::string::npos) continue;
-        const std::string controllers = "," + line.substr(first + 1, second - first - 1) + ",";
-        const bool unified = controllers == ",,";
-        if (!unified && controllers.find(",cpu,") == std::string::npos) continue;
-        for (std::string path = line.substr(second + 1);; path = path.substr(0, path.rfind('/'))) {
-            const std::string below = path == "/" ? "" : path;
-            std::optional<double> cpus;
-            if (unified) {
-                if (const auto max = read_line("/sys/fs/cgroup" + below + "/cpu.max")) {
-                    std::istringstream in(*max);
-                    std::string quota;
-                    double period = 0;
-                    if (in >> quota >> period && quota != "max" && period > 0) cpus = std::atof(quota.c_str()) / period;
-                }
-            } else {
-                for (const char * base : {"/sys/fs/cgroup/cpu,cpuacct", "/sys/fs/cgroup/cpu"}) {
-                    const auto quota = read_line(base + below + "/cpu.cfs_quota_us");
-                    const auto period = read_line(base + below + "/cpu.cfs_period_us");
-                    if (!quota || !period) continue;
-                    const double q = std::atof(quota->c_str()), p = std::atof(period->c_str());
-                    if (q > 0 && p > 0) cpus = q / p;
-                    break;
-                }
-            }
-            if (cpus && (!least || *cpus < *least)) least = cpus;
-            if (path.empty() || path == "/") break;
-        }
-    }
-    if (!least) return std::nullopt;
-    return std::max(1, (int) *least);
 }
 #endif
 
@@ -222,6 +177,9 @@ int default_threads() {
 #else
 #if defined(__linux__)
         const std::set<int> allowed = allowed_cpus();
+        // A container's CPU limit is a quota, which neither the CPUs online nor the affinity show: on a RunPod pod
+        // given 13.6 CPUs of a host of 64 cores (2026-12-02), five recognition workers sharing it, most of them of 64
+        // threads, took 0.2 to 0.9 s an utterance, and five of 2 threads 0.03 to 0.08 s.
         const int quota = cpu_quota().value_or(std::numeric_limits<int>::max());
 #else
         const std::set<int> allowed;

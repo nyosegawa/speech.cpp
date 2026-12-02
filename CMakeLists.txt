@@ -62,6 +62,7 @@ add_library(speechcommon STATIC
     src/common/storage.cpp
     src/common/quantize.cpp
     src/common/backend.cpp
+    src/common/cpu-quota.cpp
     src/common/wav.cpp
     src/common/args.cpp
     src/common/language.cpp
@@ -474,6 +475,9 @@ target_link_libraries(resample-check PRIVATE speechcommon)
 
 add_executable(unicode-check checks/common/unicode-check.cpp)
 target_link_libraries(unicode-check PRIVATE speechcommon)
+
+add_executable(cpu-quota-check checks/common/cpu-quota-check.cpp)
+target_link_libraries(cpu-quota-check PRIVATE speechcommon)
 
 add_executable(qwen3-tts-codec-check checks/qwen3-tts/qwen3-tts-codec-check.cpp)
 target_include_directories(qwen3-tts-codec-check PRIVATE checks)
