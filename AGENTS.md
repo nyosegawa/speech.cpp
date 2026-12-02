@@ -328,7 +328,9 @@ A change to one of these also runs the checks beside it. The smoke scripts are i
 | | `speech-api-check detect` | Silero VAD |
 | | `speech-api-check dialogue` and `worker_dialogue_smoke.py` | Haru |
 | | `speech-api-check enhance` and `worker_enhancement_smoke.py` | RE-USE |
+| | `speech-api-check diarize` | Nemotron 3 Diarization |
 | the server | `server_smoke.py`, `server_realtime_smoke.py`, `server_diarization_smoke.py`, `server_enhancement_smoke.py`, `server_dialogue_smoke.py` and `server_page_smoke.py` | |
+| | `server_openai_smoke.py` | a recognition model, Silero VAD and Nemotron 3 Diarization |
 | the page | `server_page_browser_smoke.mjs` | `--dialogue` and Haru for the talk panel |
 | the command line or the parser | `speech_cli_smoke.py` | a model of each family |
 | `tools/catalog/` | `models_smoke.py` | |
