@@ -1,7 +1,7 @@
-# Sortformer
+# Nemotron 3 Diarization
 
-This page describes speech.cpp's port of NVIDIA's Streaming Sortformer, which finds who speaks when in a recording or in
-audio as it arrives.
+This page describes speech.cpp's port of NVIDIA's Nemotron 3 Diarization, a Streaming Sortformer model that finds who
+speaks when in a recording or in audio as it arrives.
 
 | Name | Upstream | Languages | File |
 |---|---|---|---|

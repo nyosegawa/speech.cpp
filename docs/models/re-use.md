@@ -1,6 +1,6 @@
-# SEMamba
+# RE-USE
 
-This page describes speech.cpp's port of NVIDIA NemotronLabs RE-USE, a SEMamba network that removes noise,
+This page describes speech.cpp's port of NVIDIA NemotronLabs' RE-USE, a SEMamba network that removes noise,
 reverberation, clipping, band limits and codec damage from recorded speech and gives back the same recording for people
 to listen to: a recorded meeting or call, a voice message, or a reference recording for a cloned voice.
 

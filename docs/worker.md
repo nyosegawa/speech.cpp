@@ -149,7 +149,7 @@ out {"type":"cancelled","id":"a"}
 - A member the type does not have is `invalid_argument` with that member as `option`. Option values are checked by the
   library when the request runs, so their errors are the C API's.
 
-## What each family does
+## What each model does
 
 - **Qwen3-TTS** passes audio as it makes it, from the first 0.08 s, at 24 kHz. A cancel takes effect at the next chunk.
 - **Irodori-TTS** makes a request's whole speech before it passes any, then passes it as the codec decodes it, at 48 kHz.
@@ -157,15 +157,16 @@ out {"type":"cancelled","id":"a"}
   cut after its sentences, or after its commas, or at its spaces, and spoken in pieces as `speech tts` speaks it, with
   0.9 s of silence after each sentence. A text with no place to cut is refused, naming it. A cancel takes effect at the
   next sampler step or piece of audio.
-- **FastConformer** recognizes a request's audio at once, and loses whole sentences of a stretch that holds several, so
-  a request should be one utterance. A cancel takes effect before or after the encoder, or during the decoding.
+- **ReazonSpeech**, **Parakeet**, **Haas** and **Nemotron 3.5 ASR Streaming** recognize a request's audio at once. A
+  cancel takes effect before or after the encoder, or during the decoding. ReazonSpeech, Parakeet and Haas lose whole
+  sentences of a stretch that holds several, so a request to them should be one utterance.
 - **Qwen3-ASR** recognizes up to 1200 s at once, and longer audio in parts. A cancel takes effect within a fraction of a
   second.
 - **Haru** hears and gives frames of 3,200 samples at 24 kHz, 133 ms. Its start runs the character card and the voice
   as a prompt before the first frame. A cancel takes effect at the next frame.
-- **SEMamba** (`re-use`) enhances a request's audio in chunks of `chunk_size_in_seconds` (5 s) that start every
-  `hop_length_portion` of a chunk (0.5). It sends each part once the chunk after it is done, and the rest after the
-  last chunk. A cancel takes effect at the next chunk.
+- **RE-USE** (`re-use`, `re-use-laughter`) enhances a request's audio in chunks of `chunk_size_in_seconds` (5 s) that
+  start every `hop_length_portion` of a chunk (0.5). It sends each part once the chunk after it is done, and the rest
+  after the last chunk. A cancel takes effect at the next chunk.
 
 ## A session
 

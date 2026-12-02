@@ -166,7 +166,7 @@ A transcription request is a `multipart/form-data` form, as OpenAI's API takes i
 | `model` | the recognition model's `id`, or left out |
 | `language` | a tag of one of the model's languages, or `auto` (the default) |
 | `prompt` | what the model is told of the audio before it hears it, for a model that takes it (Qwen3-ASR, Nemotron 3.5 Transcribe) |
-| `keywords[]` | for a model that takes them (Haas): a word or phrase it listens for and writes as given, one field each, with its readings after "=" (`Haas=ハース,ハウス`) and no line break ([models/fastconformer.md](models/fastconformer.md#a-custom-vocabulary-haas)). `verbose_json` then has no segments, and a granularity is refused |
+| `keywords[]` | for a model that takes them (Haas): a word or phrase it listens for and writes as given, one field each, with its readings after "=" (`Haas=ハース,ハウス`) and no line break ([models/haas.md](models/haas.md#a-custom-vocabulary)). `verbose_json` then has no segments, and a granularity is refused |
 | `keywords_alpha`, `keywords_guard` | speech.cpp's own: how strongly the keywords are boosted, and whether a change they make is guarded |
 | `response_format` | `json` (the default), which answers `{"text":"..."}`; `text`, the text alone as `text/plain`; `verbose_json` (below); or `diarized_json` ([below](#speakers)). `srt` and `vtt` are refused |
 | `timestamp_granularities[]` | `segment`, `word` or both, with `verbose_json`; a model that gives no times refuses it |
@@ -177,8 +177,8 @@ A transcription request is a `multipart/form-data` form, as OpenAI's API takes i
 - `verbose_json` answers `{"task":"transcribe","language":…,"duration":…,"text":…,"segments":[{"id":0,"start":…,"end":…,"text":…}]}`.
   `duration` is the file's length in seconds. `language` is the tag of the language Qwen3-ASR heard (`ja`, or `ja,en`
   for a long recording in several); a model that names none leaves it out. `segments` come from a model that gives
-  times (FastConformer, Nemotron 3.5 Transcribe). The granularity `word` adds `words`,
-  `[{"word":…,"start":…,"end":…}]`, in which each Japanese or Chinese character is a word of its own. Where Nemotron 3.5
+  times (ReazonSpeech, Parakeet, Haas, Nemotron 3.5 ASR Streaming, Nemotron 3.5 Transcribe). The granularity `word`
+  adds `words`, `[{"word":…,"start":…,"end":…}]`, in which each Japanese or Chinese character is a word of its own. Where Nemotron 3.5
   Transcribe cannot time its text, speech.cpp's own `untimed` says why, and there are neither. Members the recognizers
   have no value for are left out.
 - Every answer carries `X-Speech-Stop`: `complete`, or `model_limit` when the model reached the most tokens it writes or
@@ -229,7 +229,7 @@ with open("meeting.wav", "rb") as f:
 ### Speakers
 
 With `response_format` `diarized_json` and `chunking_strategy`, the diarization model also finds who speaks when in the
-whole file, in its `offline` mode ([models/sortformer.md](models/sortformer.md)), and each region is a segment with the
+whole file, in its `offline` mode ([models/nemotron-diarization.md](models/nemotron-diarization.md)), and each region is a segment with the
 speakers within it:
 
 ```sh

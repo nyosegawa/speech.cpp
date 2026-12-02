@@ -8,7 +8,7 @@ licenses.
 Each release carries a catalog of models. A command takes a model's name and fetches its file from Hugging Face the
 first time. `speech models` prints the same list, with what is already fetched.
 
-| Name | Task | Languages | File the name fetches | Types | Family |
+| Name | Task | Languages | File the name fetches | Types | Page |
 |---|---|---|---|---|---|
 | [`qwen3-tts-0.6b`](https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF) | synthesis | de en es fr it ja ko pt ru zh | `Qwen3-TTS-12Hz-0.6B-CustomVoice-Q8_0.gguf`, 1.21 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-TTS](models/qwen3-tts.md) |
 | [`qwen3-tts-1.7b`](https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF) | synthesis | de en es fr it ja ko pt ru zh | `Qwen3-TTS-12Hz-1.7B-CustomVoice-Q8_0.gguf`, 2.29 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-TTS](models/qwen3-tts.md) |
@@ -18,22 +18,22 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`drama-3`](https://huggingface.co/sakasegawa/drama-3-GGUF) | synthesis | 83 languages | `Drama-35B-A3B-v3-Q4_K.gguf`, 20.8 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Drama 3](models/drama3.md), built with Fish Audio |
 | [`qwen3-asr-0.6b`](https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF) | recognition | 30 languages | `Qwen3-ASR-0.6B-Q8_0.gguf`, 0.84 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-ASR](models/qwen3-asr.md) |
 | [`qwen3-asr-1.7b`](https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF) | recognition | 30 languages | `Qwen3-ASR-1.7B-Q8_0.gguf`, 2.18 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-ASR](models/qwen3-asr.md) |
-| [`reazonspeech-v2`](https://huggingface.co/sakasegawa/reazonspeech-nemo-v2-GGUF) | recognition | ja | `reazonspeech-nemo-619M-v2-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
-| [`parakeet-tdt_ctc-0.6b-ja`](https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-GGUF) | recognition | ja | `parakeet-tdt_ctc-0.6B-ja-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
-| [`parakeet-tdt-0.6b-v3`](https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF) | recognition | 25 European languages | `parakeet-tdt-0.6B-v3-F16.gguf`, 1.26 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
-| [`haas-ja-v1.0`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF) | recognition | ja | `Haas-616M-ja-v1.0-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
-| [`parakeet-tdt_ctc-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF) | recognition | ja | `parakeet-tdt_ctc-0.6B-ja-dialogue-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
-| [`haas-ja-v1.0-dialogue`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-dialogue-GGUF) | recognition | ja | `Haas-616M-ja-dialogue-v1.0-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
-| [`nemotron-3.5-asr-streaming-0.6b`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-GGUF) | recognition | 28 languages | `nemotron-3.5-asr-streaming-0.6B-Q8_0.gguf`, 0.68 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
-| [`nemotron-3.5-asr-streaming-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-ja-dialogue-GGUF) | recognition | ja | `nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q8_0.gguf`, 0.68 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [FastConformer](models/fastconformer.md) |
+| [`reazonspeech-v2`](https://huggingface.co/sakasegawa/reazonspeech-nemo-v2-GGUF) | recognition | ja | `reazonspeech-nemo-619M-v2-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [ReazonSpeech](models/reazonspeech.md) |
+| [`parakeet-tdt_ctc-0.6b-ja`](https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-GGUF) | recognition | ja | `parakeet-tdt_ctc-0.6B-ja-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Parakeet](models/parakeet.md) |
+| [`parakeet-tdt-0.6b-v3`](https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF) | recognition | 25 European languages | `parakeet-tdt-0.6B-v3-F16.gguf`, 1.26 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Parakeet](models/parakeet.md) |
+| [`haas-ja-v1.0`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF) | recognition | ja | `Haas-616M-ja-v1.0-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Haas](models/haas.md) |
+| [`parakeet-tdt_ctc-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF) | recognition | ja | `parakeet-tdt_ctc-0.6B-ja-dialogue-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Parakeet](models/parakeet.md) |
+| [`haas-ja-v1.0-dialogue`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-dialogue-GGUF) | recognition | ja | `Haas-616M-ja-dialogue-v1.0-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Haas](models/haas.md) |
+| [`nemotron-3.5-asr-streaming-0.6b`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-GGUF) | recognition | 28 languages | `nemotron-3.5-asr-streaming-0.6B-Q8_0.gguf`, 0.68 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md) |
+| [`nemotron-3.5-asr-streaming-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-ja-dialogue-GGUF) | recognition | ja | `nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q8_0.gguf`, 0.68 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md) |
 | [`nemotron-3.5-transcribe`](https://huggingface.co/sakasegawa/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF) | recognition | 40 languages | `NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf`, 19.0 GB | F16 Q8_0 IQ4_NL | [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md) |
 | [`silero-vad`](https://huggingface.co/sakasegawa/silero-vad-GGUF) | detection | any | `silero-vad-309K-v6.2-F32.gguf`, 1.2 MB | F32 | [Silero VAD](models/silero-vad.md) |
-| [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | diarization | any | `Nemotron-3-Diarization-99M-Q8_0.gguf`, 106 MB | F32 F16 Q8_0 | [Sortformer](models/sortformer.md) |
-| [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-F32.gguf`, 38.5 MB | F32 | [SEMamba](models/semamba.md) |
-| [`re-use-laughter`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-laughter-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-laughter-F32.gguf`, 38.5 MB | F32 | [SEMamba](models/semamba.md) |
+| [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | diarization | any | `Nemotron-3-Diarization-99M-Q8_0.gguf`, 106 MB | F32 F16 Q8_0 | [Nemotron 3 Diarization](models/nemotron-diarization.md) |
+| [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
+| [`re-use-laughter`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-laughter-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-laughter-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
 | [`haru-4b`](https://huggingface.co/sakasegawa/Haru-4B-GGUF) | dialogue | de en es fr ja ko pt ru zh | `Haru-4B-F16.gguf`, 10.56 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Haru](models/haru.md) |
 
-The smaller types take less memory and are less accurate; each family's page gives the size, memory and accuracy of
+The smaller types take less memory and are less accurate; each model's page gives the size, memory and accuracy of
 every type.
 
 ### Which model to start with
@@ -92,7 +92,7 @@ them.
 
 A synthesis request needs a `voice`; a conversation takes one or none.
 
-| Family | Voices |
+| Model | Voices |
 |---|---|
 | Qwen3-TTS | the model's nine speakers: `aiden`, `dylan`, `eric`, `ono_anna`, `ryan`, `serena`, `sohee`, `uncle_fu` and `vivian`. `speech info qwen3-tts-0.6b` lists each with its language, gender and description; `dylan` (Beijing) and `eric` (Sichuan) speak a Chinese dialect when the language is `zh` or left to the model |
 | Irodori-TTS | the voice of a reference recording you add, as a WAVE file or a voice file, or `none`, with which the model chooses a voice ([Voices](models/irodori-tts.md#voices)) |

@@ -101,20 +101,20 @@ source](docs/install.md#build-from-source). For web pages, each release also has
 
 ## Models
 
-| Task | Family | Names | Languages | Good at |
+| Task | Model | Names | Languages | Good at |
 |---|---|---|---|---|
 | Synthesis | [Qwen3-TTS](docs/models/qwen3-tts.md) | `qwen3-tts-0.6b`, `qwen3-tts-1.7b` | de en es fr it ja ko pt ru zh | nine named speakers, audio from its first 0.08 s; the 1.7B model follows instructions on how to speak |
 | Synthesis | [Irodori-TTS](docs/models/irodori-tts.md) | `irodori-tts-mf`, `irodori-tts`, `irodori-tts-large` | ja | Japanese in the voice of a recording, or of a voice described in words |
 | Synthesis | [Drama 3](docs/models/drama3.md) | `drama-3` | 83 languages | scenes of up to 16 speakers with cues such as laughter; 20.8 GB. Built with Fish Audio |
 | Recognition | [Qwen3-ASR](docs/models/qwen3-asr.md) | `qwen3-asr-0.6b`, `qwen3-asr-1.7b` | 30 languages | finds the language, takes a prompt of names and terms, up to 20 minutes at once |
-| Recognition | [FastConformer](docs/models/fastconformer.md) | `reazonspeech-v2`, `parakeet-tdt_ctc-0.6b-ja`, `haas-ja-v1.0` | ja | fast Japanese with punctuation and times; Haas takes a custom vocabulary |
-| Recognition | [FastConformer](docs/models/fastconformer.md) | `parakeet-tdt-0.6b-v3` | 25 European languages | finds the language, with punctuation, capitals and times |
-| Recognition | [FastConformer](docs/models/fastconformer.md) | `parakeet-tdt_ctc-0.6b-ja-dialogue`, `haas-ja-v1.0-dialogue` | ja | DeNA's fine-tunes for voice dialogue: backchannels, short replies, numbers |
-| Recognition | [FastConformer](docs/models/fastconformer.md) | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | 28 languages; ja | audio computed in chunks of 80 ms to 1.12 s; DeNA's fine-tune for voice dialogue |
+| Recognition | [ReazonSpeech](docs/models/reazonspeech.md) | `reazonspeech-v2` | ja | Japanese with punctuation and times, recordings of many minutes whole |
+| Recognition | [Parakeet](docs/models/parakeet.md) | `parakeet-tdt_ctc-0.6b-ja`, `parakeet-tdt-0.6b-v3`, `parakeet-tdt_ctc-0.6b-ja-dialogue` | ja; 25 European languages | fast, with times; finds the European language itself; DeNA's fine-tune for voice dialogue |
+| Recognition | [Haas](docs/models/haas.md) | `haas-ja-v1.0`, `haas-ja-v1.0-dialogue` | ja | fast Japanese with punctuation and a custom vocabulary; DeNA's fine-tune for voice dialogue |
+| Recognition | [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md) | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | 28 languages; ja | audio computed in chunks of 80 ms to 1.12 s; DeNA's fine-tune for voice dialogue |
 | Recognition | [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md) | `nemotron-3.5-transcribe` | 40 languages | word for word, up to an hour at once, with who speaks and each word's time; 19.0 GB |
 | Detection | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | any | where someone speaks; 1.2 MB |
-| Diarization | [Sortformer](docs/models/sortformer.md) | `nemotron-3-diarization` | any | who speaks when, up to eight speakers, also as audio arrives |
-| Enhancement | [SEMamba](docs/models/semamba.md) | `re-use`, `re-use-laughter` | any | removes noise, reverberation and band limits; the second keeps laughter |
+| Diarization | [Nemotron 3 Diarization](docs/models/nemotron-diarization.md) | `nemotron-3-diarization` | any | who speaks when, up to eight speakers, also as audio arrives |
+| Enhancement | [RE-USE](docs/models/re-use.md) | `re-use`, `re-use-laughter` | any | removes noise, reverberation and band limits; the second keeps laughter |
 | Dialogue | [Haru](docs/models/haru.md) | `haru-4b` | de en es fr ja ko pt ru zh | a spoken conversation, listening and speaking at once; a research model; 10.56 GB |
 
 A command takes a model by its name and fetches its file from Hugging Face the first time.
@@ -207,7 +207,7 @@ p50 latency of a short utterance.
 | [Install](docs/install.md) | installers, updating, uninstalling, requirements, release archives, building from source |
 | [Command line](docs/cli.md) | every subcommand and option |
 | [Models](docs/models.md) | the catalog, names and types, where models are kept, voices, languages, licenses |
-| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [FastConformer](docs/models/fastconformer.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Silero VAD](docs/models/silero-vad.md), [Sortformer](docs/models/sortformer.md), [SEMamba](docs/models/semamba.md), [Haru](docs/models/haru.md) | each family: what it does, its options, accuracy, weight types and speed |
+| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [ReazonSpeech](docs/models/reazonspeech.md), [Parakeet](docs/models/parakeet.md), [Haas](docs/models/haas.md), [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Silero VAD](docs/models/silero-vad.md), [Nemotron 3 Diarization](docs/models/nemotron-diarization.md), [RE-USE](docs/models/re-use.md), [Haru](docs/models/haru.md) | each model: what it does, its options, accuracy, weight types and speed |
 | [Server and page](docs/server.md) | `speech serve`, OpenAI's audio API and the page |
 | [Worker protocol](docs/worker.md) | `speech worker` for programs |
 | [C API](docs/c-api.md) | `speech.h` |

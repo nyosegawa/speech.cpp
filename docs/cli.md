@@ -190,7 +190,7 @@ differ from those of `speech asr --vad` where two lie close together or the sile
 
 ### Speakers
 
-With `--vad`, `--diarize MODEL` names a diarization model ([models/sortformer.md](models/sortformer.md)), which runs on
+With `--vad`, `--diarize MODEL` names a diarization model ([models/nemotron-diarization.md](models/nemotron-diarization.md)), which runs on
 the device of the recognition model. It finds who speaks when in each whole file, in its `offline` mode as
 `speech diarize` does, and each region carries the speakers within it:
 
@@ -204,7 +204,7 @@ Speakers are numbered from 0 in the order they first speak in the file. The diar
 
 ### Enhancing before the recognition
 
-`--enhance MODEL` names an enhancement model ([models/semamba.md](models/semamba.md)), which runs on the device of the
+`--enhance MODEL` names an enhancement model ([models/re-use.md](models/re-use.md)), which runs on the device of the
 recognition model and takes the flags of `speech enhance` that no other model takes, such as `--chunk-size-in-seconds`.
 Each file is enhanced whole, and with `--vad` its regions are found in the enhanced audio.
 
@@ -284,7 +284,7 @@ speech diarize MODEL [options] AUDIO.wav...
 ```
 
 - Finds who speaks where in each WAVE file in the order given, with a diarization model
-  ([models/sortformer.md](models/sortformer.md)), in chunks of `--streaming-mode`, `offline` unless given. It reads the
+  ([models/nemotron-diarization.md](models/nemotron-diarization.md)), in chunks of `--streaming-mode`, `offline` unless given. It reads the
   files as `speech asr` does.
 - `text` writes one line per segment, `FILE<TAB>START<TAB>END<TAB>SPEAKER`, in order of their starts, with the times in
   seconds and three decimals and the speakers numbered from 0 in the order they first speak in the file. A file
@@ -306,7 +306,7 @@ speech enhance MODEL -o FILE|DIR|- [options] AUDIO.wav...|-
   --chunk-size-in-seconds S --hop-length-portion P --bwe HZ ... every request option
 ```
 
-- Enhances each WAVE file with an enhancement model ([models/semamba.md](models/semamba.md)), removing noise,
+- Enhances each WAVE file with an enhancement model ([models/re-use.md](models/re-use.md)), removing noise,
   reverberation and other degradations, and writes it as a 16-bit mono WAVE at the rate it was enhanced at: the file's
   own, or `--bwe`'s. It reads the files as `speech asr` does.
 - One file goes to the file `-o` names, or to stdout with `-o -`. Several go to the folder `-o` names, made if needed,
@@ -488,9 +488,9 @@ speech quantize MODEL OUT --type f16|q8_0|q6_k|q5_k|q4_k|iq4_nl
 - Writes MODEL, a model file of F32 weights, in another weight type, on the CPU. Some tensors stay in a wider type, as
   each family needs. A file in another type than F32 is refused.
 - Nemotron 3.5 Transcribe takes `f16`, `q8_0` and `iq4_nl`, and every other model every type but `iq4_nl`. The files of
-  Silero VAD and SEMamba (`silero-vad`, `re-use`, `re-use-laughter`) are F32 alone and are refused.
+  Silero VAD and RE-USE (`silero-vad`, `re-use`, `re-use-laughter`) are F32 alone and are refused.
 - OUT is the file to write, or a folder, in which the file takes its usual name, such as `Qwen3-ASR-0.6B-Q4_K.gguf`.
-- `q6_k`, `q5_k` and `q4_k` make smaller files that compute less exactly. Each family's page gives the accuracy of its
+- `q6_k`, `q5_k` and `q4_k` make smaller files that compute less exactly. Each model's page gives the accuracy of its
   types under Weight types ([models.md](models.md)).
 - The F32 file comes from the official checkpoint through the model's converter, in a clone of this repository with
   [uv](https://docs.astral.sh/uv/):

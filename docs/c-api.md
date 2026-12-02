@@ -148,7 +148,7 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
   (below).
 - **Quantizing.** `speech_quantize()` writes a model file of F32 weights in F16, Q8_0, Q6_K, Q5_K, Q4_K or IQ4_NL, on
   the CPU, as `speech quantize` does ([cli.md](cli.md#speech-quantize)). Nemotron 3.5 Transcribe takes F16, Q8_0 and
-  IQ4_NL, and every other model every type but IQ4_NL. The files of Silero VAD and SEMamba are F32 alone, and are
+  IQ4_NL, and every other model every type but IQ4_NL. The files of Silero VAD and RE-USE are F32 alone, and are
   refused.
 - **Voices.** `speech_voice_add()` adds a voice to a loaded model from a voice file, or from a reference WAVE file at any
   rate where `speech_model_info_voice_recordings()` says so. `speech_voice_make()` writes a voice file from a reference,
@@ -194,7 +194,7 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
   - for a recognition, the text; its segments and tokens when the request set `timestamps`; its segments with their
     speakers when it set `speakers`; why it has none (`speech_result_untimed()`) where the model cannot time its text;
     and the languages it heard (`speech_result_language_count()`, `speech_result_language()`), none for a model that
-    names none, such as FastConformer, and none for a cancelled request.
+    names none, such as ReazonSpeech, Parakeet and Haas, and none for a cancelled request.
 - **Devices.** `speech_device_count()`, `speech_device_name()`, `speech_device_description()`,
   `speech_device_get_kind()` and `speech_device_memory()` list the CPU and the GPUs a model can run on.
 - **Logs.** `speech_log_set()` sends the library's messages and ggml's to a callback. Until it is called, warnings and
@@ -215,8 +215,8 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
 - Text is normalized as each model's official code normalizes it, so Japanese copied from a macOS file name gets the
   same tokens as typed text.
 - A text longer than `speech_model_info_max_text_tokens()` is `out_of_range`, option `text`.
-- Audio shorter than two of the model's mel frames (20 ms for FastConformer) is `out_of_range`, option `audio`. Qwen3-ASR
-  pads audio under 0.5 s and takes any.
+- Audio shorter than two of the model's mel frames (20 ms for ReazonSpeech, Parakeet and Haas) is `out_of_range`,
+  option `audio`. Qwen3-ASR pads audio under 0.5 s, and Nemotron 3.5 ASR Streaming to a whole frame, so they take any.
 - A recognition stops at `model_limit` when it reaches the most tokens the model writes (4096 for Qwen3-ASR) or, for
   Nemotron 3.5 Transcribe, when its text falls into a loop the model's guardrail keeps once, with the text written up to
   there.
@@ -259,7 +259,7 @@ A detection finds the regions of audio that arrives a piece at a time, with a de
 ## Diarizations
 
 A diarization finds who speaks where in audio that arrives a piece at a time, with a diarization model such as
-`nemotron-3-diarization` ([Sortformer](models/sortformer.md)).
+`nemotron-3-diarization` ([Nemotron 3 Diarization](models/nemotron-diarization.md)).
 
 ```c
 speech_diarization * diarization = NULL;
@@ -416,15 +416,15 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | Option | Type | Neutral | Taken by |
 |---|---|---|---|
 | `voice` | string | none | [Qwen3-TTS](models/qwen3-tts.md#options), [Irodori-TTS](models/irodori-tts.md#options), [Drama 3](models/drama3.md#options); required; Haru, a voice added from a recording or a voice file |
-| `language` | string | `auto` | every family but Silero VAD, Sortformer and SEMamba, which take `auto` alone |
+| `language` | string | `auto` | every model but Silero VAD, Nemotron 3 Diarization and RE-USE, which take `auto` alone |
 | `seed` | int | none | Qwen3-TTS, Irodori-TTS, Drama 3, Haru |
 | `speed`, `seconds`, `duration_scale`, `steps` | float, float, float, int | 1, none, 1, none | Irodori-TTS |
 | `max_seconds` | float | none | Qwen3-TTS, Drama 3 (each chunk of a long text), Haru (a conversation) |
-| `timestamps` | bool | false | [FastConformer](models/fastconformer.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options) |
+| `timestamps` | bool | false | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options) |
 | `prompt` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options) |
 | `draft` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options) |
-| `decoding` | string | none | `reazonspeech-v2` |
-| `decode_on_cpu` | bool | none | FastConformer |
+| `decoding` | string | none | `reazonspeech-v2` ([ReazonSpeech](models/reazonspeech.md#options)) |
+| `decode_on_cpu` | bool | none | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options) |
 | `experts_on_cpu` | bool | true | [Drama 3](models/drama3.md#devices-and-memory), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#devices-and-memory) |
 | `do_sample`, `top_k`, `top_p`, `temperature`, `repetition_penalty` | bool, int, float, float, float | none | Qwen3-TTS; `top_k`, `top_p` and `temperature` also Drama 3 and Haru |
 | `code_predictor_do_sample`, `code_predictor_top_k`, `code_predictor_top_p`, `code_predictor_temperature` | bool, int, float, float | none | Qwen3-TTS |
@@ -432,14 +432,14 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | `cfg_scale_text`, `cfg_scale_speaker`, `cfg_guidance_mode`, `cfg_min_t`, `cfg_max_t`, `truncation_factor`, `rescale_k`, `rescale_sigma`, `speaker_uncond_mode`, `sway_coeff`, `speaker_kv_scale`, `speaker_kv_min_t`, `speaker_kv_max_layers`, `cfg_scale_instructions` | float, but `cfg_guidance_mode` and `speaker_uncond_mode` string and `speaker_kv_max_layers` int | none | `irodori-tts`, `irodori-tts-large` |
 | `keep_tail`, `tail_window_size`, `tail_std_threshold`, `tail_mean_threshold` | bool, int, float, float | none | Irodori-TTS |
 | `threshold`, `min_speech_duration_ms`, `min_silence_duration_ms`, `speech_pad_ms`, `max_speech_duration_s` | float, int, int, int, float | none | [Silero VAD](models/silero-vad.md#options) |
-| `streaming_mode`, `spkcache_len`, `fifo_len`, `chunk_len`, `chunk_right_context`, `spkcache_update_period` | string, then int | none | [Sortformer](models/sortformer.md#streaming-modes) |
-| `onset`, `offset`, `pad_onset`, `pad_offset`, `min_duration_on`, `min_duration_off` | float | none | [Sortformer](models/sortformer.md#options) |
+| `streaming_mode`, `spkcache_len`, `fifo_len`, `chunk_len`, `chunk_right_context`, `spkcache_update_period` | string, then int | none | [Nemotron 3 Diarization](models/nemotron-diarization.md#streaming-modes) |
+| `onset`, `offset`, `pad_onset`, `pad_offset`, `min_duration_on`, `min_duration_off` | float | none | [Nemotron 3 Diarization](models/nemotron-diarization.md#options) |
 | `speakers` | bool | false | [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options) |
-| `keywords`, `keywords_alpha`, `keywords_guard` | string, float, bool | `""` for `keywords` | [Haas](models/fastconformer.md#a-custom-vocabulary-haas) |
-| `chunk_size_in_seconds`, `hop_length_portion`, `bwe` | float, float, int | none | [SEMamba](models/semamba.md#options) |
+| `keywords`, `keywords_alpha`, `keywords_guard` | string, float, bool | `""` for `keywords` | [Haas](models/haas.md#a-custom-vocabulary) |
+| `chunk_size_in_seconds`, `hop_length_portion`, `bwe` | float, float, int | none | [RE-USE](models/re-use.md#options) |
 | `persona`, `name`, `gender`, `backchannel`, `other_name`, `relationship`, `situation` | string | none | [Haru](models/haru.md#the-character-card): the fields of its character card, written in the request's language; `gender` and `backchannel` take the model's choices |
 | `guidance_scale`, `eop_bias`, `speak_first` | float, float, bool | none | [Haru](models/haru.md#options) |
-| `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/fastconformer.md#nemotron-35-asr-streaming) |
+| `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#streaming) |
 
 - A value at an option's neutral value is accepted by every model. Any other value of an option a model does not take is
   `unsupported`. An option whose neutral value is "none" has none.
@@ -515,7 +515,7 @@ loaded on Metal, with two of its nine voices and four of its options shown:
 - An option has `type` (`string`, `int`, `float`, `bool`), `required`, `steers`, and where they apply `default`,
   `minimum` or `exclusive_minimum`, `maximum`, and `choices`.
 - `device` and `threads` are there for a loaded model alone. `threads` is the number of CPU threads in effect for a
-  model on the CPU, or for a model on a GPU that can compute part of a request on the CPU (FastConformer's decoding
-  with `decode_on_cpu`, or the experts of Drama 3 and Nemotron 3.5 Transcribe that the GPU does not hold), and 0 for a
-  model on a GPU that computes nothing there. Setting threads is never an error, except in the WebAssembly build, which
+  model on the CPU, or for a model on a GPU that can compute part of a request on the CPU (the decoding of ReazonSpeech,
+  Parakeet, Haas and Nemotron 3.5 ASR Streaming with `decode_on_cpu`, or the experts of Drama 3 and Nemotron 3.5
+  Transcribe that the GPU does not hold), and 0 for a model on a GPU that computes nothing there. Setting threads is never an error, except in the WebAssembly build, which
   refuses more threads than it computes with.
