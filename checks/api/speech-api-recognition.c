@@ -490,8 +490,17 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     if (speech_model_get_info(model, &info) != SPEECH_OK) return fail("speech_model_get_info");
     const int takes_prompt = speech_model_info_takes(info, SPEECH_OPT_PROMPT), takes_timestamps = speech_model_info_takes(info, SPEECH_OPT_TIMESTAMPS);
     // A request refused before its work is fixed and run again: one with a prompt whose tokens, beside the audio's and
-    // the most the model writes, are more than the decoder's positions, or, for a model that takes no prompt, one of
-    // less audio than the model recognizes.
+    // the most the model writes, are more than the decoder's positions, for a streaming model, which pads any audio to
+    // an encoder frame and recognizes it, one of a chunk within the option's range that the model does not stream in,
+    // or, for another model that takes no prompt, one of less audio than the model recognizes.
+    const int takes_chunk = speech_model_info_takes(info, SPEECH_OPT_CHUNK_SIZE_MS);
+    int64_t chunk_ms = 0;
+    double least = 0, most = 0;
+    int exclusive = 0;
+    if (takes_chunk && (speech_model_info_option_default_int(info, SPEECH_OPT_CHUNK_SIZE_MS, &chunk_ms) != SPEECH_OK ||
+                        speech_model_info_option_range(info, SPEECH_OPT_CHUNK_SIZE_MS, &least, &most, &exclusive) != SPEECH_OK)) {
+        return fail("the default or range of chunk_size_ms");
+    }
     char * long_prompt = NULL;
     if (takes_prompt) {
         const size_t words = 70000;
@@ -499,14 +508,21 @@ static int check_refusals(speech_model * model, const char * model_path, const f
         for (size_t i = 0; i < words; i++) memcpy(long_prompt + 5 * i, " word", 5);
         long_prompt[words * 5] = '\0';
     }
-    if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, takes_prompt ? n : 100, rate) != SPEECH_OK ||
-        (takes_prompt && speech_request_set_string(r, SPEECH_OPT_PROMPT, long_prompt) != SPEECH_OK)) {
+    if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, takes_prompt || takes_chunk ? n : 100, rate) != SPEECH_OK ||
+        (takes_prompt && speech_request_set_string(r, SPEECH_OPT_PROMPT, long_prompt) != SPEECH_OK) ||
+        (takes_chunk && speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, (int64_t) least + 1) != SPEECH_OK)) {
         return fail("a request");
     }
-    ok &= (takes_prompt ? expect(speech_transcribe(r), SPEECH_ERROR_OUT_OF_RANGE, "prompt", "a prompt of 70000 words")
-                        : expect(speech_transcribe(r), SPEECH_ERROR_OUT_OF_RANGE, "audio", "100 samples of audio")) &&
-          (takes_prompt ? speech_request_set_string(r, SPEECH_OPT_PROMPT, "") : speech_request_set_audio(r, samples, n, rate)) == SPEECH_OK &&
-          expect(speech_transcribe(r), SPEECH_OK, NULL, takes_prompt ? "the same request run again without its prompt" : "the same request run again with its whole audio") &&
+    const speech_status refused = speech_transcribe(r);
+    if (takes_prompt) {
+        ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "prompt", "a prompt of 70000 words") && speech_request_set_string(r, SPEECH_OPT_PROMPT, "") == SPEECH_OK;
+    } else if (takes_chunk) {
+        ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "chunk_size_ms", "a chunk the model does not stream in") &&
+              speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, chunk_ms) == SPEECH_OK;
+    } else {
+        ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "audio", "100 samples of audio") && speech_request_set_audio(r, samples, n, rate) == SPEECH_OK;
+    }
+    ok &= expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request run again with what it was refused for set right") &&
           speech_result_text(speech_request_result(r))[0] != '\0' &&
           expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, NULL, "the same request run again after its work");
     speech_request_free(r);
