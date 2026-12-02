@@ -214,9 +214,13 @@ def dump_requests(speech, model, dump, options=()):
     prompt for the contextual one, and speakers with the option speakers for its prompt for speaker tags, which
     nemotron-transcribe.prompt names (read with speech info --json --meta), its text, without the speaker tags and the
     whitespace after each for speakers, and no language, since the model writes none. A dump of another prompt is no
-    request's, and is refused.
+    request's, and is refused. For one of reference/fastconformer/dump_streaming.py, which keeps each chunk and prompt
+    in a folder of its own, the request of the file's default chunk and prompt without options, then each other chunk
+    and prompt with chunk_size_ms and the prompt's language (read with speech info --json --meta), the text NeMo's
+    strip_lang_tags leaves and the language of the last tag NeMo's decoding wrote.
 
-    The text and languages are the reference's for weights in F32 or F16. A quantized file's rounding may change a word
+    The text and languages are the reference's for weights in F32 or F16 but a streaming model's. A quantized file's
+    rounding, or the audio's rounding to 16-bit samples at a streaming model's near tie, may change a word
     of a long recording, which points to no defect of the entry point a smoke script drives, so for one the text and
     languages are what `speech asr` of the same build gives for the dump's audio as 16-bit samples, with the request's
     members and `options`, the flags that started the worker or the server."""
@@ -241,6 +245,32 @@ def dump_requests(speech, model, dump, options=()):
         else:
             raise SystemExit(f"{dump} asks {asked!r}, which no request's prompt is")
         return library_texts(speech, model, dump, options, [(name, members, text, [])])
+    clip = {}
+    if os.path.isfile(os.path.join(dump, "meta.json")):
+        with open(os.path.join(dump, "meta.json"), encoding="utf-8") as f:
+            clip = json.load(f)
+    if "heard_samples" in clip:
+        r = subprocess.run([speech, "info", model, "--json", "--meta"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+        meta = json.loads(r.stdout)["meta"]
+        frame_ms = meta["fastconformer.frontend.hop_length"] * meta["fastconformer.encoder.subsampling_factor"] * 1000 // meta["speech.sample_rate"]
+        default = (meta["fastconformer.streaming.default_chunk_frames"] * frame_ms, meta["fastconformer.prompt.default"])
+        requests = []
+        for chunk_ms in [n * frame_ms for n in meta["fastconformer.streaming.chunk_frames"]]:
+            for prompt in clip["languages"]:
+                folder = os.path.join(dump, f"{chunk_ms}ms", prompt)
+                if not os.path.isfile(os.path.join(folder, "meta.json")):
+                    continue
+                with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
+                    dumped = json.load(f)
+                languages = [dumped["tags"][-1][1:3]] if dumped["tags"] else []
+                if (chunk_ms, prompt) == default:
+                    requests.insert(0, ("auto", {}, dumped["text_stripped"], languages))
+                else:
+                    requests.append((f"{chunk_ms}ms-{prompt}", {"chunk_size_ms": chunk_ms, "language": prompt}, dumped["text_stripped"], languages))
+        # The stream meets near ties, where NeMo's two likeliest labels lie within a few thousandths, which the audio's
+        # rounding to 16-bit samples decides either way: one in the 3 FLEURS ja_jp utterances of DeNA's fine-tune at
+        # 560 ms (軍頭 for 軍闘), where the float samples give NeMo's text.
+        return library_texts(speech, model, dump, options, requests, rounded=True)
     if not os.path.isfile(os.path.join(dump, "auto", "meta.json")):
         r = subprocess.run([speech, "info", model, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         takes = {o["name"]: o for o in json.loads(r.stdout)["options"]}
@@ -310,13 +340,13 @@ def recognition_defaults(options, takes):
     return defaults
 
 
-def library_texts(speech, model, dump, options, requests):
-    """`requests` as they are for weights in F32 or F16, and otherwise with the text and languages of `speech asr`, each
-    with the defaults the flags `options` set, overridden by the request's own members as the worker and the server
-    override them."""
+def library_texts(speech, model, dump, options, requests, rounded=False):
+    """`requests` as they are for weights in F32 or F16, and otherwise, or where the audio's rounding to 16-bit samples
+    may change the text (`rounded`), with the text and languages of `speech asr`, each with the defaults the flags
+    `options` set, overridden by the request's own members as the worker and the server override them."""
     r = subprocess.run([speech, "info", model, "--json", "--meta"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
     info = json.loads(r.stdout)
-    if info["meta"]["general.file_type"] in REFERENCE_TYPES:
+    if info["meta"]["general.file_type"] in REFERENCE_TYPES and not rounded:
         return requests
     takes = {o["name"]: o for o in info["options"]}
     defaults = recognition_defaults(options, takes)
