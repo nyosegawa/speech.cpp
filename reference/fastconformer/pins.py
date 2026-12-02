@@ -25,6 +25,13 @@ MODELS = {
         "size": 2490951680,
         "sha256": "a2ed2aab9c82cce4e9b699dca669184d7525c7b5e1eb8c3f7b789421bc3637e8",
     },
+    "parakeet-tdt_ctc-0.6b-ja-dialogue": {
+        "repository": "dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue",
+        "revision": "839ce2508439c6865394a18f0e0899eec925fe3d",
+        "file": "parakeet-tdt_ctc-0.6b-ja-dialogue.nemo",
+        "size": 2490972160,
+        "sha256": "66a2c8fc6781e9a4564097b83056a6516bfb951af7f7f198c4399b6c737fe635",
+    },
     "parakeet-tdt-0.6b-v3": {
         "repository": "nvidia/parakeet-tdt-0.6b-v3",
         "revision": "541d1f99c6b0c3cd0b11a95167540bb8edefd82b",
@@ -45,6 +52,14 @@ MODELS = {
         "file": "Haas-ja-v1.0.nemo",
         "size": 1232384000,
         "sha256": "c6ed38698300a371a86eadab4b56d5458f47623f7fc4a5f1e938b5adbe8458aa",
+        "environment": "haas",
+    },
+    "Haas-ja-v1.0-dialogue": {
+        "repository": "dena-ai/Haas-ja-v1.0-dialogue",
+        "revision": "8722f3f855b2d6a1327d46c2d8d3dfaa842b5890",
+        "file": "Haas-ja-v1.0-dialogue.nemo",
+        "size": 2464122880,
+        "sha256": "c03ff845976a8eb31f5ee6a653dd5f2cf471d4f416730b59c2c2d249820b337d",
         "environment": "haas",
     },
 }

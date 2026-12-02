@@ -42,22 +42,28 @@ LAYOUT = max(RELEASES)
 # BCP 47 tags. None takes a language: parakeet-tdt-0.6b-v3 finds the language of the audio itself.
 LANGUAGES = {
     "parakeet-tdt_ctc-0.6b-ja": ["ja"],
+    "parakeet-tdt_ctc-0.6b-ja-dialogue": ["ja"],
     "reazonspeech-nemo-v2": ["ja"],
     "parakeet-tdt-0.6b-v3": ["en", "es", "fr", "de", "bg", "hr", "cs", "da", "nl", "et", "fi", "el", "hu", "it", "lv",
                              "lt", "mt", "pl", "pt", "ro", "sk", "sl", "sv", "ru", "uk"],
     "Haas-ja-v1.0": ["ja"],
+    "Haas-ja-v1.0-dialogue": ["ja"],
 }
 # The SPDX identifier of each checkpoint's license, from its model card.
-LICENSES = {"parakeet-tdt_ctc-0.6b-ja": "CC-BY-4.0", "parakeet-tdt-0.6b-v3": "CC-BY-4.0", "reazonspeech-nemo-v2": "Apache-2.0",
-            "Haas-ja-v1.0": "Apache-2.0"}
+LICENSES = {"parakeet-tdt_ctc-0.6b-ja": "CC-BY-4.0", "parakeet-tdt_ctc-0.6b-ja-dialogue": "CC-BY-4.0",
+            "parakeet-tdt-0.6b-v3": "CC-BY-4.0", "reazonspeech-nemo-v2": "Apache-2.0",
+            "Haas-ja-v1.0": "Apache-2.0", "Haas-ja-v1.0-dialogue": "Apache-2.0"}
 # The parts of each model's name under GGUF's naming convention (ggml's docs/gguf.md): its line, its size where the name
 # gives one, what it was trained toward (ja, the language of parakeet-tdt_ctc-0.6b-ja) and its version. Where the name
 # gives no size, the size label is counted from the parameters of the file's tensors.
 NAMES = {
     "parakeet-tdt_ctc-0.6b-ja": {"basename": "parakeet-tdt_ctc", "size_label": "0.6B", "finetune": "ja", "version": None},
+    "parakeet-tdt_ctc-0.6b-ja-dialogue": {"basename": "parakeet-tdt_ctc", "size_label": "0.6B", "finetune": "ja-dialogue",
+                                          "version": None},
     "parakeet-tdt-0.6b-v3": {"basename": "parakeet-tdt", "size_label": "0.6B", "finetune": None, "version": "v3"},
     "reazonspeech-nemo-v2": {"basename": "reazonspeech-nemo", "size_label": None, "finetune": None, "version": "v2"},
     "Haas-ja-v1.0": {"basename": "Haas", "size_label": None, "finetune": "ja", "version": "v1.0"},
+    "Haas-ja-v1.0-dialogue": {"basename": "Haas", "size_label": None, "finetune": "ja-dialogue", "version": "v1.0"},
 }
 # speech.cpp's addition to NeMo's segments: the marks that end a segment wherever they stand, for a model whose
 # languages are written without spaces. NeMo ends a segment at one of its separators only where a word ends, which
