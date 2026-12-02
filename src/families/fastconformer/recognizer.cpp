@@ -119,8 +119,24 @@ int Recognizer::prompt(const std::string & language) const {
         return a.size() == b.size() &&
                std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::tolower((unsigned char) x) == std::tolower((unsigned char) y); });
     };
-    for (size_t i = 0; i < locales.size(); i++) {
-        if (same(tag, locales[i])) return ids[i];
+    // The tag's language and region subtags, as a locale writes them: the region is the subtag of two letters or three
+    // digits after the language and any script (four letters), before a singleton opens an extension (en-Latn-GB and
+    // en-GB-u-ca-gregory are en-GB).
+    std::vector<std::string> subtags;
+    for (size_t at = 0; at <= tag.size();) {
+        const size_t dash = std::min(tag.find('-', at), tag.size());
+        subtags.push_back(tag.substr(at, dash - at));
+        at = dash + 1;
+    }
+    std::string region;
+    for (size_t k = 1; k < subtags.size() && subtags[k].size() > 1; k++) {
+        if (subtags[k].size() == 2 || (subtags[k].size() == 3 && std::isdigit((unsigned char) subtags[k][0]))) {
+            region = subtags[k];
+            break;
+        }
+    }
+    for (size_t i = 0; i < locales.size() && !region.empty(); i++) {
+        if (same(subtags[0] + "-" + region, locales[i])) return ids[i];
     }
     for (size_t i = 0; i < locales.size(); i++) {
         if (bcp47_matches(tag, locales[i].substr(0, locales[i].find('-')))) return ids[i];

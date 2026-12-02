@@ -30,11 +30,8 @@ import numpy as np
 import torch
 from gguf import GGUFValueType, GGUFWriter, LlamaFileType, naming_convention, size_label
 from nemo.collections.asr.models import EncDecHybridRNNTCTCBPEModel, EncDecRNNTBPEModel
-from nemo.collections.asr.models.rnnt_bpe_models_prompt import EncDecRNNTBPEModelWithPrompt
 from nemo.collections.asr.parts.preprocessing import features
 from nemo.collections.asr.parts.submodules import multi_head_attention
-from nemo.collections.asr.parts.submodules.rnnt_decoding import RNNTDecodingConfig
-from omegaconf import OmegaConf
 from sentencepiece import sentencepiece_model_pb2
 
 from pins import CHUNK_FRAMES, MODELS, STREAMING_MODELS, restore
@@ -190,10 +187,17 @@ assert not streaming or featurizer.pad_to == 0
 # the C++ computes. A streaming checkpoint is told its language by prompt_kernel (EncDecRNNTBPEModelWithPrompt); a
 # hybrid's CTC head is left aside while cur_decoder is "rnnt".
 dec, joint, decoding = model.decoder, model.joint, model.decoding
-assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel, EncDecRNNTBPEModelWithPrompt)
-assert type(model) is not EncDecHybridRNNTCTCBPEModel or model.cur_decoder == "rnnt"
-prompted = type(model) is EncDecRNNTBPEModelWithPrompt
-assert prompted == streaming and (not prompted or model.concat)
+if streaming:
+    # NeMo 2.7.3, which Haas's environment pins, has no prompted model, so it is imported for a streaming checkpoint alone.
+    from nemo.collections.asr.models.rnnt_bpe_models_prompt import EncDecRNNTBPEModelWithPrompt
+    from nemo.collections.asr.parts.submodules.rnnt_decoding import RNNTDecodingConfig
+    from omegaconf import OmegaConf
+
+    assert type(model) is EncDecRNNTBPEModelWithPrompt and model.concat
+else:
+    assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel)
+    assert type(model) is EncDecRNNTBPEModel or model.cur_decoder == "rnnt"
+prompted = streaming
 if streaming:
     # The streaming script's decoding: RNNTDecodingConfig's defaults with fused_batch_size -1.
     model.change_decoding_strategy(OmegaConf.structured(RNNTDecodingConfig(fused_batch_size=-1)), verbose=False)

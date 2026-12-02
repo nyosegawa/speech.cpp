@@ -68,6 +68,23 @@ int main(int argc, char ** argv) {
             const bool float32 = ggml_backend_is_cpu(backend) && model.tensor("blk.0.ff1_up.weight")->type == GGML_TYPE_F32;
             const double threshold_db = float32 ? 90 : 25;
             std::printf("encoder output and prompt threshold: %.0f dB\n", threshold_db);
+            // The prompt each BCP 47 tag of a locale takes: the locale's own, with a script or an extension too, and for
+            // the language alone the first of its locales.
+            const std::vector<std::string> locales = model.str_array("fastconformer.prompt.locales");
+            const std::vector<int32_t> ids = model.i32_array("fastconformer.prompt.ids");
+            bool prompts = true;
+            for (size_t i = 0; i < locales.size(); i++) {
+                const std::string language = locales[i].substr(0, locales[i].find('-')), region = locales[i].substr(locales[i].find('-') + 1);
+                const bool first = std::find_if(locales.begin(), locales.begin() + (long) i, [&](const std::string & l) {
+                                       return l.substr(0, l.find('-')) == language;
+                                   }) == locales.begin() + (long) i;
+                for (const std::string & tag : {locales[i], language + "-Latn-" + region, locales[i] + "-u-ca-gregory", language + "-" + region}) {
+                    prompts = prompts && recognizer.prompt(tag) == ids[i];
+                }
+                if (first) prompts = prompts && recognizer.prompt(language) == ids[i];
+            }
+            std::printf("the prompts of %zu locales: %s\n", locales.size(), prompts ? "each tag of a locale takes its own" : "a tag takes ANOTHER");
+            ok = ok && prompts;
             ggml_gallocr_t allocr = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
             std::unique_ptr<EncoderCaches> caches = encoder.caches();
             const size_t width = (size_t) encoder.d_model();
@@ -81,7 +98,12 @@ int main(int argc, char ** argv) {
                 std::printf("%s: %lld frames of features%s\n", d.filename().u8string().c_str(), (long long) our_frames,
                             same_frames ? ", as NeMo's" : ", NOT as NeMo's");
                 ok = ok && same_frames;
-                if (same_frames) print_diff("  features", compare(ours, features.f32));
+                // The frontend computes on the host in double precision on every backend; the frontend check's bound.
+                if (same_frames) {
+                    const Diff df = compare(ours, features.f32);
+                    print_diff("  features", df);
+                    ok = ok && df.snr_db > 90;
+                }
                 std::vector<std::filesystem::path> settings;
                 for (const auto & e : std::filesystem::directory_iterator(d)) {
                     if (e.is_directory() && std::filesystem::exists(e.path() / "chunk_start.npy")) settings.push_back(e.path());

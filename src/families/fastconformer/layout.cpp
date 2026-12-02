@@ -68,9 +68,15 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
         m.u32(p + "streaming.drop_frames");
     }
     const bool causal = m.boolean(p + "encoder.causal_subsampling");
+    // The encoder computes a symmetric convolution over a whole utterance and a causal one, whose frames before a chunk
+    // its cache holds, chunk by chunk; the chunks' frames assume a causal subsampling.
+    const bool chunked = attention == "rel_pos_chunked";
     const std::vector<int32_t> conv_context = m.i32_array(p + "encoder.conv_context");
-    require(conv_context.size() == 2 && conv_context[0] >= 0 && conv_context[1] >= 0 && conv_context[0] + conv_context[1] == kernel - 1, m,
-            "fastconformer.encoder.conv_context is not two counts of frames that sum to fastconformer.encoder.conv_kernel less one");
+    const std::vector<int32_t> computed = chunked ? std::vector<int32_t>{kernel - 1, 0} : std::vector<int32_t>{(kernel - 1) / 2, (kernel - 1) / 2};
+    require(conv_context == computed, m,
+            chunked ? "fastconformer.encoder.conv_context is not the causal [conv_kernel - 1, 0] a streaming encoder computes"
+                    : "fastconformer.encoder.conv_context is not the symmetric context an encoder over the whole utterance computes");
+    require(!chunked || causal, m, "a streaming encoder's fastconformer.encoder.causal_subsampling is false");
     const bool conv_layer_norm = m.one_of(p + "encoder.conv_norm", {"batch_norm", "layer_norm"}) == "layer_norm";
     const uint32_t factor = m.u32(p + "encoder.subsampling_factor");
     int halvings = 0;
