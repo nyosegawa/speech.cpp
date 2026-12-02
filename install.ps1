@@ -42,8 +42,25 @@ param(
         Stop-Install 'speech.exe needs the Vulkan loader, vulkan-1.dll, which the GPU driver of NVIDIA, AMD or Intel installs; install the GPU''s driver and run this again'
     }
 
+    # The latest release is where GitHub's /releases/latest redirects, which needs no API and counts against no rate
+    # limit, as install.sh asks it. The redirect is read rather than followed, since Windows PowerShell 5.1 and
+    # PowerShell 7 report the address a followed request ended at in different properties.
     if (-not $Version) {
-        $Version = (Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Repository/releases/latest").tag_name -replace '^v', ''
+        $latest = "https://github.com/$Repository/releases/latest"
+        try {
+            $request = [Net.WebRequest]::Create($latest)
+            $request.Method = 'HEAD'
+            $request.AllowAutoRedirect = $false
+            $response = $request.GetResponse()
+            $location = $response.Headers['Location']
+            $response.Close()
+        } catch {
+            Stop-Install "cannot reach github.com to find the latest release; check the network ($($_.Exception.Message))"
+        }
+        if ($location -notmatch '/releases/tag/v(\d+\.\d+\.\d+)$') {
+            Stop-Install "github.com sends $latest to `"$location`", which is no release's page; run this again later"
+        }
+        $Version = $Matches[1]
     }
     if ($Version -notmatch '^\d+\.\d+\.\d+$') {
         Stop-Install "`"$Version`" is not a release's version, such as 0.8.2"

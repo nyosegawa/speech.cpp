@@ -1543,7 +1543,8 @@ SPEECH_API const char * speech_result_untimed(const speech_result * result);
  * The number of languages a recognition heard: those the model wrote before its text, or the language a request forced
  * on a model that the language steers, which the model's prompt writes for it. 0 for a model of another task, a
  * cancelled request, a model that writes no language (FastConformer, whose parakeet model of many languages tells them
- * apart without writing any), audio in which the model heard no speech (Qwen3-ASR's language None, or nothing written
+ * apart without writing any, but for Nemotron 3.5 ASR Streaming, which writes language tags among its text and gives
+ * the language of its last one), audio in which the model heard no speech (Qwen3-ASR's language None, or nothing written
  * after a forced language), and a name the model wrote that is none of its languages, which a warning in the log
  * reports. A recognition of audio that the model takes in parts (Qwen3-ASR past 1200 s) has the languages of its parts
  * in the order of the audio, one for each run of parts of the same language, as qwen-asr's merge_languages() merges
