@@ -31,10 +31,11 @@ of the five chunks with the language given and with `auto`:
   card: 80, 160, 320, 560 and 1,120 for NVIDIA's model, 80, 320, 560 and 1,120 for DeNA's. Its default is the size of
   the card's command, 1,120 ms for NVIDIA's model and 560 ms for DeNA's, also in the file. A size the file does not hold
   is refused.
-- **The end of the audio is heard.** Where the features end in a piece shorter than the subsampling factor, speech.cpp
-  appends silence, zero samples, to the audio until the features fill it, so that the last frames reach the encoder and
-  the last chunk is computed as the script computes a last chunk. The check compares this with NeMo streaming the same
-  audio with the same silence appended.
+- **The end of the audio is heard.** speech.cpp appends silence, zero samples, to the audio up to a whole encoder frame,
+  so that the features, with the frame of zeros NeMo's preprocessor writes one hop past the audio and its buffer hears,
+  fill whole subsampling groups, the last frames reach the encoder and the last chunk is computed as the script
+  computes a last chunk. The model writes the last full stop of an utterance on that frame of zeros, so speech.cpp keeps
+  it as NeMo's stream does. The check compares this with NeMo streaming the same audio with the same silence appended.
 - **The decoding is the script's**: greedy RNN-T by label looping, at most the file's 10 tokens on one frame, its state
   carried from chunk to chunk. The models take no `decoding`, as the parakeet models do not.
 
