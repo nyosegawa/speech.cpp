@@ -1,7 +1,8 @@
 # FastConformer
 
 This page describes speech.cpp's port of NVIDIA NeMo's [FastConformer](https://arxiv.org/abs/2305.05084) recognizers:
-two parakeet models, ReazonSpeech and Haas, which write the text of a recording.
+two parakeet models, ReazonSpeech, Haas, and DeNA's fine-tunes of parakeet-ja and Haas for voice dialogue, which write
+the text of a recording.
 
 | Name | Upstream | Languages | File |
 |---|---|---|---|
@@ -9,6 +10,12 @@ two parakeet models, ReazonSpeech and Haas, which write the text of a recording.
 | `parakeet-tdt_ctc-0.6b-ja` | [nvidia/parakeet-tdt_ctc-0.6b-ja](https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja) | ja | `parakeet-tdt_ctc-0.6B-ja-Q8_0.gguf`, 0.66 GB |
 | `parakeet-tdt-0.6b-v3` | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | 25 European languages, with punctuation and capitals | `parakeet-tdt-0.6B-v3-F16.gguf`, 1.26 GB |
 | `haas-ja-v1.0` | [third-intelligence/Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0) | ja, with punctuation | `Haas-616M-ja-v1.0-Q8_0.gguf`, 0.66 GB |
+| `parakeet-tdt_ctc-0.6b-ja-dialogue` | [dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue](https://huggingface.co/dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue) | ja, with punctuation | `parakeet-tdt_ctc-0.6B-ja-dialogue-Q8_0.gguf`, 0.66 GB |
+| `haas-ja-v1.0-dialogue` | [dena-ai/Haas-ja-v1.0-dialogue](https://huggingface.co/dena-ai/Haas-ja-v1.0-dialogue) | ja, with punctuation | `Haas-616M-ja-dialogue-v1.0-Q8_0.gguf`, 0.66 GB |
+
+The two dialogue models are DeNA's fine-tunes for the replies of a voice dialogue: they write backchannels, short
+replies and numbers more accurately and nothing for audio that holds only noise. DeNA measured them behind Silero VAD,
+which `--vad silero-vad` and the server's `server_vad` run.
 
 parakeet-tdt-0.6b-v3's languages are those of its model card: `bg` `cs` `da` `de` `el` `en` `es` `et` `fi` `fr` `hr`
 `hu` `it` `lt` `lv` `mt` `nl` `pl` `pt` `ro` `ru` `sk` `sl` `sv` `uk`.
@@ -17,6 +24,7 @@ parakeet-tdt-0.6b-v3's languages are those of its model card: `bg` `cs` `da` `de
 speech asr parakeet-tdt_ctc-0.6b-ja utterance.wav                  # the text on stdout
 speech asr haas-ja-v1.0 --timestamps utterance.wav                 # Japanese with punctuation, with times
 speech asr haas-ja-v1.0 --keywords $'Haas=ハース\nAIモデル' talk.wav    # with a custom vocabulary of two keywords
+speech asr haas-ja-v1.0-dialogue --vad silero-vad reply.wav        # a reply in a voice dialogue
 speech asr parakeet-tdt-0.6b-v3 --timestamps utterance.wav         # with the times of its segments
 speech asr reazonspeech-v2 --vad silero-vad meeting.wav            # a recording of minutes, by its regions of speech
 speech asr reazonspeech-v2 --decoding greedy meeting.wav           # faster, with greedy decoding
@@ -52,7 +60,7 @@ Not supported: the CTC head of parakeet-tdt_ctc-0.6b-ja, which NeMo does not dec
 
 ## A custom vocabulary (Haas)
 
-Haas takes the custom vocabulary of its Python package, Haas-ASR: names and terms it rarely heard in training, which it
+Both Haas models take the custom vocabulary of Haas's Python package, Haas-ASR: names and terms it rarely heard in training, which it
 then recognizes more often and writes as given. `keywords` lists them, one a line, each its written form followed by "="
 and the readings Haas would write for it, usually in kana (`Haas=ハース,ハウス`); a keyword Haas already writes as listed
 needs none (`AIモデル`). The decoding boosts each keyword's readings and written form, the text writes each keyword found
@@ -91,6 +99,8 @@ Every stage is checked against NeMo's tensors on utterances of FLEURS' test spli
 | parakeet-tdt-0.6b-v3 | 12 utterances of en_us, de_de, fr_fr and es_419, 6 to 23 s | NeMo's text on all twelve |
 | reazonspeech-nemo-v2 | 8 ja_jp utterances and 2 joined inputs of 65 s and 311 s | NeMo's text on all ten, with beam search and with greedy decoding |
 | Haas-ja-v1.0 | 5 ja_jp utterances, 6 to 26 s, two of them with characters it writes from their bytes | NeMo's text on all five |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | 3 ja_jp utterances, 6 to 26 s | NeMo's text on all three, on the CPU in F32 and Metal |
+| Haas-ja-v1.0-dialogue | 11 ja_jp utterances, 6 to 26 s | NeMo's text on all eleven, on the CPU in F32 and Metal |
 
 The times of tokens and segments are NeMo's exactly with F32 weights, and with F16 weights decoding on Metal. Decoding on
 the CPU with F16 weights, a token can fall one frame (80 ms) from NeMo's where two frames score almost the same: one
@@ -105,6 +115,12 @@ Haas-ja-v1.0 was trained on Common Voice 26.0, and 1,033 of that test set's clip
 split, so it is compared on the 650 utterances of FLEURS' Japanese test split, which its card says it was not trained
 on. In Q8_0 on the M5 (2026-10-30) its CER there is 4.39%, against 5.00% for parakeet-tdt_ctc-0.6b-ja and 7.95% for
 reazonspeech-nemo-v2 with beam search (2.86%, 2.82% and 5.70% accepting other spellings of the same words).
+
+DeNA's dialogue models were trained on Common Voice and on FLEURS' train split, so they too are compared on FLEURS'
+Japanese test split. In Q8_0 on the M5 (2026-12-02), parakeet-tdt_ctc-0.6b-ja-dialogue gives 4.36% (2.15%) and
+haas-ja-v1.0-dialogue 4.04% (2.64%), against 5.00% (2.82%) and 4.39% (2.86%) for the models they were fine-tuned from
+on the same day. DeNA's model cards measure what the fine-tunes were made for: backchannels, conversational sentences
+and noise.
 
 ## Weight types
 
@@ -138,6 +154,23 @@ is the process's on the M5, whose GPU shares it, and the VRAM the video memory i
 | haas-ja-v1.0 | Q6_K | 0.51 GB | 4.35% / 2.83% | 0.61 GiB | 0.65 GiB | 192 / 99 |
 | haas-ja-v1.0 | Q5_K | 0.43 GB | 4.47% / 2.87% | 0.53 GiB | 0.58 GiB | 190 / 96 |
 | haas-ja-v1.0 | Q4_K | 0.35 GB | 4.42% / 2.84% | 0.46 GiB | 0.50 GiB | 205 / 90 |
+
+The dialogue models come in the same five types; on the M5 (2026-12-02), on FLEURS' Japanese test split:
+
+| Model | Type | File | Error | Peak memory, M5 |
+|---|---|---|---|---|
+| parakeet-tdt_ctc-0.6b-ja-dialogue | F16 | 1.24 GB | 4.38% / 2.15% | 1.30 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q8_0 | 0.66 GB | 4.36% / 2.15% | 0.76 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q6_K | 0.51 GB | 4.35% / 2.15% | 0.62 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q5_K | 0.43 GB | 4.42% / 2.15% | 0.54 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q4_K | 0.36 GB | 4.42% / 2.13% | 0.47 GiB |
+| haas-ja-v1.0-dialogue | F16 | 1.23 GB | 4.01% / 2.64% | 1.29 GiB |
+| haas-ja-v1.0-dialogue | Q8_0 | 0.66 GB | 4.04% / 2.64% | 0.74 GiB |
+| haas-ja-v1.0-dialogue | Q6_K | 0.51 GB | 3.99% / 2.64% | 0.61 GiB |
+| haas-ja-v1.0-dialogue | Q5_K | 0.43 GB | 4.03% / 2.62% | 0.54 GiB |
+| haas-ja-v1.0-dialogue | Q4_K | 0.35 GB | 4.09% / 2.63% | 0.47 GiB |
+
+Their speed is that of the models they were fine-tuned from.
 
 In the Q6_K, Q5_K and Q4_K files the prediction network and the joint stay Q8_0. A quantized file decodes on the CPU
 by default and an F16 file on the GPU; `decode_on_cpu` sets where a request decodes.

@@ -201,6 +201,40 @@
       ]
     },
     {
+      "name": "parakeet-tdt_ctc-0.6b-ja-dialogue",
+      "repository": "sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "026fc899a018897d8968432cd031fc72a45a028a",
+      "task": "recognition",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "parakeet-tdt_ctc-0.6B-ja-dialogue-Q8_0.gguf", "size": 661012608, "sha256": "d0239343a9148010e54e55e24b703395a356a06d50980494b3f2d15ac26d3ab3"},
+        {"type": "f16", "file": "parakeet-tdt_ctc-0.6B-ja-dialogue-F16.gguf", "size": 1240657056, "sha256": "ae22c518bba62ed6ad6e87df2f28c12cb85a8d1022d891c10700c46706841d9a"},
+        {"type": "q6_k", "file": "parakeet-tdt_ctc-0.6B-ja-dialogue-Q6_K.gguf", "size": 513910912, "sha256": "7f3dfad8160b948c05c85bb30cb0932851a15f96d90824f4b59ed8e3b7224d99"},
+        {"type": "q5_k", "file": "parakeet-tdt_ctc-0.6B-ja-dialogue-Q5_K.gguf", "size": 433242240, "sha256": "1a0f49d2748e4856f49f16964a2789cc70843d3155d45f2cabc495103fb1aeda"},
+        {"type": "q4_k", "file": "parakeet-tdt_ctc-0.6B-ja-dialogue-Q4_K.gguf", "size": 357318784, "sha256": "e198ab988cecbfaabba1cde1ae4b0dec0e8adc4ab729c4e54fcad2c1937775a7"}
+      ]
+    },
+    {
+      "name": "haas-ja-v1.0-dialogue",
+      "repository": "sakasegawa/Haas-ja-v1.0-dialogue-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "298ec26bf4276d3f53170b613b8d4016d398c097",
+      "task": "recognition",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "Haas-616M-ja-dialogue-v1.0-Q8_0.gguf", "size": 656381472, "sha256": "6869ab9ecabf62709041282ddf4602531e16462f5377bb9ece1f5e01de4a0cdf"},
+        {"type": "f16", "file": "Haas-616M-ja-dialogue-v1.0-F16.gguf", "size": 1233128832, "sha256": "43ce4a3e17350a86715e1a26ef8de0e206856bb0e33c9e9c91b8f3b6c687b0ea"},
+        {"type": "q6_k", "file": "Haas-616M-ja-dialogue-v1.0-Q6_K.gguf", "size": 508898848, "sha256": "5aba7cdba59ea6f739529ef4c70a476dcf45f2d148b8990a8808b73f01c34b25"},
+        {"type": "q5_k", "file": "Haas-616M-ja-dialogue-v1.0-Q5_K.gguf", "size": 428021280, "sha256": "1a7a8daf054d3a67abc9b1e7574ff557efeab9d90f5d72f78715670c0f7f5223"},
+        {"type": "q4_k", "file": "Haas-616M-ja-dialogue-v1.0-Q4_K.gguf", "size": 351901216, "sha256": "7a167e2679749eec360a2c7f7884b233ce7e12f71479df502c4bdfbe200acc3a"}
+      ]
+    },
+    {
       "name": "nemotron-3.5-transcribe",
       "repository": "sakasegawa/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF",
       "type": "iq4_nl",
