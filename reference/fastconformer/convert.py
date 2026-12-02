@@ -42,7 +42,7 @@ from pins import CHUNK_FRAMES, MODELS, STREAMING_MODELS, restore
 ARCH = "fastconformer"
 # Each layout this converter has written, with the first release of speech.cpp whose reader takes it; it writes the
 # last.
-RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4", 5: "0.12.0"}
+RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4", 5: "0.11.4"}
 LAYOUT = max(RELEASES)
 # The ISO 639 two-letter codes of the languages each checkpoint transcribes, from its model card, which requests give as
 # BCP 47 tags. None of the offline checkpoints takes a language: parakeet-tdt-0.6b-v3 finds the language of the audio

@@ -234,5 +234,10 @@ means of two rounds. The RTFx is the seconds of audio over the seconds they took
 | parakeet-tdt-0.6b-v3 | FLEURS en | 0.050 s / 0.083 s | 0.076 s / 0.113 s | 152 / 99 |
 | haas-ja-v1.0 | FLEURS ja | 0.042 s / 0.097 s | 0.063 s / 0.130 s | 205 / 98 |
 
+Nemotron 3.5 ASR Streaming, on the M5 on 2026-12-02 with the same build, Q8_0, on the 650 utterances of FLEURS'
+Japanese test split at each model's default chunk, the means of two rounds: nemotron-3.5-asr-streaming-0.6b at 1120 ms
+0.150 s p50, 0.227 s p90, RTFx 60; nemotron-3.5-asr-streaming-0.6b-ja-dialogue at 560 ms 0.220 s, 0.340 s, RTFx 40. A
+smaller chunk computes more chunks for the same audio, each a graph of its own.
+
 A long recording is recognized whole. ReazonSpeech and parakeet-tdt_ctc-0.6b-ja use global attention, whose memory
 grows with the square of the input length. Use `speech asr --vad silero-vad` to transcribe long recordings by region.
