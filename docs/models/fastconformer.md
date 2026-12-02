@@ -1,8 +1,8 @@
 # FastConformer
 
 This page describes speech.cpp's port of NVIDIA NeMo's [FastConformer](https://arxiv.org/abs/2305.05084) recognizers:
-two parakeet models, ReazonSpeech, Haas, and DeNA's fine-tunes of parakeet-ja and Haas for voice dialogue, which write
-the text of a recording.
+two parakeet models, ReazonSpeech, Haas, Nemotron 3.5 ASR Streaming, and DeNA's fine-tunes of parakeet-ja, Haas and
+Nemotron for voice dialogue, which write the text of a recording.
 
 | Name | Upstream | Languages | File |
 |---|---|---|---|
@@ -12,10 +12,12 @@ the text of a recording.
 | `haas-ja-v1.0` | [third-intelligence/Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0) | ja, with punctuation | `Haas-616M-ja-v1.0-Q8_0.gguf`, 0.66 GB |
 | `parakeet-tdt_ctc-0.6b-ja-dialogue` | [dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue](https://huggingface.co/dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue) | ja, with punctuation | `parakeet-tdt_ctc-0.6B-ja-dialogue-Q8_0.gguf`, 0.66 GB |
 | `haas-ja-v1.0-dialogue` | [dena-ai/Haas-ja-v1.0-dialogue](https://huggingface.co/dena-ai/Haas-ja-v1.0-dialogue) | ja, with punctuation | `Haas-616M-ja-dialogue-v1.0-Q8_0.gguf`, 0.66 GB |
+| `nemotron-3.5-asr-streaming-0.6b` | [nvidia/nemotron-3.5-asr-streaming-0.6b](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) | 28 languages, with punctuation and capitals | `nemotron-3.5-asr-streaming-0.6B-Q8_0.gguf`, 0.68 GB |
+| `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | [dena-ai/nemotron-3.5-asr-streaming-0.6b-ja-dialogue](https://huggingface.co/dena-ai/nemotron-3.5-asr-streaming-0.6b-ja-dialogue) | ja, with punctuation | `nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q8_0.gguf`, 0.68 GB |
 
-The two dialogue models are DeNA's fine-tunes for the replies of a voice dialogue: they write backchannels, short
-replies and numbers more accurately and nothing for audio that holds only noise. DeNA measured them behind Silero VAD,
-which `--vad silero-vad` and the server's `server_vad` run.
+The dialogue models are DeNA's fine-tunes for the replies of a voice dialogue: they write backchannels, short replies
+and numbers more accurately, and the parakeet and Haas ones nothing for audio that holds only noise. DeNA measured
+those two behind Silero VAD, which `--vad silero-vad` and the server's `server_vad` run.
 
 parakeet-tdt-0.6b-v3's languages are those of its model card: `bg` `cs` `da` `de` `el` `en` `es` `et` `fi` `fr` `hr`
 `hu` `it` `lt` `lv` `mt` `nl` `pl` `pt` `ro` `ru` `sk` `sl` `sv` `uk`.
@@ -26,6 +28,8 @@ speech asr haas-ja-v1.0 --timestamps utterance.wav                 # Japanese wi
 speech asr haas-ja-v1.0 --keywords $'Haas=ハース\nAIモデル' talk.wav    # with a custom vocabulary of two keywords
 speech asr haas-ja-v1.0-dialogue --vad silero-vad reply.wav        # a reply in a voice dialogue
 speech asr parakeet-tdt-0.6b-v3 --timestamps utterance.wav         # with the times of its segments
+speech asr nemotron-3.5-asr-streaming-0.6b --language en reply.wav  # English, in chunks of 1.12 s
+speech asr nemotron-3.5-asr-streaming-0.6b-ja-dialogue --chunk-size-ms 320 reply.wav  # in chunks of 0.32 s
 speech asr reazonspeech-v2 --vad silero-vad meeting.wav            # a recording of minutes, by its regions of speech
 speech asr reazonspeech-v2 --decoding greedy meeting.wav           # faster, with greedy decoding
 speech worker parakeet-tdt_ctc-0.6b-ja                             # a recognition worker
@@ -43,8 +47,8 @@ speech serve parakeet-tdt-0.6b-v3                                  # POST /v1/au
   `chunking_strategy` (the [record](../adr/transcription-by-regions-recognizes-each-region-where-someone-speaks-alone-in-the-tools-and-joins-the-texts.md)
   has the measurement). ReazonSpeech's time and memory grow with the length; the parakeet models attend over the whole
   request, so theirs grow with its square, and so do Haas's.
-- parakeet-v3 finds the language of the audio itself. None of the models takes a language: a request's `language` is only
-  checked against the model's languages.
+- parakeet-v3 finds the language of the audio itself. Of the other models, only Nemotron takes a language; the others
+  check a request's `language` against their languages and do not use it.
 - With `timestamps`, the result also has the tokens and segments with their times in seconds. A segment ends at a full
   stop, a question mark or an exclamation mark.
 - On a GPU, the encoder runs on the GPU, and the decoding runs on the CPU where the file's decoding weights are
@@ -77,17 +81,33 @@ A recognition with keywords gives its text alone, since the keywords write it af
 keywords is refused. Files of Haas from before speech.cpp 0.9.4 hold no vocabulary; fetch the file again
 (`speech pull haas-ja-v1.0`) to use one.
 
+## Nemotron 3.5 ASR Streaming
+
+Nemotron 3.5 ASR Streaming computes the audio a chunk at a time, as NeMo's cache-aware streaming does: each frame of
+80 ms sees the 4.48 s before its chunk and the frames of its chunk after it, so that a larger chunk sees further ahead
+and is more accurate. `chunk_size_ms` sets the chunk: 80, 160, 320, 560 or 1120 ms for NVIDIA's model, which runs
+1120 by default, and 80, 320, 560 or 1120 ms for DeNA's, which runs 560. The text is NeMo's streamed text for the same
+chunk. A request is recognized whole, however long, in time that grows with its length and memory that does not.
+
+`language` tells the model its language: a tag with a region picks that locale where the model has one (`en-GB`), and
+a language alone the first the model card lists (`en` is `en-US`, `es` is `es-US`, `fr` is `fr-FR`, `pt` is `pt-BR`).
+With `auto`, NVIDIA's model finds the language itself, and the result says which it heard. Its languages are those of
+the 32 locales its card says it transcribes: `ar` `bg` `cs` `da` `de` `en` `es` `et` `fi` `fr` `hi` `hr` `hu` `it` `ja`
+`ko` `nb` `nl` `pl` `pt` `ro` `ru` `sk` `sv` `tr` `uk` `vi` `zh`. DeNA's fine-tune recognizes Japanese alone, and
+writes numbers in kanji (二十四時間); convert them afterwards where digits are needed.
+
 ## Options
 
 | Option | Default | Notes |
 |---|---|---|
-| `language` | `auto` | one of the model's languages; only checked |
+| `language` | `auto` | one of the model's languages; only Nemotron is told it, and the others only check it |
 | `timestamps` | false | add the times of the tokens and segments |
 | `decoding` | `beam` | reazonspeech-v2 only: `beam` or `greedy`. Greedy is faster and can write another text, often with fewer commas and full stops |
 | `decode_on_cpu` | true for Q8_0 and K-quant files, false for F16 and F32 | for a model on a GPU, decode on the CPU (true) or on the GPU (false). A model on the CPU decodes there either way |
 | `keywords` | `""` | Haas only: the custom vocabulary, one keyword a line, `written form=reading,reading`; not with `timestamps` |
 | `keywords_alpha` | 2 | Haas only: how strongly the keywords are boosted; larger fixes more missed words and writes more words where they were not said |
 | `keywords_guard` | true | Haas only: keep a change the keywords made only where it holds a whole keyword |
+| `chunk_size_ms` | 1120, or 560 for DeNA's fine-tune | Nemotron only: the chunk of audio computed at a time, one of those its card lists |
 
 ## Accuracy
 

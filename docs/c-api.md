@@ -435,6 +435,7 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | `chunk_size_in_seconds`, `hop_length_portion`, `bwe` | float, float, int | none | [RE-USE](models/semamba.md#options) |
 | `persona`, `name`, `gender`, `backchannel`, `other_name`, `relationship`, `situation` | string | none | [Haru](models/haru.md#the-character-card): the fields of its character card, written in the request's language; `gender` and `backchannel` take the model's choices |
 | `guidance_scale`, `eop_bias`, `speak_first` | float, float, bool | none | [Haru](models/haru.md#options) |
+| `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/fastconformer.md#nemotron-35-asr-streaming) |
 
 - A value at an option's neutral value is accepted by every model. Any other value of an option a model does not take is
   `unsupported`. An option whose neutral value is "none" has none.
