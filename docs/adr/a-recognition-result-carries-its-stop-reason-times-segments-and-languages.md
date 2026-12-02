@@ -19,7 +19,8 @@ the language with the text, as the name its `parse_asr_output()` parses:
 - for audio over 1200 s, which it cuts into parts, the parts' names joined with commas by `merge_languages()`, in order,
   one for each run of parts with the same name, and without the parts that gave "".
 
-FastConformer writes no language. parakeet-tdt-0.6b-v3 tells its 25 languages apart without being told, but NeMo 3.0.0
+Of the FastConformer models, only Nemotron 3.5 ASR Streaming writes a language, as a tag after its text
+([its record](a-nemotron-3.5-asr-streaming-request-names-its-locale-by-a-bcp-47-tag-and-the-language-tag-it-writes-leaves-the-text-for-the-result.md)). parakeet-tdt-0.6b-v3 tells its 25 languages apart without being told, but NeMo 3.0.0
 gives a transducer's languages only with an `AggregateTokenizer` and `compute_langs`, and its checkpoint has one
 SentencePiece tokenizer; its decoding strips no language tags, and none of the 672 ids of its 12 dumps is one of the 262
 pieces of the form `<|…|>` its vocabulary holds, `<|en|>` and the other language tags among them.
@@ -50,7 +51,8 @@ of codes, empty where no language was detected.
   forced request whose output is empty, and a cancelled request.
 - **A name outside the model's languages gives no language**, and a warning in the log names it. The model wrote one of
   its 30 names on every dump, and a name the table does not hold has no tag to give.
-- **FastConformer gives none.** A language a request gives it is only checked, and the model did not hear it.
+- **The other FastConformer models give none.** A language a request gives them is only checked, and the model did
+  not hear it.
 - **The worker's `end` and `speech asr --format json` carry `languages`**, left out where the list is empty.
 - **The server's `verbose_json` carries `language`**: the tag, the form a request's `language` takes, and where the
   parts of long audio gave several, their tags joined with commas in order, as qwen-asr joins their names; left out
