@@ -14,17 +14,13 @@ conversation holds the memory of its `max_seconds` from its start, 1.7 GB for Ha
 
 ## Decision
 
-- **A WebSocket of speech.cpp's own at /v1/dialogue.** The client's first message is `{"type": "start"}` with the
-  rate of the audio it sends and the request options as members, as the worker's `dialogue` message has them; its audio
-  goes in binary messages of 16-bit PCM, and `{"type": "hang_up"}` ends the conversation. The server sends `started`
-  with the model's rate and frame once the prompt has run, each frame of the model's audio as a binary message of 16-bit
-  PCM with a `text` event before it where the model began to say something, `end` after a hang-up, and an `error` event
-  with OpenAI's error object, after which it closes.
+- **A WebSocket of speech.cpp's own at /v1/dialogue.** The client starts the conversation with a JSON message of the
+  request options, as the worker's `dialogue` message has them, and ends it with `hang_up`; the audio of both sides goes
+  in binary messages of 16-bit PCM, and the model's text in JSON events before the frame it began in.
 - **One conversation at a time.** Another is refused with a 409 (`conversation_in_progress`) until the first has
-  ended, and the place is freed with the conversation's memory before the client hears `end`.
+  ended.
 - **The server keeps no time**, as the worker does
-  ([a-live-conversation-hears-every-frame-and-stops-once-it-has-fallen-a-second-behind.md](a-live-conversation-hears-every-frame-and-stops-once-it-has-fallen-a-second-behind.md)):
-  it computes each frame once its audio has arrived, and the client that plays the frames judges whether they keep up.
+  ([a-live-conversation-hears-every-frame-and-stops-once-it-has-fallen-a-second-behind.md](a-live-conversation-hears-every-frame-and-stops-once-it-has-fallen-a-second-behind.md)).
 
 The alternatives were turned down:
 

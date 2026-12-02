@@ -3,41 +3,29 @@
 ## Context
 
 Two families take a description in words of how to speak. Qwen3-TTS's official `generate_custom_voice()` takes
-`instruct` ("怒った口調で"): it tokenizes it as the turn `<|im_start|>user\n{instruct}<|im_end|>\n` and puts the turn's
-text embeddings, with no codec embedding added, before the rows of the prompt. It drops the instruction of a model whose
-`config.json` gives `tts_model_size` "0b6", the 0.6B, although the 0.6B's model card shows an example with one. The
-converter writes `general.size_label` from `tts_model_size` and from nothing else, "0b6" as `0.6B` and "1b7" as `1.7B`,
-and refuses any other.
+`instruct` ("怒った口調で") as a user turn before the prompt, and drops it on a model whose `config.json` gives
+`tts_model_size` "0b6", the 0.6B, although the 0.6B's model card shows an example with one. The converter writes
+`general.size_label` from `tts_model_size` alone, "0b6" as `0.6B` and "1b7" as `1.7B`.
 
 Irodori-TTS v4.1 is trained with a caption, a sentence that describes the voice and the way of speaking, which the
-official runtime's request takes as `caption` and calls VoiceDesign without a reference. The runtime strips it with
-Python's `str.strip()` and nothing else, tokenizes it with the text's tokenizer after `<s>`, runs it through the
-ModernBERT-ja it shares with the text and the caption's own projector and norm, lets the DiT attend to it after the
-speaker, gives the duration predictor the mean of its tokens instead of the null caption, and for RF adds a branch
-without it to the guidance at `cfg_scale_caption` (3). A caption that strips to nothing is masked whole, which computes
-the same as none. The runtime cuts a caption past 512 tokens.
+official runtime takes as `caption`. The runtime always computes it, masking it when there is none, and cuts one past
+512 tokens.
 
-OpenAI's speech API names the same input `instructions`, which describes the voice and the way of speaking. Most
-requests carry none, and they should not pay for it.
+OpenAI's speech API names the same input `instructions`. Most requests carry none, and they should not pay for it.
 
 ## Decision
 
 - **One option, `instructions`, OpenAI's name**, a string whose neutral value `""` gives none. A model that takes an
-  instruction declares the option, and any other refuses a value other than `""` as `unsupported`. The server takes
-  OpenAI's member as the option, as it takes every option by its name.
-- **A Qwen3-TTS file takes it unless its size label is `0.6B`.** The size label is the official `tts_model_size` under
-  the GGUF specification's name, so the reader decides from it what the official code decides from `tts_model_size`. The
-  official code, which speech.cpp follows, outweighs the 0.6B's model card. The special tokens split the turn and the
-  tokenizer reads `user\n{instruction}` as one text, as the official processor does. The instruction takes positions of
-  the talker that the text would otherwise have, so a text and an instruction together beyond the longest text are
-  refused, naming `instructions`.
-- **An Irodori-TTS file that holds the caption's encoder takes it as the caption**, and RF's scale is
-  `cfg_scale_instructions`, its default the file's `irodori-tts.sampler.cfg_caption`. The file's keys keep the runtime's
-  name, `irodori-tts.caption.*`, since they are facts of the model. A request without a caption computes nothing of it:
-  the caption's encoder does not run, the DiT gets no caption keys, and RF's batch has no caption branch, so the graph
-  is the one a file without the caption builds. A caption that strips to nothing is no caption. A caption past
-  `irodori-tts.caption.max_tokens` is refused as `out_of_range`, naming `instructions`, where the runtime cuts it, and
-  `cfg_scale_instructions` without a caption is refused but at its default and 0.
+  instruction declares the option, and any other refuses a value other than `""` as `unsupported`. Drama 3 takes none,
+  since its cues are written in the text where they act
+  ([the record of Drama 3's requests](drama3-requests-sample-with-the-model-cards-settings-and-write-speakers-and-cues-in-the-text.md)).
+- **A Qwen3-TTS file takes it unless its size label is `0.6B`**, as the official code decides from `tts_model_size`,
+  which outweighs the 0.6B's model card. The instruction takes positions of the talker that the text would otherwise
+  have, so a text and an instruction together beyond the longest text are refused, naming `instructions`.
+- **An Irodori-TTS file that holds the caption's encoder takes it as the caption**, and an RF file the caption's guidance
+  scale as `cfg_scale_instructions`. The file's keys keep the runtime's name, `irodori-tts.caption.*`, since they are
+  facts of the model. A request without a caption computes nothing of it, so that its graph is the one a file without
+  the caption builds. A caption past the file's longest is refused as `out_of_range`, naming `instructions`.
 
 The alternatives were turned down:
 
@@ -53,11 +41,7 @@ The alternatives were turned down:
 
 ## Consequences
 
-The Qwen3-TTS 1.7B files take instructions and the 0.6B files refuse them, and `general.size_label`, which otherwise
-only describes a model, decides it. `qwen3-tts-talker-check` compares the instruction's tokens, the prompt and every
-stage with a dump of the official 1.7B with an instruction and greedy decoding. An Irodori-TTS caption costs, as
-estimated, about 10 ms of ModernBERT and under 5 ms of the DiT's keys over MeanFlow's four steps on an Apple M5 (4 to 6%
-of the p50 time to first audio of 0.23 s), and with RF a fourth branch at each guided step, which raises the DiT's work by a
-quarter while t ≥ 0.5 and the sampling time by an estimated 10 to 25%; `measure/irodori-caption-timing.py` measures it.
-An Irodori-TTS file of layout 1 refuses instructions, naming the caption's encoder it lacks ([the record of layout
-2](irodori-tts-layout-2-adds-what-new-requests-need-and-layout-1-reads-as-a-file-without-it.md)).
+The Qwen3-TTS 1.7B files take instructions and the 0.6B files refuse them, so `general.size_label`, which otherwise only
+describes a model, decides it. An Irodori-TTS file without the caption's encoder, such as one of layout 1, refuses
+instructions, naming what it lacks. A caption costs an Irodori-TTS request a ModernBERT pass and the DiT's extra keys,
+and with RF a fourth branch at each guided step; `measure/irodori-caption-timing.py` measures it.
