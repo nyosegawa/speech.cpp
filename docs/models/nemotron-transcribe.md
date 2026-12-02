@@ -102,10 +102,10 @@ The model comes in three types; `nemotron-3.5-transcribe` fetches IQ4_NL, and `N
 (`speech asr nemotron-3.5-transcribe:q8_0`). There are no Q6_K, Q5_K and Q4_K files; IQ4_NL, of 4.5 bits a weight,
 takes their place.
 
-The CER is on asr-ja-bench as in [Accuracy](#accuracy), with the CER that accepts other spellings after the slash; the
-WER is on the first 100 utterances of FLEURS' English test set, trimmed to the voice; the GPU's memory and the RTFx, the
-seconds of audio over the seconds they took, so that larger is faster, are on the first 100 of its Japanese test set,
-all on an H100 with Vulkan:
+The CER is on asr-ja-bench as in [Accuracy](#accuracy), with the CER that accepts other spellings after the slash. On
+an H100 with Vulkan, the WER is on the first 100 utterances of FLEURS' English test set, trimmed to the voice, and the
+GPU's memory and the RTFx, the seconds of audio over the seconds they took, so that larger is faster, on the first 100
+of its Japanese test set:
 
 | Model | Type | File | CER | WER on FLEURS en | GPU memory, H100 | RTFx, H100 |
 |---|---|---|---|---|---|---|

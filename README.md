@@ -152,8 +152,8 @@ speech talk haru-4b --live --language ja --name ハル --persona "落ち着い�
 ## From a program
 
 - **HTTP.** `speech serve qwen3-tts-0.6b qwen3-asr-0.6b` answers `POST /v1/audio/speech` and
-  `POST /v1/audio/transcriptions` as OpenAI does, Realtime transcription at `/v1/realtime`, and conversations at
-  `/v1/dialogue`. It listens on 127.0.0.1 without authentication ([docs/server.md](docs/server.md)).
+  `POST /v1/audio/transcriptions` as OpenAI does, Realtime transcription at `/v1/realtime`, and, given a dialogue
+  model such as `haru-4b`, conversations at `/v1/dialogue`. It listens on 127.0.0.1 without authentication ([docs/server.md](docs/server.md)).
 - **A worker process.** `speech worker MODEL` keeps a model loaded and takes one JSON request per line on stdin
   ([docs/worker.md](docs/worker.md)).
 - **The C API.** Link `libspeech` from a release archive and include `speech.h` ([docs/c-api.md](docs/c-api.md)):

@@ -142,7 +142,7 @@ speech talk haru-4b --live --language ja --name ハル --persona "落ち着い�
 
 ## プログラムから使う
 
-- **HTTP。** `speech serve qwen3-tts-0.6b qwen3-asr-0.6b` は、OpenAI と同じように `POST /v1/audio/speech` と `POST /v1/audio/transcriptions` に応答し、`/v1/realtime` で Realtime の文字起こしを、`/v1/dialogue` で会話を提供します。127.0.0.1 で待ち受け、認証はありません([docs/server.md](docs/server.md))。
+- **HTTP。** `speech serve qwen3-tts-0.6b qwen3-asr-0.6b` は、OpenAI と同じように `POST /v1/audio/speech` と `POST /v1/audio/transcriptions` に応答し、`/v1/realtime` で Realtime の文字起こしを、対話モデル(`haru-4b` など)を渡せば `/v1/dialogue` で会話を提供します。127.0.0.1 で待ち受け、認証はありません([docs/server.md](docs/server.md))。
 - **ワーカープロセス。** `speech worker MODEL` はモデルを読み込んだままにし、標準入力から1行に1つの JSON のリクエストを受け取ります([docs/worker.md](docs/worker.md))。
 - **C API。** リリースのアーカイブにある `libspeech` をリンクし、`speech.h` をインクルードします([docs/c-api.md](docs/c-api.md))。
 
