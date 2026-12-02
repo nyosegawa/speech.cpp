@@ -128,92 +128,88 @@ The times of tokens and segments are NeMo's exactly with F32 weights, and with F
 the CPU with F16 weights, a token can fall one frame (80 ms) from NeMo's where two frames score almost the same: one
 token in 2 of reazonspeech-nemo-v2's 20 decodings.
 
-On the 4,483 utterances of Common Voice 8.0's Japanese test set, trimmed to the voice, the CER in Q8_0 is 7.93% for
-parakeet-tdt_ctc-0.6b-ja, 12.04% for reazonspeech-nemo-v2 with beam search and 12.47% with greedy decoding (3.01%,
-7.12% and 7.66% accepting other spellings of the same words), on the M5 and within 0.01 points on the RTX 2080.
+Japanese is measured on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench) v1.1: the
+18,318 utterances (23.4 hours) of five public test sets (JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD), each heard
+whole, scored with jacer 1.2.0 as Haas-ja-v1.0's card scores it, each set's CER weighted by its hours. speech-bench on
+an L40S with Vulkan on 2026-12-02, in Q8_0, with the CER accepting other spellings of the same words in parentheses; the
+parakeet and Haas models give the same on the M5 within 0.01 points.
+
+| Model | CER on asr-ja-bench |
+|---|---|
+| haas-ja-v1.0 | 6.13% (3.85%) |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | 6.59% (3.86%) |
+| haas-ja-v1.0-dialogue | 6.71% (4.54%) |
+| parakeet-tdt_ctc-0.6b-ja | 7.23% (3.93%) |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue, 560 ms | 11.95% (9.39%) |
+| nemotron-3.5-asr-streaming-0.6b, 1120 ms | 11.99% (9.83%) |
+| reazonspeech-nemo-v2, beam search | 12.76% (8.58%) |
+| reazonspeech-nemo-v2, greedy | 13.24% (9.27%) |
+
+The Nemotron models were told `ja` and stream at their default chunk; on FLEURS' Japanese test split their CER in Q8_0
+is within 0.05 points of NeMo's streaming script. DeNA's model cards measure what the dialogue fine-tunes were made
+for: backchannels, conversational sentences and noise.
+
 parakeet-tdt-0.6b-v3's WER in F16 on 300 English utterances of FLEURS is 8.76% on the M5 and 8.78% on the RTX 2080.
-
-Haas-ja-v1.0 was trained on Common Voice 26.0, and 1,033 of that test set's clips are in Common Voice 17.0's training
-split, so it is compared on the 650 utterances of FLEURS' Japanese test split, which its card says it was not trained
-on. In Q8_0 on the M5 (2026-10-30) its CER there is 4.39%, against 5.00% for parakeet-tdt_ctc-0.6b-ja and 7.95% for
-reazonspeech-nemo-v2 with beam search (2.86%, 2.82% and 5.70% accepting other spellings of the same words).
-
-DeNA's dialogue models were trained on Common Voice and on FLEURS' train split, so they too are compared on FLEURS'
-Japanese test split. In Q8_0 on the M5 (2026-12-02), parakeet-tdt_ctc-0.6b-ja-dialogue gives 4.36% (2.15%) and
-haas-ja-v1.0-dialogue 4.04% (2.64%), against 5.00% (2.82%) and 4.39% (2.86%) for the models they were fine-tuned from
-on the same day. DeNA's model cards measure what the fine-tunes were made for: backchannels, conversational sentences
-and noise.
-
-On the same 650 utterances on the M5 (2026-12-02), told `ja`, nemotron-3.5-asr-streaming-0.6b at 1120 ms gives 13.73% in
-Q8_0 and DeNA's nemotron-3.5-asr-streaming-0.6b-ja-dialogue at 560 ms 13.21% (9.47% and 8.73% accepting other
-spellings), where NeMo's streaming script gives 13.71% and 13.21% (9.44% and 8.78%). FLEURS writes numbers in digits,
-which these models write otherwise, and the CER counts each such number.
 
 ## Weight types
 
-Each model comes in five types; `NAME:TYPE` fetches one (`speech asr parakeet-tdt-0.6b-v3:q8_0`). speech-bench, two
-rounds, on an Apple M5 with Metal and an RTX 2080 with Vulkan on 2026-10-31, with the release's build. The error is the
-CER on the first 500 utterances of Common Voice 8.0's Japanese test set, on which the CER is higher than on the whole
-set, and after the slash the CER accepting other spellings of the same words; for parakeet-tdt-0.6b-v3 it is the WER on
-300 English utterances of FLEURS, and for haas-ja-v1.0 the CER on the 650 utterances of FLEURS' Japanese test split.
-The error is the M5's, and the RTX 2080's is within 0.05 points of it. The peak memory
-is the process's on the M5, whose GPU shares it, and the VRAM the video memory in use on the RTX 2080.
+Each model comes in five types; `NAME:TYPE` fetches one (`speech asr parakeet-tdt-0.6b-v3:q8_0`). The error of a
+Japanese model is its CER on asr-ja-bench, as above, on an L40S with Vulkan on 2026-12-02, and after the slash the CER
+accepting other spellings of the same words; for parakeet-tdt-0.6b-v3 it is the WER on 300 English utterances of FLEURS
+on the M5. The memory and the speed are speech-bench's, two rounds, on an Apple M5 with Metal and an RTX 2080 with
+Vulkan on 2026-10-31, with the release's build: the peak memory is the process's on the M5, whose GPU shares it, and the
+VRAM the video memory in use on the RTX 2080.
 
 | Model | Type | File | Error | Peak memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|
-| parakeet-tdt_ctc-0.6b-ja | F16 | 1.24 GB | 9.09% / 2.37% | 1.28 GiB | 1.23 GiB | 113 / 80 |
-| parakeet-tdt_ctc-0.6b-ja | Q8_0 | 0.66 GB | 9.14% / 2.35% | 0.74 GiB | 0.69 GiB | 143 / 74 |
-| parakeet-tdt_ctc-0.6b-ja | Q6_K | 0.51 GB | 9.08% / 2.48% | 0.60 GiB | 0.56 GiB | 136 / 80 |
-| parakeet-tdt_ctc-0.6b-ja | Q5_K | 0.43 GB | 8.79% / 2.35% | 0.53 GiB | 0.48 GiB | 130 / 79 |
-| parakeet-tdt_ctc-0.6b-ja | Q4_K | 0.36 GB | 9.26% / 2.48% | 0.45 GiB | 0.41 GiB | 143 / 73 |
-| reazonspeech-nemo-v2, beam search | F16 | 1.24 GB | 14.12% / 7.14% | 1.33 GiB | 1.25 GiB | 50 / 30 |
-| reazonspeech-nemo-v2, beam search | Q8_0 | 0.66 GB | 14.17% / 7.15% | 0.79 GiB | 0.70 GiB | 72 / 34 |
-| reazonspeech-nemo-v2, beam search | Q6_K | 0.51 GB | 13.91% / 6.98% | 0.65 GiB | 0.57 GiB | 69 / 34 |
-| reazonspeech-nemo-v2, beam search | Q5_K | 0.43 GB | 13.96% / 7.06% | 0.58 GiB | 0.51 GiB | 69 / 32 |
-| reazonspeech-nemo-v2, beam search | Q4_K | 0.36 GB | 14.20% / 7.10% | 0.50 GiB | 0.42 GiB | 71 / 34 |
+| parakeet-tdt_ctc-0.6b-ja | F16 | 1.24 GB | 7.23% / 3.93% | 1.28 GiB | 1.23 GiB | 113 / 80 |
+| parakeet-tdt_ctc-0.6b-ja | Q8_0 | 0.66 GB | 7.23% / 3.93% | 0.74 GiB | 0.69 GiB | 143 / 74 |
+| parakeet-tdt_ctc-0.6b-ja | Q6_K | 0.51 GB | 7.23% / 3.94% | 0.60 GiB | 0.56 GiB | 136 / 80 |
+| parakeet-tdt_ctc-0.6b-ja | Q5_K | 0.43 GB | 7.20% / 3.92% | 0.53 GiB | 0.48 GiB | 130 / 79 |
+| parakeet-tdt_ctc-0.6b-ja | Q4_K | 0.36 GB | 7.50% / 4.01% | 0.45 GiB | 0.41 GiB | 143 / 73 |
+| reazonspeech-nemo-v2, beam search | F16 | 1.24 GB | 12.81% / 8.62% | 1.33 GiB | 1.25 GiB | 50 / 30 |
+| reazonspeech-nemo-v2, beam search | Q8_0 | 0.66 GB | 12.76% / 8.58% | 0.79 GiB | 0.70 GiB | 72 / 34 |
+| reazonspeech-nemo-v2, beam search | Q6_K | 0.51 GB | 12.75% / 8.55% | 0.65 GiB | 0.57 GiB | 69 / 34 |
+| reazonspeech-nemo-v2, beam search | Q5_K | 0.43 GB | 12.84% / 8.64% | 0.58 GiB | 0.51 GiB | 69 / 32 |
+| reazonspeech-nemo-v2, beam search | Q4_K | 0.36 GB | 13.15% / 8.78% | 0.50 GiB | 0.42 GiB | 71 / 34 |
 | parakeet-tdt-0.6b-v3 | F16 | 1.26 GB | 8.76% | 1.31 GiB | 1.35 GiB | 151 / 97 |
 | parakeet-tdt-0.6b-v3 | Q8_0 | 0.67 GB | 9.04% | 0.77 GiB | 0.80 GiB | 195 / 95 |
 | parakeet-tdt-0.6b-v3 | Q6_K | 0.52 GB | 8.87% | 0.63 GiB | 0.67 GiB | 181 / 100 |
 | parakeet-tdt-0.6b-v3 | Q5_K | 0.44 GB | 9.12% | 0.56 GiB | 0.60 GiB | 177 / 94 |
 | parakeet-tdt-0.6b-v3 | Q4_K | 0.36 GB | 9.51% | 0.49 GiB | 0.52 GiB | 193 / 92 |
-| haas-ja-v1.0 | F16 | 1.23 GB | 4.40% / 2.87% | 1.29 GiB | 1.32 GiB | 169 / 98 |
-| haas-ja-v1.0 | Q8_0 | 0.66 GB | 4.39% / 2.86% | 0.74 GiB | 0.78 GiB | 205 / 98 |
-| haas-ja-v1.0 | Q6_K | 0.51 GB | 4.35% / 2.83% | 0.61 GiB | 0.65 GiB | 192 / 99 |
-| haas-ja-v1.0 | Q5_K | 0.43 GB | 4.47% / 2.87% | 0.53 GiB | 0.58 GiB | 190 / 96 |
-| haas-ja-v1.0 | Q4_K | 0.35 GB | 4.42% / 2.84% | 0.46 GiB | 0.50 GiB | 205 / 90 |
+| haas-ja-v1.0 | F16 | 1.23 GB | 6.12% / 3.85% | 1.29 GiB | 1.32 GiB | 169 / 98 |
+| haas-ja-v1.0 | Q8_0 | 0.66 GB | 6.13% / 3.85% | 0.74 GiB | 0.78 GiB | 205 / 98 |
+| haas-ja-v1.0 | Q6_K | 0.51 GB | 6.12% / 3.85% | 0.61 GiB | 0.65 GiB | 192 / 99 |
+| haas-ja-v1.0 | Q5_K | 0.43 GB | 6.12% / 3.86% | 0.53 GiB | 0.58 GiB | 190 / 96 |
+| haas-ja-v1.0 | Q4_K | 0.35 GB | 6.16% / 3.90% | 0.46 GiB | 0.50 GiB | 205 / 90 |
 
-The dialogue models come in the same five types; on the M5 (2026-12-02), on FLEURS' Japanese test split:
-
-| Model | Type | File | Error | Peak memory, M5 |
-|---|---|---|---|---|
-| parakeet-tdt_ctc-0.6b-ja-dialogue | F16 | 1.24 GB | 4.38% / 2.15% | 1.30 GiB |
-| parakeet-tdt_ctc-0.6b-ja-dialogue | Q8_0 | 0.66 GB | 4.36% / 2.15% | 0.76 GiB |
-| parakeet-tdt_ctc-0.6b-ja-dialogue | Q6_K | 0.51 GB | 4.35% / 2.15% | 0.62 GiB |
-| parakeet-tdt_ctc-0.6b-ja-dialogue | Q5_K | 0.43 GB | 4.42% / 2.15% | 0.54 GiB |
-| parakeet-tdt_ctc-0.6b-ja-dialogue | Q4_K | 0.36 GB | 4.42% / 2.13% | 0.47 GiB |
-| haas-ja-v1.0-dialogue | F16 | 1.23 GB | 4.01% / 2.64% | 1.29 GiB |
-| haas-ja-v1.0-dialogue | Q8_0 | 0.66 GB | 4.04% / 2.64% | 0.74 GiB |
-| haas-ja-v1.0-dialogue | Q6_K | 0.51 GB | 3.99% / 2.64% | 0.61 GiB |
-| haas-ja-v1.0-dialogue | Q5_K | 0.43 GB | 4.03% / 2.62% | 0.54 GiB |
-| haas-ja-v1.0-dialogue | Q4_K | 0.35 GB | 4.09% / 2.63% | 0.47 GiB |
-
-Their speed is that of the models they were fine-tuned from.
-
-Nemotron 3.5 ASR Streaming comes in the same five types; on the M5 (2026-12-02), on FLEURS' Japanese test split, told
-`ja`, at each model's default chunk:
+The dialogue models and Nemotron 3.5 ASR Streaming come in the same five types, with the error as above and the peak
+memory on the M5 on 2026-12-02; the Nemotron models told `ja`, at their default chunk:
 
 | Model | Type | File | Error | Peak memory, M5 |
 |---|---|---|---|---|
-| nemotron-3.5-asr-streaming-0.6b | F16 | 1.28 GB | 13.70% / 9.44% | 1.35 GiB |
-| nemotron-3.5-asr-streaming-0.6b | Q8_0 | 0.68 GB | 13.73% / 9.47% | 0.82 GiB |
-| nemotron-3.5-asr-streaming-0.6b | Q6_K | 0.53 GB | 13.87% / 9.60% | 0.67 GiB |
-| nemotron-3.5-asr-streaming-0.6b | Q5_K | 0.45 GB | 14.44% / 10.21% | 0.59 GiB |
-| nemotron-3.5-asr-streaming-0.6b | Q4_K | 0.37 GB | 15.12% / 10.70% | 0.52 GiB |
-| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | F16 | 1.28 GB | 13.18% / 8.76% | 1.34 GiB |
-| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q8_0 | 0.68 GB | 13.21% / 8.73% | 0.80 GiB |
-| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q6_K | 0.53 GB | 13.37% / 8.90% | 0.67 GiB |
-| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q5_K | 0.45 GB | 13.62% / 9.01% | 0.59 GiB |
-| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q4_K | 0.37 GB | 14.49% / 9.96% | 0.52 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | F16 | 1.24 GB | 6.58% / 3.86% | 1.30 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q8_0 | 0.66 GB | 6.59% / 3.86% | 0.76 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q6_K | 0.51 GB | 6.61% / 3.88% | 0.62 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q5_K | 0.43 GB | 6.60% / 3.87% | 0.54 GiB |
+| parakeet-tdt_ctc-0.6b-ja-dialogue | Q4_K | 0.36 GB | 6.63% / 3.93% | 0.47 GiB |
+| haas-ja-v1.0-dialogue | F16 | 1.23 GB | 6.70% / 4.53% | 1.29 GiB |
+| haas-ja-v1.0-dialogue | Q8_0 | 0.66 GB | 6.71% / 4.54% | 0.74 GiB |
+| haas-ja-v1.0-dialogue | Q6_K | 0.51 GB | 6.71% / 4.53% | 0.61 GiB |
+| haas-ja-v1.0-dialogue | Q5_K | 0.43 GB | 6.71% / 4.55% | 0.54 GiB |
+| haas-ja-v1.0-dialogue | Q4_K | 0.35 GB | 6.69% / 4.50% | 0.47 GiB |
+| nemotron-3.5-asr-streaming-0.6b | F16 | 1.28 GB | 11.99% / 9.83% | 1.35 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q8_0 | 0.68 GB | 11.99% / 9.83% | 0.82 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q6_K | 0.53 GB | 12.01% / 9.84% | 0.67 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q5_K | 0.45 GB | 12.43% / 10.26% | 0.59 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q4_K | 0.37 GB | 13.01% / 10.86% | 0.52 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | F16 | 1.28 GB | 11.94% / 9.35% | 1.34 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q8_0 | 0.68 GB | 11.95% / 9.39% | 0.80 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q6_K | 0.53 GB | 11.96% / 9.38% | 0.67 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q5_K | 0.45 GB | 12.20% / 9.64% | 0.59 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q4_K | 0.37 GB | 12.71% / 10.31% | 0.52 GiB |
+
+The dialogue models' speed is that of the models they were fine-tuned from.
 
 In the Q6_K, Q5_K and Q4_K files the prediction network and the joint stay Q8_0. A quantized file decodes on the CPU
 by default and an F16 file on the GPU; `decode_on_cpu` sets where a request decodes.

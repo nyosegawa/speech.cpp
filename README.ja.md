@@ -195,19 +195,19 @@ speech_synthesize(request, on_audio, NULL);   /* on_audio receives the samples a
 | `irodori-tts-large`, Q8_0, 16 steps | 2.2 s / 1.25 s | 1.7 / 3.3 | 5.4% / 5.5% |
 | `drama-3`, Q4_K | 0.28 s / 0.57 s | 1.1 / 0.55 | 1.8% / 2.3% |
 
-認識は、Common Voice 8.0 の日本語テストセットの 4,483 発話(声の部分だけに切り詰めたもの)で測りました。括弧内は、同じ語の別の表記を正解と認めたときの CER です。CER は M5 の値で、RTX 2080 との差は 0.02 ポイント以内でした。レイテンシの p50 も同じ発話で測りました。parakeet-tdt-0.6b-v3 は FLEURS の英語 300 発話で、3 回測りました。
+認識の CER は、[asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench) v1.1 で測りました。JSUT、JVNV、TEDxJP-10K、FLEURS、SpeechBSD の日本語 18,318 発話(23.4 時間)を、Haas-ja-v1.0 のモデルカードと同じく jacer 1.2.0 で採点しています。括弧内は、同じ語の別の表記を正解と認めたときの CER です。2026-12-02 に Vulkan の L40S で測り、Nemotron 3.5 Transcribe だけは H100 で測りました。レイテンシの p50 は、Common Voice 8.0 の日本語テストセットの 4,483 発話(声の部分だけに切り詰めたもの)で測りました。parakeet-tdt-0.6b-v3 は FLEURS の英語 300 発話で、3 回測りました。
 
-| モデル | Common Voice ja の CER | レイテンシの p50、M5 / RTX 2080 |
+| モデル | asr-ja-bench の CER | レイテンシの p50、M5 / RTX 2080 |
 |---|---|---|
-| `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.9% (3.0%) | 0.025 s / 0.047 s |
-| `reazonspeech-v2`, Q8_0 | 12.0% (7.1%) | 0.049 s / 0.096 s |
-| `qwen3-asr-0.6b`, Q8_0 | 11.9% (7.0%) | 0.107 s / 0.081 s |
-| `qwen3-asr-1.7b`, Q8_0 | 9.5% (4.7%) | 0.257 s / 0.161 s |
+| `haas-ja-v1.0`, Q8_0 | 6.1% (3.9%) | 0.042 s / 0.097 s |
+| `nemotron-3.5-transcribe`, IQ4_NL | 7.2% (5.0%) | 0.61 s / - |
+| `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.2% (3.9%) | 0.025 s / 0.047 s |
+| `qwen3-asr-1.7b`, Q8_0 | 7.5% (5.2%) | 0.257 s / 0.161 s |
+| `qwen3-asr-0.6b`, Q8_0 | 9.7% (7.5%) | 0.107 s / 0.081 s |
+| `reazonspeech-v2`, Q8_0 | 12.8% (8.6%) | 0.049 s / 0.096 s |
 | `parakeet-tdt-0.6b-v3`, F16 | FLEURS en の WER 8.8% | 0.050 s / 0.083 s |
-| `haas-ja-v1.0`, Q8_0 | FLEURS ja で 4.4% (2.9%) | 0.042 s / 0.097 s |
-| `nemotron-3.5-transcribe`, IQ4_NL | 9.2% (5.3%) | 0.61 s / - |
 
-FastConformer のモデル(parakeet、ReazonSpeech、Haas-ja-v1.0)は、2026-10-31 に 0.9.4 のビルドで測り直しました。Nemotron 3.5 Transcribe は 2026-10-29 に測りました。CER は Vulkan の H100 で、レイテンシは M5 で先頭の 100 発話について測っています。Haas-ja-v1.0 は Common Voice で学習しているので、FLEURS の日本語テストセットの 650 発話で測りました。同じ発話で、parakeet-tdt_ctc-0.6b-ja は 2026-10-30 に 5.0% (2.8%) でした。詳しくは各モデルのページを見てください。
+FastConformer のモデルのレイテンシは、2026-10-31 に 0.9.4 のビルドで測りました。Haas-ja-v1.0 のレイテンシは、FLEURS の日本語テストセットの 650 発話で測っています。Nemotron 3.5 Transcribe のレイテンシは、2026-10-29 に M5 で先頭の 100 発話について測りました。詳しくは各モデルのページを見てください。
 
 ## ドキュメント
 

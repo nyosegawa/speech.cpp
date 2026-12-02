@@ -61,29 +61,30 @@ and de_de, and two near-silent cuts), each with four requests, on an Apple M5:
 
 Where a Q8_0 text differs, the official choice between two tokens was within the arithmetic's error of a tie.
 
-On the 4,483 utterances of Common Voice 8.0's Japanese test set, trimmed to the voice, the CER in Q8_0 is 11.89% for the
-0.6B model and 9.49% for the 1.7B (7.05% and 4.67% accepting other spellings of the same words), on the M5 and within
-0.02 points on the RTX 2080.
+On [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench) v1.1, the 18,318 utterances (23.4
+hours) of five public Japanese test sets (JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD), each heard whole and scored with
+jacer 1.2.0 as Haas-ja-v1.0's card scores it, each set's CER weighted by its hours, the CER in Q8_0 is 9.69% for the
+0.6B model and 7.51% for the 1.7B (7.45% and 5.24% accepting other spellings of the same words), with speech-bench on an
+L40S with Vulkan on 2026-12-02.
 
 ## Weight types
 
-Each model comes in four types; `NAME:TYPE` fetches one (`speech asr qwen3-asr-1.7b:q6_k`). speech-bench, two
-rounds, on an Apple M5 with Metal on 2026-10-16 and an RTX 2080 with Vulkan on 2026-11-30 with 0.11.3: the CER on the
-first 500 utterances of Common Voice 8.0's Japanese test set, on which the CER is higher than on the whole set, and
-after the slash the CER accepting other spellings of the same words. The CER is the M5's, and the RTX 2080's is within
-0.1 points of it. The peak memory is the process's on the M5, whose GPU shares it, and the VRAM the video memory in use
-on the RTX 2080.
+Each model comes in four types; `NAME:TYPE` fetches one (`speech asr qwen3-asr-1.7b:q6_k`). The CER is on
+asr-ja-bench, as above, on an L40S with Vulkan on 2026-12-02, and after the slash the CER accepting other spellings of
+the same words. The memory and the speed are speech-bench's, two rounds, on an Apple M5 with Metal on 2026-10-16 and an
+RTX 2080 with Vulkan on 2026-11-30 with 0.11.3: the peak memory is the process's on the M5, whose GPU shares it, and the
+VRAM the video memory in use on the RTX 2080.
 
 | Model | Type | File | CER | Peak memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|
-| 0.6B | Q8_0 | 0.84 GB | 14.17% / 6.60% | 1.01 GB | 1.13 GB | 34 / 40 |
-| 0.6B | Q6_K | 0.68 GB | 14.41% / 6.55% | 0.85 GB | 0.97 GB | 38 / 39 |
-| 0.6B | Q5_K | 0.59 GB | 14.89% / 7.04% | 0.76 GB | 0.88 GB | 41 / 45 |
-| 0.6B | Q4_K | 0.51 GB | 17.13% / 8.65% | 0.68 GB | 0.79 GB | 45 / 47 |
-| 1.7B | Q8_0 | 2.18 GB | 12.43% / 4.35% | 2.35 GB | 2.47 GB | 14 / 21 |
-| 1.7B | Q6_K | 1.68 GB | 12.17% / 4.28% | 1.86 GB | 1.98 GB | 16 / 25 |
-| 1.7B | Q5_K | 1.41 GB | 12.75% / 4.67% | 1.59 GB | 1.71 GB | 18 / 26 |
-| 1.7B | Q4_K | 1.16 GB | 14.03% / 5.73% | 1.33 GB | 1.45 GB | 21 / 29 |
+| 0.6B | Q8_0 | 0.84 GB | 9.69% / 7.45% | 1.01 GB | 1.13 GB | 34 / 40 |
+| 0.6B | Q6_K | 0.68 GB | 9.78% / 7.50% | 0.85 GB | 0.97 GB | 38 / 39 |
+| 0.6B | Q5_K | 0.59 GB | 10.28% / 8.04% | 0.76 GB | 0.88 GB | 41 / 45 |
+| 0.6B | Q4_K | 0.51 GB | 12.06% / 9.49% | 0.68 GB | 0.79 GB | 45 / 47 |
+| 1.7B | Q8_0 | 2.18 GB | 7.51% / 5.24% | 2.35 GB | 2.47 GB | 14 / 21 |
+| 1.7B | Q6_K | 1.68 GB | 7.61% / 5.33% | 1.86 GB | 1.98 GB | 16 / 25 |
+| 1.7B | Q5_K | 1.41 GB | 7.77% / 5.47% | 1.59 GB | 1.71 GB | 18 / 26 |
+| 1.7B | Q4_K | 1.16 GB | 9.03% / 6.60% | 1.33 GB | 1.45 GB | 21 / 29 |
 
 In the 0.6B model's Q6_K, Q5_K and Q4_K files, the encoder and the projector stay Q8_0.
 

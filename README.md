@@ -225,26 +225,26 @@ to 3, in the voice of one reference recording, with the RTX 2080 computing the e
 | `irodori-tts-large`, Q8_0, 16 steps | 2.2 s / 1.25 s | 1.7 / 3.3 | 5.4% / 5.5% |
 | `drama-3`, Q4_K | 0.28 s / 0.57 s | 1.1 / 0.55 | 1.8% / 2.3% |
 
-Recognition: the 4,483 utterances of Common Voice 8.0's Japanese test set, trimmed to the voice, with the CER that
-accepts other spellings of the same words in parentheses, the M5's, from which the RTX 2080's differs by 0.02 points at
-most, and the p50 latency over the same utterances; parakeet-tdt-0.6b-v3 on 300 English utterances of FLEURS, three
-rounds.
+Recognition: the CER on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench) v1.1, the
+18,318 Japanese utterances (23.4 hours) of JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD, scored with jacer 1.2.0 as
+Haas-ja-v1.0's card scores it, with the CER that accepts other spellings of the same words in parentheses, measured on
+2026-12-02 on an L40S with Vulkan, Nemotron 3.5 Transcribe on an H100; and the p50 latency on the 4,483 utterances of
+Common Voice 8.0's Japanese test set, trimmed to the voice. parakeet-tdt-0.6b-v3 is measured on 300 English utterances
+of FLEURS, three rounds.
 
-| Model | CER on Common Voice ja | p50 latency, M5 / RTX 2080 |
+| Model | CER on asr-ja-bench | p50 latency, M5 / RTX 2080 |
 |---|---|---|
-| `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.9% (3.0%) | 0.025 s / 0.047 s |
-| `reazonspeech-v2`, Q8_0 | 12.0% (7.1%) | 0.049 s / 0.096 s |
-| `qwen3-asr-0.6b`, Q8_0 | 11.9% (7.0%) | 0.107 s / 0.081 s |
-| `qwen3-asr-1.7b`, Q8_0 | 9.5% (4.7%) | 0.257 s / 0.161 s |
+| `haas-ja-v1.0`, Q8_0 | 6.1% (3.9%) | 0.042 s / 0.097 s |
+| `nemotron-3.5-transcribe`, IQ4_NL | 7.2% (5.0%) | 0.61 s / - |
+| `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.2% (3.9%) | 0.025 s / 0.047 s |
+| `qwen3-asr-1.7b`, Q8_0 | 7.5% (5.2%) | 0.257 s / 0.161 s |
+| `qwen3-asr-0.6b`, Q8_0 | 9.7% (7.5%) | 0.107 s / 0.081 s |
+| `reazonspeech-v2`, Q8_0 | 12.8% (8.6%) | 0.049 s / 0.096 s |
 | `parakeet-tdt-0.6b-v3`, F16 | WER 8.8% on FLEURS en | 0.050 s / 0.083 s |
-| `haas-ja-v1.0`, Q8_0 | 4.4% (2.9%) on FLEURS ja | 0.042 s / 0.097 s |
-| `nemotron-3.5-transcribe`, IQ4_NL | 9.2% (5.3%) | 0.61 s / - |
 
-The FastConformer models (parakeet, ReazonSpeech and Haas-ja-v1.0) were measured again on 2026-10-31 with 0.9.4's
-build. Nemotron 3.5 Transcribe was measured on 2026-10-29: its CER on an H100 with Vulkan, and its latency on the M5
-over the first 100 utterances. Haas-ja-v1.0 was trained on Common Voice, so it was measured on the 650 utterances of
-FLEURS' Japanese test split, where parakeet-tdt_ctc-0.6b-ja gave 5.0% (2.8%) on 2026-10-30. Each model's page has
-more.
+The FastConformer models' latencies were measured on 2026-10-31 with 0.9.4's build, Haas-ja-v1.0's on the 650
+utterances of FLEURS' Japanese test split, and Nemotron 3.5 Transcribe's on 2026-10-29 on the M5 over the first 100
+utterances. Each model's page has more.
 
 ## Documentation
 

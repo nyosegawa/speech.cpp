@@ -103,18 +103,21 @@ differ on Metal.
 
 The model comes in three types; `nemotron-3.5-transcribe` fetches IQ4_NL, and `NAME:TYPE` another
 (`speech asr nemotron-3.5-transcribe:q8_0`). Its language model's rows are not whole blocks of a K-quant, so there are no
-Q6_K, Q5_K and Q4_K files, and IQ4_NL, of 4.5 bits a weight, takes their place. speech-bench on 2026-10-29 on an H100
-with Vulkan: the first 100 utterances of FLEURS's Japanese and English test sets and the whole of Common Voice 8.0's
-Japanese test set, trimmed to the voice, with the CER accepting other spellings of the same words after the slash.
+Q6_K, Q5_K and Q4_K files, and IQ4_NL, of 4.5 bits a weight, takes their place. speech-bench, with Vulkan: the CER on
+[asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench) v1.1, the 18,318 utterances (23.4 hours)
+of five public Japanese test sets (JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD), each heard whole and scored with jacer
+1.2.0 as Haas-ja-v1.0's card scores it, each set's CER weighted by its hours, on 2026-12-02, F16 and Q8_0 on an RTX PRO
+6000 and IQ4_NL on an H100, with the CER accepting other spellings of the same words after the slash; and on an H100 on
+2026-10-29, the WER on the first 100 utterances of FLEURS' English test set, trimmed to the voice, the GPU's memory and
+the RTFx on the first 100 of its Japanese test set.
 
-| Type | File | FLEURS ja CER | Common Voice ja CER | FLEURS en WER | The GPU's memory | RTFx, FLEURS ja |
-|---|---|---|---|---|---|---|
-| F16 | 67.4 GB | 6.05% / 2.64% | 8.85% / 5.06% | 8.73% | 61.6 GiB | 17 |
-| Q8_0 | 35.8 GB | 5.86% / 2.64% | 9.01% / 5.17% | 8.64% | 33.4 GiB | 23 |
-| IQ4_NL | 19.0 GB | 5.88% / 2.62% | 9.16% / 5.33% | 8.77% | 18.4 GiB | 24 |
+| Type | File | CER on asr-ja-bench | FLEURS en WER | The GPU's memory | RTFx, FLEURS ja |
+|---|---|---|---|---|---|
+| F16 | 67.4 GB | 6.91% / 4.75% | 8.73% | 61.6 GiB | 17 |
+| Q8_0 | 35.8 GB | 6.96% / 4.80% | 8.64% | 33.4 GiB | 23 |
+| IQ4_NL | 19.0 GB | 7.17% / 5.00% | 8.77% | 18.4 GiB | 24 |
 
-On an Apple M5 with Metal, the IQ4_NL file gives 6.11% / 2.82% on FLEURS ja, 11.71% / 5.47% on the first 100 utterances
-of Common Voice ja, as on the H100, and 8.68% on FLEURS en.
+On an Apple M5 with Metal, the IQ4_NL file gives 8.68% on FLEURS en.
 
 ## Speed
 

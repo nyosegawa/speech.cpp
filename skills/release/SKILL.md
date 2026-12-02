@@ -62,6 +62,7 @@ page's tables measured again for every type they list, not only the headline.
 | load time | cold, from a copy of the file that is not in the OS's file cache, and warm, loaded again |
 | peak memory | the process's peak: "peak memory footprint" of `/usr/bin/time -l` on macOS |
 | VRAM | the GPU's memory in use, its peak above the start, on Windows (windows-check) |
+| Japanese accuracy | speech-bench's `--set asr-ja-bench`, scored by jacer: the CER (strict) and the CER accepting other spellings (flex), for every type a page lists |
 
 ### How
 
@@ -70,6 +71,12 @@ page's tables measured again for every type they list, not only the headline.
   first load takes clearly longer than loading it again.
 - Alternate the builds or runtimes compared (A B A B), three rounds or more, all on the same day with nothing else
   running, and report medians.
+- Compare builds made the same way. A local build of the same code ran FastConformer 15% slower on the M5 than the
+  release's archive (parakeet-tdt_ctc-0.6b-ja in Q8_0, RTFx 130 against 153, 2026-12-02), so a local build is measured
+  against the previous release built locally, and the speed the pages give comes from the archives.
+- asr-ja-bench is 23 hours of audio for each type, so its runs go to rented Linux machines with an NVIDIA GPU, which
+  build speech.cpp with Vulkan, several runs to a machine. Speed is not measured there. Copy each run's results home as
+  it ends: a machine and its disk can go away with the account's balance.
 - Compare with the official implementations, through speech-bench's adapters (MPS on macOS, CUDA on Windows), and
   with the other runtimes that run the model.
 - Write the environment with the numbers: the machine, its chip or GPU and memory, the OS and driver versions, the
