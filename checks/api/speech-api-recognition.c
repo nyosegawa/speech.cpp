@@ -14,7 +14,10 @@
  * model's default and compares the text and the languages with those in the dump's folder of the decoding's name, which
  * reference/fastconformer/dump.py --greedy writes for an RNN-T's greedy decoding, recognizes the audio with each
  * decoding and decode_on_cpu the other way than the model's default where it takes it and compares the text with the
- * dump's of the decoding, recognizes audio at three times the model's rate, refuses what a recognition cannot take,
+ * dump's of the decoding, recognizes the audio of a dump of reference/fastconformer/dump_streaming.py at each chunk and
+ * with each prompt it streamed with, with chunk_size_ms and the language, and compares the text with the one NeMo's
+ * strip_lang_tags leaves and the language with that of the last tag NeMo's decoding wrote, recognizes audio at three
+ * times the model's rate, refuses what a recognition cannot take,
  * speakers with a prompt among it, and runs a request it refused before its work again, reports and stops on progress,
  * and cancels a request from another thread while it runs, its result then without text or language.
  */
@@ -29,7 +32,8 @@
 
 /**
  * What a recognition asks besides its audio: timestamps, and a language, a prompt and a decoding where they are not
- * NULL, decode_on_cpu where it is 0 or 1 rather than -1, a draft where it is not NULL, and speakers where it is 1.
+ * NULL, decode_on_cpu where it is 0 or 1 rather than -1, a draft where it is not NULL, speakers where it is 1, and
+ * chunk_size_ms where it is above 0.
  */
 typedef struct {
     int timestamps;
@@ -39,6 +43,7 @@ typedef struct {
     int decode_on_cpu;
     const char * draft;
     int speakers;
+    int chunk_size_ms;
 } Asked;
 
 /**
@@ -79,6 +84,7 @@ static speech_status recognize(speech_model * model, const float * samples, size
         (asked.decode_on_cpu >= 0 && speech_request_set_bool(r, SPEECH_OPT_DECODE_ON_CPU, asked.decode_on_cpu) != SPEECH_OK) ||
         (asked.draft && speech_request_set_string(r, SPEECH_OPT_DRAFT, asked.draft) != SPEECH_OK) ||
         (asked.speakers && speech_request_set_bool(r, SPEECH_OPT_SPEAKERS, 1) != SPEECH_OK) ||
+        (asked.chunk_size_ms > 0 && speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, asked.chunk_size_ms) != SPEECH_OK) ||
         (progress && speech_request_set_progress(r, record_progress, progress) != SPEECH_OK)) {
         fail("a request's audio or option");
         speech_request_free(r);
@@ -326,6 +332,41 @@ static int nemotron_request(const speech_model_info * info, const char * dump, c
     return ok ? 0 : 1;
 }
 
+/** Whether the model streams chunk by chunk, whose dumps are those of reference/fastconformer/dump_streaming.py. */
+static int streaming_model(const speech_model_info * info) {
+    const char * attention = meta_of(info, "fastconformer.encoder.attention");
+    return attention && !strcmp(attention, "\"rel_pos_chunked\"");
+}
+
+/** The milliseconds of `frames` encoder frames of a streaming model: the hop length times the subsampling factor. */
+static int streaming_ms(const speech_model_info * info, long frames) {
+    const char * hop = meta_of(info, "fastconformer.frontend.hop_length");
+    const char * factor = meta_of(info, "fastconformer.encoder.subsampling_factor");
+    if (!hop || !factor) return 0;
+    return (int) (frames * atol(hop) * atol(factor) * 1000 / speech_model_info_sample_rate(info));
+}
+
+/**
+ * The language of the last language tag NeMo's decoding wrote, its two letters from the "tags" of the meta.json in
+ * `folder` of a dump of reference/fastconformer/dump_streaming.py, "" for none; the caller frees it.
+ */
+static char * tag_language(const char * folder) {
+    char path[4096 + 16];
+    size_t size = 0;
+    snprintf(path, sizeof path, "%s/meta.json", folder);
+    char * meta = read_whole(path, &size);
+    char * out = (char *) calloc(3, 1);
+    const char * tags = meta ? strstr(meta, "\"tags\": [") : NULL;
+    const char * end = tags ? strchr(tags, ']') : NULL;
+    const char * last = NULL;
+    for (const char * p = tags; p && p < end; p++) {
+        if (*p == '<') last = p;
+    }
+    if (last && last + 3 < end) memcpy(out, last + 1, 2);
+    free(meta);
+    return out;
+}
+
 /** The string member `key` of the meta.json in `folder`, which the caller frees, or NULL as json_string_member() gives it. */
 static char * meta_member(const char * folder, const char * key) {
     char path[4096 + 16];
@@ -565,6 +606,16 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         return fail("the default of decoding");
     }
 
+    // A streaming model's request without options streams in the file's default chunk with its default prompt.
+    const int streaming = streaming_model(info);
+    const char * default_chunk = meta_of(info, "fastconformer.streaming.default_chunk_frames");
+    const int default_ms = streaming && default_chunk ? streaming_ms(info, atol(default_chunk)) : 0;
+    char * default_prompt = streaming ? meta_string(info, "fastconformer.prompt.default") : NULL;
+    if (streaming && (!default_ms || !default_prompt)) {
+        fprintf(stderr, "FAIL: the streaming model's information lacks its default chunk or prompt\n");
+        return 1;
+    }
+
     float * audio[MAX_DUMPS];
     size_t lengths[MAX_DUMPS];
     char * texts[MAX_DUMPS];
@@ -572,7 +623,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
     for (int d = 0; d < n_dumps; d++) {
         size_t n = 0, text_size = 0;
         char folder[4096], path[4096 + 16];
-        request_folder(dumps[d], "auto", folder, sizeof folder);
+        if (streaming) snprintf(folder, sizeof folder, "%s/%dms/%s", dumps[d], default_ms, default_prompt);
+        else request_folder(dumps[d], "auto", folder, sizeof folder);
         snprintf(path, sizeof path, "%s/text.txt", folder);
         audio[d] = read_audio(dumps[d], &n);
         lengths[d] = n;
@@ -581,6 +633,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         if (nemotron_dump(dumps[d])) {
             if (nemotron_request(info, dumps[d], &texts[d], &prompt, &asked.speakers) != 0) return 1;
             asked.prompt = prompt;
+        } else if (streaming) {
+            texts[d] = meta_member(folder, "text_stripped");
         } else {
             texts[d] = read_whole(path, &text_size);
         }
@@ -589,7 +643,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             return 1;
         }
         const int split = split_dump(dumps[d]);
-        char * text = NULL, * languages = NULL, * want_languages = dump_languages(info, folder, split ? "language" : "parsed_language");
+        char * text = NULL, * languages = NULL;
+        char * want_languages = streaming ? tag_language(folder) : dump_languages(info, folder, split ? "language" : "parsed_language");
         const speech_stop want_stop = dump_stop(folder, split);
         Progress progress;
         memset(&progress, 0, sizeof progress);
@@ -624,7 +679,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         // The other requests of a dump of reference/qwen3-asr/dump.py of an input it did not split: its language forced,
         // its prompt, and both.
         static const char * const others[] = {"forced", "auto-prompt", "forced-prompt"};
-        for (size_t k = 0; strcmp(folder, dumps[d]) != 0 && !split && k < sizeof others / sizeof others[0]; k++) {
+        for (size_t k = 0; !streaming && strcmp(folder, dumps[d]) != 0 && !split && k < sizeof others / sizeof others[0]; k++) {
             char request[4096], file[4096 + 16];
             request_folder(dumps[d], others[k], request, sizeof request);
             snprintf(file, sizeof file, "%s/meta.json", request);
@@ -686,7 +741,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             const int other = decoding && strcmp(decoding, default_decoding) != 0;
             char file[4096 + 16];
             snprintf(file, sizeof file, "%s/%s/text.txt", dumps[d], other ? decoding : ".");
-            char * want = read_whole(file, &text_size);
+            char * want = streaming ? meta_member(folder, "text_stripped") : read_whole(file, &text_size);
             const Asked asked = {timestamps, NULL, NULL, decoding, !decode_on_cpu};
             if (!want || recognize(model, audio[d], n, rate, asked, NULL, &text, NULL, NULL) != SPEECH_OK) {
                 fprintf(stderr, "FAIL: %s: no %s, or the audio cannot be recognized with decode_on_cpu %s\n", dumps[d], file,
@@ -701,11 +756,53 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             free(text);
             free(want);
         }
+        // A streaming model's every chunk and prompt the dump streamed with, each asked with chunk_size_ms and the
+        // prompt's language.
+        char meta_path[4096 + 16];
+        snprintf(meta_path, sizeof meta_path, "%s/meta.json", dumps[d]);
+        char * clip = streaming ? read_whole(meta_path, &text_size) : NULL;
+        const char * chunk_list = meta_of(info, "fastconformer.streaming.chunk_frames");
+        const char * prompts = clip ? strstr(clip, "\"languages\": [") : NULL;
+        for (const char * c = streaming && chunk_list ? strchr(chunk_list, '[') : NULL; prompts && c && *c && *c != ']'; c++) {
+            if (*c < '0' || *c > '9') continue;
+            char * after = NULL;
+            const int chunk_ms = streaming_ms(info, strtol(c, &after, 10));
+            c = after - 1;
+            // The names of "languages": [...], from the first quote after its bracket.
+            const char * names_end = strchr(prompts, ']');
+            for (const char * q = strchr(strchr(prompts, '[') + 1, '"'); q && q < names_end;) {
+                const char * close = strchr(q + 1, '"');
+                char prompt_name[64] = {0}, request[4096];
+                memcpy(prompt_name, q + 1, (size_t) (close - q - 1) < sizeof prompt_name - 1 ? (size_t) (close - q - 1) : sizeof prompt_name - 1);
+                q = strchr(close + 1, '"');
+                snprintf(request, sizeof request, "%s/%dms/%s", dumps[d], chunk_ms, prompt_name);
+                char * want = meta_member(request, "text_stripped"), * want_tag = tag_language(request), * got_languages = NULL;
+                if (!want) {
+                    free(want_tag);
+                    continue;
+                }
+                Asked chunked = plain;
+                chunked.language = prompt_name;
+                chunked.chunk_size_ms = chunk_ms;
+                if (recognize(model, audio[d], n, rate, chunked, NULL, &text, &got_languages, NULL) != SPEECH_OK) return fail("speech_transcribe with chunk_size_ms");
+                const int same = !strcmp(text, want), same_languages = !strcmp(got_languages, want_tag);
+                printf("  chunk_size_ms %d, language %s: text %s, languages %s (%s)\n", chunk_ms, prompt_name, same ? "equal to the dump's" : "DIFFERS",
+                       same_languages ? "the dump's" : "DIFFER", got_languages[0] ? got_languages : "none");
+                if (!same) printf("    got  %s\n    want %s\n", text, want);
+                ok = ok && same && same_languages;
+                free(text);
+                free(want);
+                free(want_tag);
+                free(got_languages);
+            }
+        }
+        free(clip);
         free(prompt);
         if (texts[d][0] && (shortest < 0 || n < lengths[shortest])) shortest = d;
         if (n > lengths[longest]) longest = d;
     }
     speech_model_info_free(info);
+    free(default_prompt);
     if (!ok || shortest < 0) {
         fprintf(stderr, "FAIL: a text differs from the dump's, the progress does not rise, or no dump has a text\n");
         return 1;
