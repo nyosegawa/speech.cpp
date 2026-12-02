@@ -76,7 +76,7 @@ int check_library(void) {
                                      "pad_offset", "min_duration_on", "min_duration_off", "speakers", "keywords", "keywords_alpha",
                                      "keywords_guard", "chunk_size_in_seconds", "hop_length_portion", "bwe", "persona", "name", "gender",
                                      "backchannel", "other_name", "relationship", "situation", "guidance_scale", "eop_bias",
-                                     "speak_first"};
+                                     "speak_first", "chunk_size_ms"};
     if (speech_option_count() != sizeof options / sizeof options[0]) {
         fprintf(stderr, "FAIL: the library knows %zu options\n", speech_option_count());
         return 1;

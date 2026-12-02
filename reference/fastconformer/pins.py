@@ -82,6 +82,11 @@ STREAMING_MODELS = {
     },
 }
 
+# The chunks in encoder frames of 80 ms each streaming checkpoint's model card lists: 80, 160, 320, 560 and 1120 ms in
+# NVIDIA's, whose att_context_size lists all of them but 160 ms, for which NeMo only warns that it was not trained, and
+# all of them but 160 ms in DeNA's, which was trained on the others.
+CHUNK_FRAMES = {"nemotron-3.5-asr-streaming-0.6b": [1, 2, 4, 7, 14], "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": [1, 4, 7, 14]}
+
 
 def checkpoint(pin):
     """The local path of a pinned .nemo checkpoint, downloaded on first use and checked against its pin."""

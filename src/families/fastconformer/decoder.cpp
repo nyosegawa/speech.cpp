@@ -28,10 +28,11 @@ const Offered offered[] = {
     {"tdt", "greedy", make<TdtDecoder>},
     {"rnnt", "beam", make<AlsdDecoder>},
     {"rnnt", "greedy", make<RnntGreedyDecoder>},
+    {"rnnt_greedy", "greedy", make<RnntGreedyDecoder>},
 };
 
 std::string kind_of(const ModelFile & m) {
-    return m.one_of("fastconformer.decoder.kind", {"tdt", "rnnt"});
+    return m.one_of("fastconformer.decoder.kind", {"tdt", "rnnt", "rnnt_greedy"});
 }
 
 }  // namespace

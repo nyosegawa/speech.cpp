@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -20,20 +21,23 @@ public:
     Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run) override {
         // Before the work passes anything to the caller, so that a request whose keywords are refused can be fixed and run.
         const std::optional<fastconformer::Vocabulary> vocabulary = vocabulary_of(values);
-        const NemoFrontend & frontend = recognizer_.frontend();
-        const std::vector<float> features = frontend.features(samples);
+        const std::optional<fastconformer::Streaming> streaming = streaming_of(values);
+        int64_t frames = 0;
+        const std::vector<float> features = recognizer_.features(samples, frames);
         if (!run.progress(1.0 / 3)) return {};
-        const std::vector<float> projected = recognizer_.encode(features, frontend.frames(samples.size()));
+        const std::vector<float> projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames);
         if (!run.progress(2.0 / 3)) return {};
         const std::string & name = values.has(SPEECH_OPT_DECODING) ? values.string(SPEECH_OPT_DECODING) : recognizer_.decodings().front();
         const fastconformer::DecodeOn on = values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? fastconformer::DecodeOn::Cpu : fastconformer::DecodeOn::Device;
         const auto progress = [&](double done) { return run.progress((2 + done) / 3); };
         if (vocabulary) return with_keywords(*vocabulary, values, samples, projected, name, on, progress, run);
-        const fastconformer::Decoding decoding = recognizer_.decoding(projected, name, on, progress);
+        const fastconformer::Decoding found = recognizer_.decoding(projected, name, on, progress);
         if (run.stopped()) return {};
         const fastconformer::Detokenizer & detokenizer = recognizer_.detokenizer();
         Recognized out;
-        out.text = detokenizer.text(decoding.ids);
+        out.text = recognizer_.text(found);
+        out.languages = recognizer_.languages(found);
+        const fastconformer::Decoding decoding = recognizer_.without_tags(found);
         if (values.boolean(SPEECH_OPT_TIMESTAMPS)) {
             const std::vector<std::string> texts = detokenizer.token_texts(decoding.ids);
             const std::vector<fastconformer::Span> spans = fastconformer::token_spans(decoding, detokenizer);
@@ -54,8 +58,10 @@ public:
         // default, a decoding there makes the CPU's copy of the decoding's tensors, which a model on a GPU makes when a
         // decoding first computes on the CPU.
         const std::vector<float> second((size_t) recognizer_.sample_rate(), 0.0f);
-        const NemoFrontend & frontend = recognizer_.frontend();
-        const std::vector<float> projected = recognizer_.encode(frontend.features(second), frontend.frames(second.size()));
+        int64_t frames = 0;
+        const std::vector<float> features = recognizer_.features(second, frames);
+        const std::vector<float> projected = recognizer_.streaming() ? recognizer_.encode(features, frames, recognizer_.default_streaming())
+                                                                      : recognizer_.encode(features, frames);
         recognizer_.decoding(projected, recognizer_.decodings().front(), fastconformer::DecodeOn::Device);
         if (fastconformer::quantized_decoding(recognizer_.model())) {
             recognizer_.decoding(projected, recognizer_.decodings().front(), fastconformer::DecodeOn::Cpu);
@@ -65,6 +71,25 @@ public:
     bool computes_on_cpu() const override { return true; }
 
 private:
+    /**
+     * A streaming model's chunk and prompt for the request, or none for another model: the chunk of chunk_size_ms, one
+     * the file holds, in encoder frames, and the prompt of its language.
+     */
+    std::optional<fastconformer::Streaming> streaming_of(const RequestValues & values) const {
+        if (!recognizer_.streaming()) return std::nullopt;
+        const ModelFile & m = recognizer_.model();
+        const int64_t ms = values.integer(SPEECH_OPT_CHUNK_SIZE_MS), frame = recognizer_.frame_ms();
+        const std::vector<int32_t> chunks = m.i32_array("fastconformer.streaming.chunk_frames");
+        if (ms % frame != 0 || std::find(chunks.begin(), chunks.end(), (int32_t) (ms / frame)) == chunks.end()) {
+            std::string sizes;
+            for (int32_t c : chunks) sizes += (sizes.empty() ? "" : ", ") + std::to_string(c * frame);
+            throw Error(Fault::OutOfRange, "the model streams in chunks of " + sizes + " ms, not " + std::to_string(ms) + " ms; give one of them",
+                        speech_option_name(SPEECH_OPT_CHUNK_SIZE_MS));
+        }
+        const std::string language = values.has(SPEECH_OPT_LANGUAGE) ? values.string(SPEECH_OPT_LANGUAGE) : std::string("auto");
+        return fastconformer::Streaming{(int) (ms / frame), recognizer_.prompt(language)};
+    }
+
     /**
      * The vocabulary of the request's keywords, or none for a request without keywords, which takes no keywords_alpha or
      * keywords_guard. A request with keywords takes no timestamps, since the keywords write the text after the decoding,
@@ -129,8 +154,9 @@ private:
  */
 FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file) {
     FamilyInfo info;
+    const bool prompted = !file->str_array("fastconformer.prompt.locales").empty();
     info.options = {
-        {SPEECH_OPT_LANGUAGE, false, false, std::string("auto")},
+        {SPEECH_OPT_LANGUAGE, false, prompted, std::string("auto")},
         {SPEECH_OPT_TIMESTAMPS, false, true, false},
     };
     const std::vector<std::string> decodings = fastconformer::decodings(*file);
@@ -149,6 +175,15 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
         info.lacks.push_back({SPEECH_OPT_KEYWORDS, "",
                               file->path() + " has layout " + std::to_string(file->layout_version()) +
                                   ", which lacks the settings of Haas-ASR's custom vocabulary that keywords needs; " + file->remedy()});
+    }
+    if (file->str("fastconformer.encoder.attention") == "rel_pos_chunked") {
+        // The milliseconds of an encoder frame: the hop length times the subsampling factor, at the model's rate.
+        const int64_t frame = (int64_t) file->u32("fastconformer.frontend.hop_length") * file->u32("fastconformer.encoder.subsampling_factor") *
+                              1000 / file->u32("speech.sample_rate");
+        const std::vector<int32_t> chunks = file->i32_array("fastconformer.streaming.chunk_frames");
+        const auto [least, most] = std::minmax_element(chunks.begin(), chunks.end());
+        info.options.push_back({SPEECH_OPT_CHUNK_SIZE_MS, false, true, (int64_t) (file->u32("fastconformer.streaming.default_chunk_frames") * frame),
+                                (double) (*least * frame), (double) (*most * frame)});
     }
     return info;
 }

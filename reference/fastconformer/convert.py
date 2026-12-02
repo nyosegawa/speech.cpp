@@ -2,44 +2,51 @@
 
 usage: uv run python convert.py <model> <out dir>
 
-Writes parakeet-tdt_ctc-0.6B-ja-F32.gguf, parakeet-tdt-0.6B-v3-F32.gguf, reazonspeech-nemo-619M-v2-F32.gguf or
-Haas-616M-ja-v1.0-F32.gguf, named under GGUF's naming convention, in layout 4: the frontend's window and mel filterbank,
-the subsampling, the conformer layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and
-the joint, with the SentencePiece pieces the token ids name and which of them stand for bytes, the settings of the
-decoding transcribe() runs (greedy TDT's durations and limit, or the beam and length of RNN-T's alignment-length
-synchronous beam search) and, for RNN-T, the limit of the greedy decoding NeMo also runs on it, for Haas the settings of
-Haas-ASR's custom vocabulary with what SentencePiece encodes a word with, every other constant the C++ reads and the
-model's identity in the GGUF specification's general keys. A hybrid checkpoint's CTC head is left out,
-since NeMo decodes with its transducer.
+Writes parakeet-tdt_ctc-0.6B-ja-F32.gguf, parakeet-tdt-0.6B-v3-F32.gguf, reazonspeech-nemo-619M-v2-F32.gguf,
+Haas-616M-ja-v1.0-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf or the file of a fine-tune of one of them, named
+under GGUF's naming convention, in layout 5: the frontend's window and mel filterbank, the subsampling, the conformer
+layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and the joint, with the SentencePiece
+pieces the token ids name and which of them stand for bytes, the settings of the decoding transcribe() runs (greedy
+TDT's durations and limit, the beam and length of RNN-T's alignment-length synchronous beam search, or greedy RNN-T's
+limit) and, for RNN-T's beam search, the limit of the greedy decoding NeMo also runs on it, for Haas the settings of
+Haas-ASR's custom vocabulary with what SentencePiece encodes a word with, for a cache-aware streaming checkpoint the
+chunks it streams in and its language prompt, every other constant the C++ reads and the model's identity in the GGUF
+specification's general keys. A hybrid checkpoint's CTC head is left out, since NeMo decodes with its transducer.
 
 Tensor shapes follow ggml, whose ne[0] is the last numpy axis: a Linear weight [out, in] is stored as is
 (ne = [in, out]). Every tensor is written in float32; `speech quantize` makes the other weight types of the file, each
 tensor in the type src/families/fastconformer/layout.cpp gives it. The batch norm of each convolution
 module is folded into its depthwise convolution, which it follows in evaluation, and each LSTM layer's two biases are
-summed. A checkpoint whose conformer layers have no biases (ConformerEncoder's use_bias false) is written without them,
-and fastconformer.encoder.use_bias says so. Haas runs in the environment of haas/ (pins.py).
+summed; a streaming checkpoint's convolution module has a layer norm in place of the batch norm, which is written as it
+is. A checkpoint whose conformer layers have no biases (ConformerEncoder's use_bias false) is written without them, and
+fastconformer.encoder.use_bias says so. Haas runs in the environment of haas/ (pins.py).
 """
 
 import argparse
 import os
+import re
 
 import numpy as np
 import torch
 from gguf import GGUFValueType, GGUFWriter, LlamaFileType, naming_convention, size_label
 from nemo.collections.asr.models import EncDecHybridRNNTCTCBPEModel, EncDecRNNTBPEModel
+from nemo.collections.asr.models.rnnt_bpe_models_prompt import EncDecRNNTBPEModelWithPrompt
 from nemo.collections.asr.parts.preprocessing import features
 from nemo.collections.asr.parts.submodules import multi_head_attention
+from nemo.collections.asr.parts.submodules.rnnt_decoding import RNNTDecodingConfig
+from omegaconf import OmegaConf
 from sentencepiece import sentencepiece_model_pb2
 
-from pins import MODELS, restore
+from pins import CHUNK_FRAMES, MODELS, STREAMING_MODELS, restore
 
 ARCH = "fastconformer"
 # Each layout this converter has written, with the first release of speech.cpp whose reader takes it; it writes the
 # last.
-RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4"}
+RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4", 5: "0.12.0"}
 LAYOUT = max(RELEASES)
 # The ISO 639 two-letter codes of the languages each checkpoint transcribes, from its model card, which requests give as
-# BCP 47 tags. None takes a language: parakeet-tdt-0.6b-v3 finds the language of the audio itself.
+# BCP 47 tags. None of the offline checkpoints takes a language: parakeet-tdt-0.6b-v3 finds the language of the audio
+# itself. A streaming checkpoint is told it by a prompt.
 LANGUAGES = {
     "parakeet-tdt_ctc-0.6b-ja": ["ja"],
     "parakeet-tdt_ctc-0.6b-ja-dialogue": ["ja"],
@@ -48,11 +55,36 @@ LANGUAGES = {
                              "lt", "mt", "pl", "pt", "ro", "sk", "sl", "sv", "ru", "uk"],
     "Haas-ja-v1.0": ["ja"],
     "Haas-ja-v1.0-dialogue": ["ja"],
+    # The languages of the 19 locales the card calls transcription-ready and the 13 it calls broad-coverage, which it
+    # says transcribe out of the box; its 8 adaptation-ready locales need fine-tuning first.
+    "nemotron-3.5-asr-streaming-0.6b": ["en", "es", "fr", "it", "pt", "nl", "de", "tr", "ru", "ar", "hi", "ja", "ko", "vi",
+                                        "uk", "pl", "sv", "cs", "nb", "da", "bg", "fi", "hr", "sk", "zh", "hu", "ro", "et"],
+    # DeNA's fine-tune was trained on Japanese, and its card evaluates nothing else.
+    "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": ["ja"],
 }
-# The SPDX identifier of each checkpoint's license, from its model card.
+# The locales of each streaming checkpoint's prompts that its languages take, in the order of NVIDIA's model card, whose
+# first for a language is the one a request that names the language alone takes.
+LOCALES = {
+    "nemotron-3.5-asr-streaming-0.6b": [
+        "en-US", "en-GB", "es-US", "es-ES", "fr-FR", "fr-CA", "it-IT", "pt-BR", "pt-PT", "nl-NL", "de-DE", "tr-TR", "ru-RU",
+        "ar-AR", "hi-IN", "ja-JP", "ko-KR", "vi-VN", "uk-UA", "pl-PL", "sv-SE", "cs-CZ", "nb-NO", "da-DK", "bg-BG", "fi-FI",
+        "hr-HR", "sk-SK", "zh-CN", "hu-HU", "ro-RO", "et-EE"],
+    "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": ["ja-JP"],
+}
+# The prompt a request without a language takes: auto, which has the model find the language, for NVIDIA's model, and
+# ja-JP, which DeNA's card runs its fine-tune with.
+DEFAULT_PROMPTS = {"nemotron-3.5-asr-streaming-0.6b": "auto", "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": "ja-JP"}
+# The chunk in encoder frames each streaming checkpoint's card streams in in its command: att_context_size [56, 13],
+# 1120 ms, in NVIDIA's, and [56, 6], 560 ms, in DeNA's.
+DEFAULT_CHUNK_FRAMES = {"nemotron-3.5-asr-streaming-0.6b": 14, "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": 7}
+# The SPDX identifier of each checkpoint's license, from its model card. OpenMDW-1.1 is not on the SPDX list, which has
+# OpenMDW-1.0 (version 3.29.0), so it is a LicenseRef with the card's name and link in GGUF's general.license.name and
+# general.license.link.
 LICENSES = {"parakeet-tdt_ctc-0.6b-ja": "CC-BY-4.0", "parakeet-tdt_ctc-0.6b-ja-dialogue": "CC-BY-4.0",
-            "parakeet-tdt-0.6b-v3": "CC-BY-4.0", "reazonspeech-nemo-v2": "Apache-2.0",
-            "Haas-ja-v1.0": "Apache-2.0", "Haas-ja-v1.0-dialogue": "Apache-2.0"}
+            "parakeet-tdt-0.6b-v3": "CC-BY-4.0", "reazonspeech-nemo-v2": "Apache-2.0", "Haas-ja-v1.0": "Apache-2.0",
+            "Haas-ja-v1.0-dialogue": "Apache-2.0", "nemotron-3.5-asr-streaming-0.6b": "LicenseRef-OpenMDW-1.1",
+            "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": "LicenseRef-OpenMDW-1.1"}
+LICENSE_REFS = {"LicenseRef-OpenMDW-1.1": ("OpenMDW-1.1", "https://openmdw.ai/license/1-1/")}
 # The parts of each model's name under GGUF's naming convention (ggml's docs/gguf.md): its line, its size where the name
 # gives one, what it was trained toward (ja, the language of parakeet-tdt_ctc-0.6b-ja) and its version. Where the name
 # gives no size, the size label is counted from the parameters of the file's tensors.
@@ -64,12 +96,20 @@ NAMES = {
     "reazonspeech-nemo-v2": {"basename": "reazonspeech-nemo", "size_label": None, "finetune": None, "version": "v2"},
     "Haas-ja-v1.0": {"basename": "Haas", "size_label": None, "finetune": "ja", "version": "v1.0"},
     "Haas-ja-v1.0-dialogue": {"basename": "Haas", "size_label": None, "finetune": "ja-dialogue", "version": "v1.0"},
+    "nemotron-3.5-asr-streaming-0.6b": {"basename": "nemotron-3.5-asr-streaming", "size_label": "0.6B", "finetune": None,
+                                        "version": None},
+    "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": {"basename": "nemotron-3.5-asr-streaming", "size_label": "0.6B",
+                                                    "finetune": "ja-dialogue", "version": None},
 }
 # speech.cpp's addition to NeMo's segments: the marks that end a segment wherever they stand, for a model whose
 # languages are written without spaces. NeMo ends a segment at one of its separators only where a word ends, which
 # text without spaces between its words never reaches.
 UNSPACED_LANGUAGES = {"ja", "zh"}
 UNSPACED_BREAKS = ["。", "？", "！", "?", "!"]
+# A language tag as the decoding's set_strip_lang_tags() matches it by default, without the spaces before it.
+LANGUAGE_TAG = re.compile(r"<[a-z]{2}-[A-Z]{2}>")
+# What fastconformer.frontend.normalize names each of FilterbankFeatures' normalizations: NeMo normalizes nothing for "NA".
+NORMALIZATIONS = {"per_feature": "per_feature", "NA": "none"}
 
 
 class Writer(GGUFWriter):
@@ -82,49 +122,97 @@ class Writer(GGUFWriter):
 
 
 parser = argparse.ArgumentParser()
-parser.add_argument("model", choices=sorted(MODELS))
+parser.add_argument("model", choices=sorted(MODELS | STREAMING_MODELS))
 parser.add_argument("out_dir")
 args = parser.parse_args()
 os.makedirs(args.out_dir, exist_ok=True)
 
-pin = MODELS[args.model]
+streaming = args.model in STREAMING_MODELS
+pin = (STREAMING_MODELS if streaming else MODELS)[args.model]
 model = restore(pin)
 cfg = model.cfg
 enc = cfg.encoder
 featurizer = model.preprocessor.featurizer
 encoder = model.encoder
-assert enc.subsampling == "dw_striding" and not enc.get("causal_downsampling", False)
-assert enc.conv_norm_type == "batch_norm" and encoder.conv_context_size == [(enc.conv_kernel_size - 1) // 2] * 2
-# Attention over the whole utterance, or Longformer's local attention with as many frames on either side and one or
-# more global tokens from the first frame on, whose queries, keys and values are the layer's own.
+# A streaming checkpoint's subsampling pads its convolutions causally, kernel - 1 before and stride - 1 after on both
+# axes (CausalConv2D), where the others pad 1 on either side.
+assert enc.subsampling == "dw_striding" and bool(enc.get("causal_downsampling", False)) == streaming
 attention = encoder.self_attention_model
-assert encoder.att_context_style == "regular" and len(encoder.att_context_size_all) == 1
 context = list(encoder.att_context_size)
-if attention == "rel_pos":
-    assert context == [-1, -1]
+if streaming:
+    # A causal convolution module: its depthwise convolution sees the frames before its own alone, and a layer norm
+    # follows it in place of the batch norm.
+    assert enc.conv_norm_type == "layer_norm" and encoder.conv_context_size == [enc.conv_kernel_size - 1, 0]
+    # Chunked attention (att_context_style chunked_limited): a chunk's frames attend to each other and to the left
+    # context before the chunk, which the stream keeps in each layer's cache. Every chunk the card lists divides the
+    # left context, so that the cache holds whole chunks and the stream's attention masks nothing but the frames before
+    # the audio.
+    assert attention == "rel_pos" and encoder.att_context_style == "chunked_limited"
+    left_context = context[0]
+    chunk_frames = CHUNK_FRAMES[args.model]
+    assert all(c[0] == left_context for c in encoder.att_context_size_all)
+    assert {r + 1 for _, r in encoder.att_context_size_all} <= {1, 2, 4, 7, 14} and set(chunk_frames) <= {1, 2, 4, 7, 14}
+    assert all(left_context % n == 0 for n in chunk_frames) and DEFAULT_CHUNK_FRAMES[args.model] in chunk_frames
+    # The subsampling's input frames per output frame at the first chunk and after, the input frames each chunk after
+    # the first repeats from before it (pre_encode_cache_size), and the output frames it then drops, which those
+    # repeated frames give (drop_extra_pre_encoded); none of them depends on the chunk.
+    streaming_cfg = encoder.streaming_cfg
+    assert encoder.pre_encode.get_sampling_frames() == [1, enc.subsampling_factor]
+    assert streaming_cfg.pre_encode_cache_size[0] == 0 and streaming_cfg.cache_drop_size == 0
+    assert streaming_cfg.last_channel_cache_size == left_context
+    pre_encode_frames = int(streaming_cfg.pre_encode_cache_size[1])
+    drop_frames = int(streaming_cfg.drop_extra_pre_encoded)
 else:
-    assert attention == "rel_pos_local_attn" and context[0] == context[1] > 0, (attention, context)
-    assert encoder.global_tokens == 1 or (encoder.global_tokens > 1 and encoder.global_tokens_spacing == 1)
-    assert not encoder.global_attn_separate
+    assert enc.conv_norm_type == "batch_norm" and encoder.conv_context_size == [(enc.conv_kernel_size - 1) // 2] * 2
+    # Attention over the whole utterance, or Longformer's local attention with as many frames on either side and one or
+    # more global tokens from the first frame on, whose queries, keys and values are the layer's own.
+    assert encoder.att_context_style == "regular" and len(encoder.att_context_size_all) == 1
+    if attention == "rel_pos":
+        assert context == [-1, -1]
+    else:
+        assert attention == "rel_pos_local_attn" and context[0] == context[1] > 0, (attention, context)
+        assert encoder.global_tokens == 1 or (encoder.global_tokens > 1 and encoder.global_tokens_spacing == 1)
+        assert not encoder.global_attn_separate
 assert featurizer.exact_pad is False and featurizer.frame_splicing == 1 and featurizer.mag_power == 2.0
-assert featurizer.normalize == "per_feature" and featurizer.log and featurizer.log_zero_guard_type == "add"
+# A streaming checkpoint's features are not normalized, since a chunk cannot see the utterance's statistics.
+assert featurizer.normalize == ("NA" if streaming else "per_feature")
+assert featurizer.log and featurizer.log_zero_guard_type == "add"
 assert featurizer.pad_value == 0
-# The decoding transcribe() runs by default, which the C++ ports for each kind of transducer: TDT's greedy label
-# looping (greedy_batch, GreedyBatchedTDTInfer), or RNN-T's alignment-length synchronous beam search (alsd,
-# BeamRNNTInfer). Both feed the blank first as the prediction network's padding (its embedding zero, so the blank is
-# the start of the sequence) and use a ReLU joint. The joint's log-softmax, which NeMo applies on the CPU alone, is
-# left out; the beam search takes its own log-softmax over the tokens and the blank, which the C++ computes.
-# A model with a prompt (EncDecRNNTBPEModelWithPrompt and its hybrid) is told its language through an input the C++
-# does not have; a hybrid's CTC head is left aside while cur_decoder is "rnnt".
+# NeMo pads the features of a streaming checkpoint to no multiple of frames, which its buffer would hear as frames of
+# the audio.
+assert not streaming or featurizer.pad_to == 0
+# The decoding the C++ ports for each kind of transducer: the one transcribe() runs by default, TDT's greedy label
+# looping (greedy_batch, GreedyBatchedTDTInfer) or RNN-T's alignment-length synchronous beam search (alsd,
+# BeamRNNTInfer), or for a streaming checkpoint RNN-T's greedy label looping (greedy_batch, GreedyBatchedRNNTInfer),
+# which NeMo's cache-aware streaming script runs. All feed the blank first as the prediction network's padding (its
+# embedding zero, so the blank is the start of the sequence) and use a ReLU joint. The joint's log-softmax, which NeMo
+# applies on the CPU alone, is left out; the beam search takes its own log-softmax over the tokens and the blank, which
+# the C++ computes. A streaming checkpoint is told its language by prompt_kernel (EncDecRNNTBPEModelWithPrompt); a
+# hybrid's CTC head is left aside while cur_decoder is "rnnt".
 dec, joint, decoding = model.decoder, model.joint, model.decoding
-assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel)
-assert type(model) is EncDecRNNTBPEModel or model.cur_decoder == "rnnt"
-decoder = {"GreedyBatchedTDTInfer": "tdt", "BeamRNNTInfer": "rnnt"}[type(decoding.decoding).__name__]
+assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel, EncDecRNNTBPEModelWithPrompt)
+assert type(model) is not EncDecHybridRNNTCTCBPEModel or model.cur_decoder == "rnnt"
+prompted = type(model) is EncDecRNNTBPEModelWithPrompt
+assert prompted == streaming and (not prompted or model.concat)
+if streaming:
+    # The streaming script's decoding: RNNTDecodingConfig's defaults with fused_batch_size -1.
+    model.change_decoding_strategy(OmegaConf.structured(RNNTDecodingConfig(fused_batch_size=-1)), verbose=False)
+    decoding = model.decoding
+decoder = {"GreedyBatchedTDTInfer": "tdt", "BeamRNNTInfer": "rnnt", "GreedyBatchedRNNTInfer": "rnnt_greedy"}[type(decoding.decoding).__name__]
+assert (decoder == "rnnt_greedy") == streaming
 if decoder == "tdt":
     assert decoding.cfg.strategy == "greedy_batch" and not decoding.cfg.get("big_blank_durations")
     assert type(decoding.decoding.decoding_computer).__name__ == "GreedyBatchedTDTLabelLoopingComputer"
     assert not decoding.decoding.decoding_computer.has_fusion_models()
     durations = [int(d) for d in decoding.cfg.durations]
+elif decoder == "rnnt_greedy":
+    greedy = decoding.decoding
+    assert decoding.cfg.strategy == "greedy_batch" and greedy.loop_labels
+    assert type(greedy.decoding_computer).__name__ == "GreedyBatchedRNNTLabelLoopingComputer"
+    assert not greedy.decoding_computer.has_fusion_models()
+    greedy_max_symbols = greedy.max_symbols
+    assert isinstance(greedy_max_symbols, int) and greedy_max_symbols > 0, greedy_max_symbols
+    durations = []
 else:
     beam = decoding.decoding
     # A beam of 1 runs greedy_search() instead. The blank is the last class (index_incr 0), and a float target
@@ -184,15 +272,18 @@ w.add_uint32("speech.layout", LAYOUT)
 w.add_string("speech.requires", RELEASES[LAYOUT])
 w.add_string("speech.task", "recognition")
 w.add_uint32("speech.sample_rate", int(featurizer.sample_rate))
-w.add_string("speech.language_use", "checked")
+w.add_string("speech.language_use", "steers" if prompted else "checked")
 
-# The frontend: FilterbankFeatures' parameters, and the normalization guard, CONSTANT in features.py.
+# The frontend: FilterbankFeatures' parameters, its normalization, and the guard of the normalization per mel bin,
+# CONSTANT in features.py, which no other normalization takes.
 w.add_uint32("fastconformer.frontend.n_fft", int(featurizer.n_fft))
 w.add_uint32("fastconformer.frontend.hop_length", int(featurizer.hop_length))
 w.add_uint32("fastconformer.frontend.n_mels", int(featurizer.nfilt))
 w.add_float32("fastconformer.frontend.preemphasis", float(featurizer.preemph))
 w.add_float32("fastconformer.frontend.log_guard", float(featurizer.log_zero_guard_value))
-w.add_float32("fastconformer.frontend.std_guard", float(features.CONSTANT))
+w.add_string("fastconformer.frontend.normalize", NORMALIZATIONS[featurizer.normalize])
+if featurizer.normalize == "per_feature":
+    w.add_float32("fastconformer.frontend.std_guard", float(features.CONSTANT))
 
 # The encoder. pos_base is INF_VAL of multi_head_attention.py, the base of RelPositionalEncoding's
 # wavelengths; ff_factor is ConformerLayer's fc_factor, the weight of each half-step feed-forward.
@@ -206,15 +297,40 @@ w.add_float32("fastconformer.encoder.pos_base", float(multi_head_attention.INF_V
 w.add_float32("fastconformer.encoder.xscale", float(model.encoder.xscale or 1.0))
 w.add_float32("fastconformer.encoder.ff_factor", float(model.encoder.layers[0].fc_factor))
 # Whether the linear layers of the feed-forward modules and the attention and the pointwise convolutions have biases;
-# the depthwise convolution has one either way once the batch norm is folded into it.
+# with a batch norm, the depthwise convolution has one either way once the batch norm is folded into it.
 use_bias = bool(model.encoder.layers[0].feed_forward1.use_bias)
 assert all(bool(m.use_bias) == use_bias for layer in model.encoder.layers
            for m in (layer.feed_forward1, layer.feed_forward2, layer.self_attn, layer.conv))
 w.add_bool("fastconformer.encoder.use_bias", use_bias)
-w.add_string("fastconformer.encoder.attention", attention)
+w.add_string("fastconformer.encoder.attention", "rel_pos_chunked" if streaming else attention)
 if attention == "rel_pos_local_attn":
     w.add_uint32("fastconformer.encoder.attention_context", int(context[0]))
     w.add_uint32("fastconformer.encoder.global_tokens", int(encoder.global_tokens))
+elif streaming:
+    w.add_uint32("fastconformer.encoder.attention_context", int(left_context))
+w.add_bool("fastconformer.encoder.causal_subsampling", streaming)
+# The frames before and after its own that the depthwise convolution sees, which sum to its kernel less one, and the
+# norm after it: a batch norm, which the converter folds into the convolution, or a layer norm.
+add_array("fastconformer.encoder.conv_context", [int(n) for n in encoder.conv_context_size], GGUFValueType.INT32)
+w.add_string("fastconformer.encoder.conv_norm", enc.conv_norm_type)
+if streaming:
+    add_array("fastconformer.streaming.chunk_frames", chunk_frames, GGUFValueType.INT32)
+    w.add_uint32("fastconformer.streaming.default_chunk_frames", DEFAULT_CHUNK_FRAMES[args.model])
+    w.add_uint32("fastconformer.streaming.pre_encode_frames", pre_encode_frames)
+    w.add_uint32("fastconformer.streaming.drop_frames", drop_frames)
+# The language prompt: the locales of the file's languages, each with the index of the one-hot input it gives, the
+# index that has the model find the language itself, and the prompt a request without a language takes.
+locales = LOCALES.get(args.model, [])
+add_array("fastconformer.prompt.locales", locales, GGUFValueType.STRING)
+if prompted:
+    prompts = {str(name): int(index) for name, index in cfg.model_defaults.prompt_dictionary.items()}
+    assert all(locale in prompts and locale.split("-")[0] in LANGUAGES[args.model] for locale in locales)
+    assert {locale.split("-")[0] for locale in locales} == set(LANGUAGES[args.model])
+    assert all(0 <= index < model.num_prompts for index in prompts.values())
+    add_array("fastconformer.prompt.ids", [prompts[locale] for locale in locales], GGUFValueType.INT32)
+    w.add_uint32("fastconformer.prompt.auto_id", prompts["auto"])
+    w.add_string("fastconformer.prompt.default", DEFAULT_PROMPTS[args.model])
+    assert DEFAULT_PROMPTS[args.model] == "auto" or DEFAULT_PROMPTS[args.model] in locales
 
 # The joint's classes are the tokenizer's ids, a blank after them, then one per duration.
 tokenizer = model.tokenizer
@@ -249,6 +365,8 @@ if decoder == "tdt":
     add_array("fastconformer.decoder.tdt.durations", durations, GGUFValueType.INT32)
     # The most tokens emitted on one frame before the decoding moves to the next.
     w.add_uint32("fastconformer.decoder.tdt.max_symbols", int(decoding.decoding.max_symbols))
+elif decoder == "rnnt_greedy":
+    w.add_uint32("fastconformer.decoder.rnnt.max_symbols", greedy_max_symbols)
 else:
     w.add_uint32("fastconformer.decoder.rnnt.beam_size", int(beam.beam_size))
     # Whether the best of the finished hypotheses is the one with the highest score per label, the blank it starts
@@ -279,7 +397,7 @@ assert all(c == " " or not c.isspace() for c in proto.trainer_spec.unk_surface)
 add_array("fastconformer.tokenizer.punctuation", sorted(decoding.supported_punctuation or []), GGUFValueType.STRING)
 # The custom vocabulary of Haas-ASR (haas_asr.vocabulary and haas_asr.boosting), which its package offers for its
 # model alone: each word's spellings are encoded by the tokenizer and boosted while decoding by NeMo's boosting tree.
-vocabulary = "haas-asr" if MODELS[args.model].get("environment") == "haas" else "none"
+vocabulary = "haas-asr" if pin.get("environment") == "haas" else "none"
 w.add_string("fastconformer.vocabulary.kind", vocabulary)
 if vocabulary == "haas-asr":
     import inspect
@@ -312,9 +430,13 @@ if vocabulary == "haas-asr":
     # has_speech(): audio of which no frame of speech_frame samples is speech_rms loud is not boosted.
     w.add_float32("fastconformer.vocabulary.speech_rms", float(boosting.SPEECH_RMS))
     w.add_uint32("fastconformer.vocabulary.speech_frame", int(boosting.SPEECH_FRAME))
-# The decoding strips no language tags from the text (strip_lang_tags, for models that write them), which the C++
-# does not do. NeMo before 3.0, in which Haas runs, has no such option and strips none.
+# The pieces that are language tags, which a prompted model writes after the last mark of a sentence and which the C++
+# removes from the text as strip_lang_tags does, with the spaces before them. The decoding strips none itself; NeMo
+# before 3.0, in which Haas runs, has no such option and strips none.
 assert not getattr(decoding, "strip_lang_tags", False)
+tags = [i for i, p in enumerate(proto.pieces) if LANGUAGE_TAG.fullmatch(p.piece)] if prompted else []
+assert not prompted or {proto.pieces[i].piece[1:-1] for i in tags} >= set(locales)
+add_array("fastconformer.tokenizer.language_tags", tags, GGUFValueType.INT32)
 
 # Haas's prediction network is on the GPU (pins.py).
 sd = {k: v.detach().float().cpu().numpy() for k, v in model.state_dict().items()}
@@ -373,10 +495,18 @@ for l in range(int(enc.n_layers)):
         add(o + "conv_pw1_a.bias", sd[a + "conv.pointwise_conv1.bias"][:d])
         add(o + "conv_pw1_gate.bias", sd[a + "conv.pointwise_conv1.bias"][d:])
     bn = a + "conv.batch_norm."
-    scale = sd[bn + "weight"] / np.sqrt(sd[bn + "running_var"] + model.encoder.layers[l].conv.batch_norm.eps)
-    dw_bias = sd[a + "conv.depthwise_conv.bias"] if use_bias else 0
-    add(o + "conv_dw.weight", sd[a + "conv.depthwise_conv.weight"][:, 0, :] * scale[:, None])
-    add(o + "conv_dw.bias", (dw_bias - sd[bn + "running_mean"]) * scale + sd[bn + "bias"])
+    if enc.conv_norm_type == "batch_norm":
+        scale = sd[bn + "weight"] / np.sqrt(sd[bn + "running_var"] + model.encoder.layers[l].conv.batch_norm.eps)
+        dw_bias = sd[a + "conv.depthwise_conv.bias"] if use_bias else 0
+        add(o + "conv_dw.weight", sd[a + "conv.depthwise_conv.weight"][:, 0, :] * scale[:, None])
+        add(o + "conv_dw.bias", (dw_bias - sd[bn + "running_mean"]) * scale + sd[bn + "bias"])
+    else:
+        # NeMo names the layer norm after the depthwise convolution batch_norm as well; its epsilon is the other norms'.
+        assert model.encoder.layers[l].conv.batch_norm.eps == model.encoder.layers[0].norm_out.eps
+        add(o + "conv_dw.weight", sd[a + "conv.depthwise_conv.weight"][:, 0, :])
+        if use_bias:
+            add(o + "conv_dw.bias", sd[a + "conv.depthwise_conv.bias"])
+        norm("conv.batch_norm", o + "conv_dw_norm")
     add(o + "conv_pw2.weight", sd[a + "conv.pointwise_conv2.weight"][:, :, 0])
     if use_bias:
         add(o + "conv_pw2.bias", sd[a + "conv.pointwise_conv2.bias"])
@@ -427,6 +557,19 @@ for x in ("enc", "pred"):
     add(f"joint.{x}.bias", sd[f"joint.{x}.bias"])
 add("joint.out.weight", sd["joint.joint_net.2.weight"])
 add("joint.out.bias", sd["joint.joint_net.2.bias"])
+if prompted:
+    # prompt_kernel: a Linear over each encoder frame with the one-hot prompt after it, a ReLU and a Linear back to
+    # d_model. The first Linear's columns for the prompts are written as rows, one per prompt, so that the one-hot
+    # product is the row of the prompt.
+    kernel = model.prompt_kernel
+    assert len(kernel) == 3 and isinstance(kernel[1], torch.nn.ReLU)
+    assert kernel[0].in_features == d + model.num_prompts and kernel[2].out_features == d
+    up = sd["prompt_kernel.0.weight"]
+    add("prompt.up.weight", up[:, :d])
+    add("prompt.up.prompts", up[:, d:].T)
+    add("prompt.up.bias", sd["prompt_kernel.0.bias"])
+    add("prompt.down.weight", sd["prompt_kernel.2.weight"])
+    add("prompt.down.bias", sd["prompt_kernel.2.bias"])
 
 # The model's identity and languages in the GGUF specification's general keys, which name the file. They follow the
 # tensors, whose parameters give a size label the name does not, and then go first after general.architecture, since
@@ -443,6 +586,9 @@ if parts["finetune"]:
 if parts["version"]:
     w.add_version(parts["version"])
 w.add_license(LICENSES[args.model])
+if LICENSES[args.model] in LICENSE_REFS:
+    w.add_license_name(LICENSE_REFS[LICENSES[args.model]][0])
+    w.add_license_link(LICENSE_REFS[LICENSES[args.model]][1])
 w.add_source_url(f"{repository}/tree/{pin['revision']}")
 w.add_source_repo_url(repository)
 w.add_file_type(LlamaFileType.ALL_F32)

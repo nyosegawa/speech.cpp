@@ -1,10 +1,14 @@
 #include "recognizer.h"
 
+#include <algorithm>
+#include <cctype>
 #include <stdexcept>
 
 #include "backend.h"
 #include "error.h"
+#include "language.h"
 #include "layout.h"
+#include "log.h"
 
 namespace fastconformer {
 
@@ -35,13 +39,14 @@ Recognizer::Recognizer(const std::string & path, ggml_backend_t backend, int thr
       on_cpu_(ggml_backend_dev_type(ggml_backend_get_device(backend)) == GGML_BACKEND_DEVICE_TYPE_CPU),
       threads_(threads),
       model_(path, backend, layout),
-      frontend_(model_, "fastconformer.", true),
+      frontend_(model_, "fastconformer.", model_.str("fastconformer.frontend.normalize") == "per_feature"),
       encoder_(model_, backend),
       decoding_names_(fastconformer::decodings(model_)),
       device_(model_, decoding_names_),
       detokenizer_(model_),
       separators_(model_.str_array("fastconformer.segment.separators")),
       breaks_(model_.str_array("fastconformer.segment.breaks")),
+      tags_(model_.i32_array("fastconformer.tokenizer.language_tags")),
       allocr_(ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend))) {
     if (!allocr_) throw Error(Fault::OutOfMemory, "cannot create a graph allocator");
     if (WordsModel::offers(model_)) words_ = std::make_unique<WordsModel>(model_);
@@ -59,11 +64,130 @@ std::vector<float> Recognizer::encode(const std::vector<float> & features, int64
     return Graph::read(out);
 }
 
+std::vector<float> Recognizer::encode(const std::vector<float> & features, int64_t frames, const Streaming & streaming) {
+    if (!caches_) caches_ = encoder_.caches();
+    caches_->reset();
+    std::vector<float> out, rows;
+    for (const ChunkInput & chunk : encoder_.chunks(frames, streaming.chunk_frames)) {
+        Graph g;
+        ggml_tensor * encoded = encoder_.build_chunk(g, features, chunk, *caches_);
+        ggml_tensor * projected = device_.joint.project_encoder(g.ctx(), encoder_.prompt(g.ctx(), encoded, streaming.prompt));
+        g.output(projected);
+        g.compute(backend_, allocr_);
+        Graph::read(projected, rows);
+        out.insert(out.end(), rows.begin(), rows.end());
+    }
+    return out;
+}
+
+std::vector<float> Recognizer::heard(const std::vector<float> & samples) const {
+    if (!streaming()) return samples;
+    const size_t frame = (size_t) frontend_.hop_length() * (size_t) encoder_.subsampling_factor();
+    std::vector<float> out = samples;
+    out.resize((samples.size() + frame - 1) / frame * frame, 0.0f);
+    return out;
+}
+
+std::vector<float> Recognizer::features(const std::vector<float> & samples, int64_t & frames) const {
+    const std::vector<float> heard = this->heard(samples);
+    std::vector<float> out = frontend_.features(heard);
+    frames = frontend_.frames(heard.size());
+    if (streaming()) {
+        out.resize(out.size() + (size_t) frontend_.mels(), 0.0f);
+        frames++;
+    }
+    return out;
+}
+
+Streaming Recognizer::default_streaming() const {
+    return {(int) model_.u32("fastconformer.streaming.default_chunk_frames"), prompt("auto")};
+}
+
+int Recognizer::frame_ms() const {
+    return frontend_.hop_length() * encoder_.subsampling_factor() * 1000 / frontend_.sample_rate();
+}
+
+int Recognizer::prompt(const std::string & language) const {
+    const std::vector<std::string> locales = model_.str_array("fastconformer.prompt.locales");
+    const std::vector<int32_t> ids = model_.i32_array("fastconformer.prompt.ids");
+    std::string tag = language;
+    if (language_is_auto(language)) {
+        tag = model_.str("fastconformer.prompt.default");
+        if (tag == "auto") return (int) model_.u32("fastconformer.prompt.auto_id");
+    }
+    const auto same = [](const std::string & a, const std::string & b) {
+        return a.size() == b.size() &&
+               std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::tolower((unsigned char) x) == std::tolower((unsigned char) y); });
+    };
+    for (size_t i = 0; i < locales.size(); i++) {
+        if (same(tag, locales[i])) return ids[i];
+    }
+    for (size_t i = 0; i < locales.size(); i++) {
+        if (bcp47_matches(tag, locales[i].substr(0, locales[i].find('-')))) return ids[i];
+    }
+    throw Error(Fault::OutOfRange, model_.path() + " has no prompt for the language " + language + "; give one of its languages or auto",
+                "language");
+}
+
+std::string Recognizer::text(const Decoding & decoding) const {
+    std::string text = detokenizer_.text(decoding.ids);
+    if (tags_.empty()) return text;
+    // strip_lang_tags: re.sub(r"\s*<[a-z]{2}-[A-Z]{2}>", "", text).strip(), whose whitespace is the spaces a text of
+    // these pieces holds.
+    const auto space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+    const auto tag_at = [&](size_t i) {
+        return i + 7 <= text.size() && text[i] == '<' && std::islower((unsigned char) text[i + 1]) && std::islower((unsigned char) text[i + 2]) &&
+               text[i + 3] == '-' && std::isupper((unsigned char) text[i + 4]) && std::isupper((unsigned char) text[i + 5]) && text[i + 6] == '>' &&
+               (unsigned char) text[i + 1] < 0x80 && (unsigned char) text[i + 2] < 0x80 && (unsigned char) text[i + 4] < 0x80 &&
+               (unsigned char) text[i + 5] < 0x80;
+    };
+    std::string out;
+    for (size_t i = 0; i < text.size();) {
+        if (tag_at(i)) {
+            while (!out.empty() && space(out.back())) out.pop_back();
+            i += 7;
+            continue;
+        }
+        out += text[i++];
+    }
+    const size_t first = out.find_first_not_of(" \t\n\v\f\r"), last = out.find_last_not_of(" \t\n\v\f\r");
+    return first == std::string::npos ? std::string() : out.substr(first, last - first + 1);
+}
+
+Decoding Recognizer::without_tags(const Decoding & decoding) const {
+    if (tags_.empty()) return decoding;
+    Decoding out;
+    out.graphs = decoding.graphs;
+    for (size_t i = 0; i < decoding.ids.size(); i++) {
+        if (std::find(tags_.begin(), tags_.end(), decoding.ids[i]) != tags_.end()) continue;
+        out.ids.push_back(decoding.ids[i]);
+        out.frames.push_back(decoding.frames[i]);
+        if (!decoding.durations.empty()) out.durations.push_back(decoding.durations[i]);
+    }
+    return out;
+}
+
+std::vector<std::string> Recognizer::languages(const Decoding & decoding) const {
+    for (size_t i = decoding.ids.size(); i-- > 0;) {
+        if (std::find(tags_.begin(), tags_.end(), decoding.ids[i]) == tags_.end()) continue;
+        // A tag piece is "<ll-RR>", whose language is ll.
+        const std::string piece = detokenizer_.decoded_alone(decoding.ids[i]);
+        const std::string language = piece.substr(1, 2);
+        for (const std::string & known : model_.str_array("general.languages")) {
+            if (known == language) return {language};
+        }
+        log_message(LogLevel::Warn, model_.path() + ": the model wrote the language tag " + piece + ", whose language is not one of the model's");
+        return {};
+    }
+    return {};
+}
+
 Transcript Recognizer::recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on) {
-    const std::vector<float> features = frontend_.features(samples);
+    int64_t frames = 0;
+    const std::vector<float> features = this->features(samples, frames);
     Transcript t;
-    t.decoding = decoding(encode(features, frontend_.frames(samples.size())), name, on);
-    t.text = detokenizer_.text(t.decoding.ids);
+    t.decoding = decoding(streaming() ? encode(features, frames, default_streaming()) : encode(features, frames), name, on);
+    t.text = text(t.decoding);
     return t;
 }
 

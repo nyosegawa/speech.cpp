@@ -62,7 +62,7 @@ extern "C" {
  * version and a minor version of m or more. Version 4.0 is first released with speech.cpp 0.10.0, and a declaration
  * added since says the version that added it.
  */
-#define SPEECH_API_VERSION_MINOR 3
+#define SPEECH_API_VERSION_MINOR 4
 
 /** The SPEECH_API_VERSION_MAJOR the library was built with, for a caller that loads it at run time. */
 SPEECH_API int speech_api_version_major(void);
@@ -555,7 +555,13 @@ typedef enum speech_option {
      */
     SPEECH_OPT_EOP_BIAS = 74,
     /** "speak_first", a boolean: whether the model opens the conversation rather than waiting to be spoken to. Added in 4.2. */
-    SPEECH_OPT_SPEAK_FIRST = 75
+    SPEECH_OPT_SPEAK_FIRST = 75,
+    /**
+     * "chunk_size_ms", an integer: the milliseconds of audio a streaming recognition model computes at a time, each of its
+     * frames seeing those after it within the chunk, one of the chunks its model card lists; a larger chunk is more
+     * accurate and waits longer for its words. Added in 4.4.
+     */
+    SPEECH_OPT_CHUNK_SIZE_MS = 76
 } speech_option;
 
 /** The type of an option's values, which names the setter that takes them. */

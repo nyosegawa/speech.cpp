@@ -59,7 +59,8 @@ public:
 /**
  * The decodings of a model with the file `m`, by the names of the request option decoding, the one NeMo's transcribe()
  * runs by default first: "greedy" for fastconformer.decoder.kind "tdt" (TdtDecoder), and "beam", the beam search its
- * checkpoint configures (AlsdDecoder), and "greedy" (RnntGreedyDecoder) for "rnnt".
+ * checkpoint configures (AlsdDecoder), and "greedy" (RnntGreedyDecoder) for "rnnt", and "greedy" alone for
+ * "rnnt_greedy", the RNN-T of a streaming model, which NeMo's cache-aware streaming decodes greedily.
  */
 std::vector<std::string> decodings(const ModelFile & m);
 

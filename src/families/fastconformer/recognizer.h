@@ -23,6 +23,12 @@ struct Transcript {
     std::string text;
 };
 
+/** How a request has a streaming model encode: its chunk in encoder frames and the index of its language prompt. */
+struct Streaming {
+    int chunk_frames = 0;
+    int prompt = 0;
+};
+
 /**
  * Where a decoding computes: on the CPU, from a copy of the tensors it reads there, or on the device the model is on.
  * Each step of a decoding is a small graph whose round trip to a GPU costs more than computing it on the CPU.
@@ -54,6 +60,61 @@ public:
 
     /** The encoder's output for `features` ([frames, mels] row-major) projected for the joint, [T, hidden] row-major. */
     std::vector<float> encode(const std::vector<float> & features, int64_t frames);
+
+    /**
+     * A streaming model's output for `features` ([frames, mels] row-major), computed chunk by chunk with the encoder's
+     * caches as `streaming` says, with its language prompt and projected for the joint, [T, hidden] row-major.
+     */
+    std::vector<float> encode(const std::vector<float> & features, int64_t frames, const Streaming & streaming);
+
+    /** Whether the model streams chunk by chunk (Encoder::streaming()), and takes a chunk and a language prompt. */
+    bool streaming() const { return encoder_.streaming(); }
+
+    /**
+     * The samples the model hears of `samples`: a streaming model's with zero samples after them up to a whole number of
+     * encoder frames, so that their features with the frame features() adds are one frame more than a multiple of the
+     * subsampling factor and the stream, which stops before a last piece shorter than the factor, hears every frame;
+     * another model's as they are.
+     */
+    std::vector<float> heard(const std::vector<float> & samples) const;
+
+    /**
+     * The features the encoder takes for `samples`, [frames, mels] row-major, and their frames: the frontend's of
+     * heard(samples), and for a streaming model one frame more of zeros. NeMo's preprocessor computes one frame of the
+     * STFT past the audio's length and sets it to its pad value, 0 (FilterbankFeatures.forward() in
+     * nemo/collections/asr/parts/preprocessing/features.py), which the transcription of a whole utterance leaves aside
+     * by its length and the streaming buffer keeps as a frame of the audio: the model hears it, and writes the last mark
+     * of a sentence on it.
+     */
+    std::vector<float> features(const std::vector<float> & samples, int64_t & frames) const;
+
+    /** A streaming model's settings for a request that sets none: the file's default chunk and prompt. */
+    Streaming default_streaming() const;
+
+    /**
+     * The index of the prompt a request's language takes, a BCP 47 tag of one of the model's languages or "auto": the
+     * locale of fastconformer.prompt.locales the tag names, or, for a language alone or a region the model has no
+     * prompt for, the first locale of the language; and for "auto" fastconformer.prompt.default.
+     */
+    int prompt(const std::string & language) const;
+
+    /** The milliseconds of audio an encoder frame covers. */
+    int frame_ms() const;
+
+    /**
+     * The text of a decoding, without the language tags a prompted model writes, removed with the whitespace before
+     * them and the text's own around it as strip_lang_tags removes them; another model's as the detokenizer writes it.
+     */
+    std::string text(const Decoding & decoding) const;
+
+    /** A decoding without its language tags, whose tokens are those of text(). */
+    Decoding without_tags(const Decoding & decoding) const;
+
+    /**
+     * The language the last language tag of a decoding names, as a tag of the file's languages, or none where the
+     * decoding has no tag or the tag's language is not one of them, which the log names.
+     */
+    std::vector<std::string> languages(const Decoding & decoding) const;
 
     /**
      * The tokens of encode()'s output with the frames they were emitted on, by the decoding of decodings() named
@@ -156,6 +217,10 @@ private:
     Detokenizer detokenizer_;
     std::unique_ptr<WordsModel> words_;
     std::vector<std::string> separators_, breaks_;
+    /** The pieces that are language tags. */
+    std::vector<int32_t> tags_;
+    /** A streaming model's encoder caches, made for its first request. */
+    std::unique_ptr<EncoderCaches> caches_;
     ggml_gallocr_t allocr_;
 };
 

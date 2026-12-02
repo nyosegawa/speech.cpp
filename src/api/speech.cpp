@@ -163,6 +163,7 @@ const OptionName vocabulary[] = {
     {"guidance_scale", SPEECH_TYPE_FLOAT},
     {"eop_bias", SPEECH_TYPE_FLOAT},
     {"speak_first", SPEECH_TYPE_BOOL},
+    {"chunk_size_ms", SPEECH_TYPE_INT},
 };
 constexpr size_t kOptions = sizeof vocabulary / sizeof vocabulary[0];
 

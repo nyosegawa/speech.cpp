@@ -84,6 +84,8 @@ class Model:
         self.name = keys["general.name"]
         self.type = FILE_TYPES.get(keys.get("general.file_type"), str(keys.get("general.file_type")))
         self.layout = keys["speech.layout"]
+        # Whether a FastConformer model streams chunk by chunk, whose dumps are dump_streaming.py's.
+        self.streaming = keys.get("fastconformer.encoder.attention") == "rel_pos_chunked"
         self.repository = keys.get("general.source.repo_url", "")
         # general.source.url names the revision, as https://huggingface.co/<repository>/tree/<revision>.
         self.revision = keys.get("general.source.url", "").rstrip("/").rsplit("/", 1)[-1]
@@ -384,6 +386,9 @@ def fastconformer(model, devices, ctx):
     absent = named_dumps("fastconformer", model, out)
     if absent:
         return runs + [absent]
+    # A streaming model's dumps hold its stream, from the features to the decoding, which one check compares.
+    if model.streaming:
+        return runs + [runs_on(device, "fastconformer-streaming-check", model, [out]) for device in devices]
     runs.append(Run("fastconformer-frontend-check", [model.path, out], None, model.label()))
     # The encoding of text into the tokenizer's ids runs on the host, on the cases sentencepiece_cases.py writes of a
     # tokenizer it takes (Haas's).

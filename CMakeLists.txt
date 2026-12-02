@@ -555,9 +555,10 @@ foreach(stage frontend encoder transducer times sentencepiece)
     target_include_directories(fastconformer-${stage}-check PRIVATE checks)
     target_link_libraries(fastconformer-${stage}-check PRIVATE fastconformer)
 endforeach()
-# Haas-ASR's custom vocabulary, on the cases of reference/fastconformer/vocabulary_cases.py, and the recognition with
-# it, on the dumps of dump.py --words, which both read with the JSON reader of `speech`.
-foreach(stage vocabulary words)
+# Haas-ASR's custom vocabulary, on the cases of reference/fastconformer/vocabulary_cases.py, the recognition with it, on
+# the dumps of dump.py --words, and the cache-aware streaming encoder and its decoding, on the dumps of
+# dump_streaming.py, which all read with the JSON reader of `speech`.
+foreach(stage vocabulary words streaming)
     add_executable(fastconformer-${stage}-check checks/fastconformer/fastconformer-${stage}-check.cpp tools/common/json-reader.cpp)
     target_include_directories(fastconformer-${stage}-check PRIVATE checks tools/common)
     target_link_libraries(fastconformer-${stage}-check PRIVATE fastconformer)

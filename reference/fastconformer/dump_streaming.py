@@ -2,20 +2,25 @@
 examples/asr/asr_cache_aware_streaming/speech_to_text_cache_aware_streaming_infer.py runs it, and saves the tensors
 the C++ port is checked against.
 
-usage: uv run python dump_streaming.py <model> <out dir> --language <tag> <audio.wav>... [--right-contexts 0,1,3,6,13]
+usage: uv run python dump_streaming.py <model> <out dir> --languages <tag>,... <audio.wav>... [--right-contexts 0,3,6,13]
 
 Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/, and is streamed
-at each right context r of the attention, a chunk of r + 1 encoder frames (80 ms each), with the language given and
-with "auto", which has the model detect it. The example script's settings are kept: RNNTDecodingConfig's defaults
-with fused_batch_size -1 (greedy_batch, at most 10 tokens on one frame), the language tags left in the text
+at each right context r of the attention, a chunk of r + 1 encoder frames (80 ms each), those of the chunks the model's
+card lists unless --right-contexts names fewer, with the prompt of each language given, a locale of the prompt
+dictionary or "auto", which has the model detect it. The example script's settings are kept: RNNTDecodingConfig's
+defaults with fused_batch_size -1 (greedy_batch, at most 10 tokens on one frame), the language tags left in the text
 (strip_lang_tags false), no online normalization, pad_and_drop_preencoded false, batch size 1. Every tensor is in
 float32 but for the ids and counts, int32.
 
+The audio is streamed with the silence speech.cpp appends: zero samples up to a whole number of encoder frames
+(hop length times subsampling factor), so that the features are one frame more than a multiple of the subsampling
+factor and the buffer, which stops before a last piece shorter than the factor, hears them all.
+
 In <file>/, the audio as the streaming buffer hears it:
 
-  audio      the samples as read, [N]
-  features   the log-mel features of the whole audio, which the buffer computes once and then cuts into chunks:
-             no dither, no normalization, [frames, mels]
+  audio      the samples as read, before the silence, [N]
+  features   the log-mel features of the audio with its silence, which the buffer computes once and then cuts into
+             chunks: no dither, no normalization, [frames, mels]
 
 In <file>/<r + 1 times 80>ms/, the encoder, whose input does not depend on the language:
 
@@ -91,23 +96,21 @@ from nemo.collections.asr.models.rnnt_bpe_models_prompt import RNNTPromptTranscr
 from nemo.collections.asr.parts.submodules.rnnt_decoding import RNNTDecodingConfig
 from nemo.collections.asr.parts.utils.streaming_utils import CacheAwareStreamingAudioBuffer
 
-from pins import NEMO, STREAMING_MODELS, restore
-
-# The right contexts the model card lists for its chunks of 80, 160, 320, 560 and 1120 ms. The checkpoint's
-# att_context_size lists all of them but 1, for which NeMo only warns that it was not among those trained.
-RIGHT_CONTEXTS = [0, 1, 3, 6, 13]
+from pins import CHUNK_FRAMES, NEMO, STREAMING_MODELS, restore
 # A language tag as the decoding's set_strip_lang_tags() matches it by default, without the spaces before it.
 LANGUAGE_TAG = re.compile(r"<[a-z]{2}-[A-Z]{2}>")
 
 parser = argparse.ArgumentParser()
 parser.add_argument("model", choices=sorted(STREAMING_MODELS))
 parser.add_argument("out_dir")
-parser.add_argument("--language", required=True, help="the language of the audio as the prompt dictionary names it")
-parser.add_argument("--right-contexts", default=",".join(map(str, RIGHT_CONTEXTS)))
+parser.add_argument("--languages", required=True, help="the prompts to stream with, as the prompt dictionary names them")
+parser.add_argument("--right-contexts")
 parser.add_argument("audio", nargs="+")
 args = parser.parse_args()
-right_contexts = [int(r) for r in args.right_contexts.split(",")]
-assert set(right_contexts) <= set(RIGHT_CONTEXTS), right_contexts
+card_contexts = [n - 1 for n in CHUNK_FRAMES[args.model]]
+right_contexts = [int(r) for r in args.right_contexts.split(",")] if args.right_contexts else card_contexts
+assert set(right_contexts) <= set(card_contexts), right_contexts
+languages = args.languages.split(",")
 
 # PyTorch 2.10's depthwise conv1d on the CPU spends 11 ms on each call with its default four OpenMP threads, against
 # 0.8 ms with one (Apple M5, 2026-10-08), and the streaming step makes 24 such calls per chunk.
@@ -116,13 +119,15 @@ pin = STREAMING_MODELS[args.model]
 model = restore(pin)
 encoder = model.encoder
 prompts = dict(model.cfg.model_defaults.prompt_dictionary)
-for language in (args.language, "auto"):
+for language in languages:
     assert language in prompts, f"{language} is not in the model's prompt dictionary"
 left_context = int(encoder.att_context_size[0])
 assert encoder.att_context_style == "chunked_limited"
-assert all(c[0] == left_context and c[1] in RIGHT_CONTEXTS for c in encoder.att_context_size_all)
+assert all(c[0] == left_context and c[1] + 1 in CHUNK_FRAMES["nemotron-3.5-asr-streaming-0.6b"] for c in encoder.att_context_size_all)
 sample_rate = int(model.cfg.preprocessor.sample_rate)
 frame_ms = round(1000 * float(model.cfg.preprocessor.window_stride) * int(encoder.subsampling_factor))
+# The samples of an encoder frame: the hop length times the subsampling factor.
+frame_samples = round(float(model.cfg.preprocessor.window_stride) * sample_rate) * int(encoder.subsampling_factor)
 
 # The example script's decoding: RNNTDecodingConfig's defaults with fused_batch_size -1, the language tags kept.
 model.change_decoding_strategy(OmegaConf.structured(RNNTDecodingConfig(fused_batch_size=-1)), verbose=False)
@@ -248,13 +253,13 @@ def stripped(ids):
         decoding.set_strip_lang_tags(False)
 
 
-def stream(path, language):
-    """Runs perform_streaming() of the example script on the WAVE file at `path` with the model's current attention
-    context and the prompt of `language`, recording every stage."""
+def stream(samples, language):
+    """Runs perform_streaming() of the example script on `samples` with the model's current attention context and the
+    prompt of `language`, recording every stage."""
     model.set_inference_prompt(language)
     model.decoding.set_strip_lang_tags(False)
     buffer = CacheAwareStreamingAudioBuffer(model=model, online_normalization=False, pad_and_drop_preencoded=False)
-    buffer.append_audio_file(path, stream_id=-1)
+    buffer.append_audio(samples, stream_id=-1)
     cfg = encoder.streaming_cfg
     cache_last_channel, cache_last_time, cache_last_channel_len = encoder.get_initial_cache_state(batch_size=1)
     lengths = [int(cache_last_channel_len[0])]
@@ -394,10 +399,16 @@ def transcribe_config(language):
 def dump(path):
     samples, rate = soundfile.read(path, dtype="float32")
     assert rate == sample_rate and samples.ndim == 1, f"{path} is not mono at {sample_rate} Hz"
+    heard = np.concatenate([samples, np.zeros(-len(samples) % frame_samples, dtype=np.float32)])
     name = os.path.splitext(os.path.basename(path))[0]
     root = os.path.join(args.out_dir, args.model, name)
-    clip = {"nemo": NEMO, "model": pin, "audio": os.path.basename(path), "language": args.language,
-            "samples": int(samples.shape[0]), "seconds": samples.shape[0] / sample_rate, "settings": []}
+    clip = {"nemo": NEMO, "model": pin, "audio": os.path.basename(path), "languages": languages,
+            "samples": int(samples.shape[0]), "heard_samples": int(heard.shape[0]), "seconds": samples.shape[0] / sample_rate,
+            "settings": []}
+    # transcribe() reads the audio with its silence from a WAVE file of float samples, which holds them exactly.
+    heard_path = os.path.join(root, "heard.wav")
+    os.makedirs(root, exist_ok=True)
+    soundfile.write(heard_path, heard, sample_rate, subtype="FLOAT")
     for right in right_contexts:
         encoder.set_default_att_context_size([left_context, right])
         out = os.path.join(root, f"{(right + 1) * frame_ms}ms")
@@ -410,8 +421,8 @@ def dump(path):
             "languages": {},
         }
         encoder_stages = None
-        for language in (args.language, "auto"):
-            buffer, stages, decoding, texts = stream(path, language)
+        for language in languages:
+            buffer, stages, decoding, texts = stream(heard, language)
             if encoder_stages is None:
                 features = buffer.buffer[0].T.clone()
                 if right == right_contexts[0]:
@@ -428,14 +439,15 @@ def dump(path):
                 save(os.path.join(out, "offline"), {"encoded": encoded})
                 common = min(encoded.shape[0], stages["encoded"].shape[0])
                 difference = (encoded[:common] - stages["encoded"][:common]).abs()
+                unheard = int(features.shape[0] - stages["chunk_start"][-1] - stages["chunk_new"][-1])
+                assert unheard == 0, f"the buffer does not hear the last {unheard} feature frames"
                 setting.update(frames=int(stages["encoded"].shape[0]), offline_frames=int(encoded.shape[0]),
                                chunks=len(stages["chunk_start"]),
-                               unheard_features=int(features.shape[0] - stages["chunk_start"][-1] - stages["chunk_new"][-1]),
                                offline_max_difference=float(difference.max()),
                                offline_max_relative_difference=float(difference.max() / encoded[:common].abs().max()))
             else:
                 assert torch.equal(encoded, off_encoded)
-            transcript = model.transcribe([path], override_config=transcribe_config(language))[0]
+            transcript = model.transcribe([heard_path], override_config=transcribe_config(language))[0]
             # transcribe() ends with the encoder's unfreeze(), which puts the model in training.
             model.eval()
             transcribed = transcript.text if hasattr(transcript, "text") else transcript
@@ -460,6 +472,7 @@ def dump(path):
             print(json.dumps({"dump": folder, **{k: meta[k] for k in ("text", "offline_text", "tokens")}}, ensure_ascii=False))
         json.dump(setting, open(os.path.join(out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         clip["settings"].append({k: v for k, v in setting.items() if k != "languages"})
+    os.remove(heard_path)
     json.dump(clip, open(os.path.join(root, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
