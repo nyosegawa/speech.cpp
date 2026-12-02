@@ -65,6 +65,7 @@ speech.cpp は、1つのコマンド `speech` と1つの共有ライブラリ `l
 | 認識 | [`parakeet-tdt-0.6b-v3`](https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF) | ヨーロッパの 25 言語 | 言語を自分で判定し、句読点、大文字、時刻つきで認識します |
 | 認識 | [`haas-ja-v1.0`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF) | ja | 日本語を句読点つきで速く認識し、時刻も出します。カスタム語彙を指定できます |
 | 認識 | [`parakeet-tdt_ctc-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF), [`haas-ja-v1.0-dialogue`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-dialogue-GGUF) | ja | DeNA が音声対話向けに追加学習したモデルです。相づち、短い返事、数字を正しく書き、雑音だけの音声には何も書きません |
+| 認識 | [`nemotron-3.5-asr-streaming-0.6b`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-GGUF), [`nemotron-3.5-asr-streaming-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-ja-dialogue-GGUF) | 28 言語、ja | NeMo の streaming と同じく、80 ms から 1.12 秒のチャンクごとに音声を計算します。ja-dialogue は DeNA が音声対話向けに追加学習した日本語のモデルです |
 | 認識 | [`nemotron-3.5-transcribe`](https://huggingface.co/sakasegawa/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF) | 40 言語 | 話したとおりに、言いよどみも含めて書き起こし、1 時間までの音声を一度に認識し、人名や用語のプロンプトを受け付けます。誰が話したかと、単語ごとの時刻も出せます。ファイルは 19.0 GB です |
 | 検出 | [`silero-vad`](https://huggingface.co/sakasegawa/silero-vad-GGUF) | どの言語でも | 人が話している区間を見つけ、認識モデルに発話を1つずつ渡します。1.2 MB です |
 | 話者分離 | [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | どの言語でも | 録音の中で、または音声が届くそばから、誰がいつ話したかを見つけます。話者は8人までです。106 MB です |

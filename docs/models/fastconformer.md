@@ -121,6 +121,8 @@ Every stage is checked against NeMo's tensors on utterances of FLEURS' test spli
 | Haas-ja-v1.0 | 5 ja_jp utterances, 6 to 26 s, two of them with characters it writes from their bytes | NeMo's text on all five |
 | parakeet-tdt_ctc-0.6b-ja-dialogue | 3 ja_jp utterances, 6 to 26 s | NeMo's text on all three, on the CPU in F32 and Metal |
 | Haas-ja-v1.0-dialogue | 11 ja_jp utterances, 6 to 26 s | NeMo's text on all eleven, on the CPU in F32 and Metal |
+| nemotron-3.5-asr-streaming-0.6b | 3 ja_jp utterances, 6 to 26 s, and 1 en_us, each told its language and `auto`, at every chunk | NeMo's streamed text on all forty, on the CPU in F32 and Metal |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | 3 ja_jp utterances, 6 to 26 s, at every chunk | NeMo's streamed text on all twelve, on the CPU in F32 and Metal |
 
 The times of tokens and segments are NeMo's exactly with F32 weights, and with F16 weights decoding on Metal. Decoding on
 the CPU with F16 weights, a token can fall one frame (80 ms) from NeMo's where two frames score almost the same: one
@@ -141,6 +143,11 @@ Japanese test split. In Q8_0 on the M5 (2026-12-02), parakeet-tdt_ctc-0.6b-ja-di
 haas-ja-v1.0-dialogue 4.04% (2.64%), against 5.00% (2.82%) and 4.39% (2.86%) for the models they were fine-tuned from
 on the same day. DeNA's model cards measure what the fine-tunes were made for: backchannels, conversational sentences
 and noise.
+
+On the same 650 utterances on the M5 (2026-12-02), told `ja`, nemotron-3.5-asr-streaming-0.6b at 1120 ms gives 13.73% in
+Q8_0 and DeNA's nemotron-3.5-asr-streaming-0.6b-ja-dialogue at 560 ms 13.21% (9.47% and 8.73% accepting other
+spellings), where NeMo's streaming script gives 13.71% and 13.21% (9.44% and 8.78%). FLEURS writes numbers in digits,
+which these models write otherwise, and the CER counts each such number.
 
 ## Weight types
 
@@ -191,6 +198,22 @@ The dialogue models come in the same five types; on the M5 (2026-12-02), on FLEU
 | haas-ja-v1.0-dialogue | Q4_K | 0.35 GB | 4.09% / 2.63% | 0.47 GiB |
 
 Their speed is that of the models they were fine-tuned from.
+
+Nemotron 3.5 ASR Streaming comes in the same five types; on the M5 (2026-12-02), on FLEURS' Japanese test split, told
+`ja`, at each model's default chunk:
+
+| Model | Type | File | Error | Peak memory, M5 |
+|---|---|---|---|---|
+| nemotron-3.5-asr-streaming-0.6b | F16 | 1.28 GB | 13.70% / 9.44% | 1.35 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q8_0 | 0.68 GB | 13.73% / 9.47% | 0.82 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q6_K | 0.53 GB | 13.87% / 9.60% | 0.67 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q5_K | 0.45 GB | 14.44% / 10.21% | 0.59 GiB |
+| nemotron-3.5-asr-streaming-0.6b | Q4_K | 0.37 GB | 15.12% / 10.70% | 0.52 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | F16 | 1.28 GB | 13.18% / 8.76% | 1.34 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q8_0 | 0.68 GB | 13.21% / 8.73% | 0.80 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q6_K | 0.53 GB | 13.37% / 8.90% | 0.67 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q5_K | 0.45 GB | 13.62% / 9.01% | 0.59 GiB |
+| nemotron-3.5-asr-streaming-0.6b-ja-dialogue | Q4_K | 0.37 GB | 14.49% / 9.96% | 0.52 GiB |
 
 In the Q6_K, Q5_K and Q4_K files the prediction network and the joint stay Q8_0. A quantized file decodes on the CPU
 by default and an F16 file on the GPU; `decode_on_cpu` sets where a request decodes.
