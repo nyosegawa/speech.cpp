@@ -235,6 +235,40 @@
       ]
     },
     {
+      "name": "nemotron-3.5-asr-streaming-0.6b",
+      "repository": "sakasegawa/nemotron-3.5-asr-streaming-0.6b-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "fba60ac02d9d420f14b651516dab2eeb63100cf4",
+      "task": "recognition",
+      "languages": ["ar", "bg", "cs", "da", "de", "en", "es", "et", "fi", "fr", "hi", "hr", "hu", "it", "ja", "ko", "nb", "nl", "pl", "pt", "ro", "ru", "sk", "sv", "tr", "uk", "vi", "zh"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "nemotron-3.5-asr-streaming-0.6B-Q8_0.gguf", "size": 680722912, "sha256": "31e92a211b3e7a2f13f050008472e756f15985fb2285adf6515b5d8b5c72a389"},
+        {"type": "f16", "file": "nemotron-3.5-asr-streaming-0.6B-F16.gguf", "size": 1278034880, "sha256": "f6c17df98da38cac017e5410a94ced5cfbe76536a1e28ab68e67bd80c389135a"},
+        {"type": "q6_k", "file": "nemotron-3.5-asr-streaming-0.6B-Q6_K.gguf", "size": 532160992, "sha256": "76fe6b935e3705b972c40a7d0e64f0f6755771e9e5f28ef8ab968b6949181045"},
+        {"type": "q5_k", "file": "nemotron-3.5-asr-streaming-0.6B-Q5_K.gguf", "size": 450691552, "sha256": "0a2b7ec388e0cfbf66122ae3dd75f7eeff7f3b1fa756f3aa6017deb217f7812d"},
+        {"type": "q4_k", "file": "nemotron-3.5-asr-streaming-0.6B-Q4_K.gguf", "size": 374014432, "sha256": "4996dc5c74e1cadba70376a9c340452572541cb7366a4373c79c2d6d713adf89"}
+      ]
+    },
+    {
+      "name": "nemotron-3.5-asr-streaming-0.6b-ja-dialogue",
+      "repository": "sakasegawa/nemotron-3.5-asr-streaming-0.6b-ja-dialogue-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "8c4b11da2b03f4fd84f9c0a0e5eacc8c8dc0c5f1",
+      "task": "recognition",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q8_0.gguf", "size": 680722272, "sha256": "af6c77031f1ae5d8e46a931bf5b5df1c6cf933a514316d55e40e10d3ec10c587"},
+        {"type": "f16", "file": "nemotron-3.5-asr-streaming-0.6B-ja-dialogue-F16.gguf", "size": 1278034208, "sha256": "b29c31f72729404d9c557cf0658c05989092cac12b8cf17ce971b8ad686ee246"},
+        {"type": "q6_k", "file": "nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q6_K.gguf", "size": 532160352, "sha256": "c4af8d39cbd8574f70edab74950016173b1c9dbf87bc19f16ea74ac056e12ad3"},
+        {"type": "q5_k", "file": "nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q5_K.gguf", "size": 450690912, "sha256": "6358ecc565f7275484c09838e98f5596f75edf244e8a4f54ab6f827648494db1"},
+        {"type": "q4_k", "file": "nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q4_K.gguf", "size": 374013792, "sha256": "6b8eccdd67b381b3ac1c198375fe8e56f940e703bac425177511b7194908a349"}
+      ]
+    },
+    {
       "name": "nemotron-3.5-transcribe",
       "repository": "sakasegawa/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF",
       "type": "iq4_nl",
