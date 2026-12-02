@@ -39,12 +39,12 @@ public:
         out.languages = recognizer_.languages(found);
         const fastconformer::Decoding decoding = recognizer_.without_tags(found);
         if (values.boolean(SPEECH_OPT_TIMESTAMPS)) {
-            const std::vector<std::string> texts = detokenizer.token_texts(decoding.ids);
+            const std::vector<std::string> texts = recognizer_.token_texts(found);
             const std::vector<fastconformer::Span> spans = fastconformer::token_spans(decoding, detokenizer);
             for (size_t i = 0; i < texts.size(); i++) {
                 out.tokens.push_back({recognizer_.seconds(spans[i].start), recognizer_.seconds(spans[i].end), texts[i]});
             }
-            for (const fastconformer::Segment & s : recognizer_.segments(decoding)) {
+            for (const fastconformer::Segment & s : recognizer_.segments(found)) {
                 out.segments.push_back({recognizer_.seconds(s.span.start), recognizer_.seconds(s.span.end), s.text});
             }
         }

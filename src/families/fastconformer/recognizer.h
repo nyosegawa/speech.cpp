@@ -111,6 +111,12 @@ public:
     Decoding without_tags(const Decoding & decoding) const;
 
     /**
+     * The text of each token of without_tags(decoding), which together make text(decoding): each token's own text,
+     * less the whitespace before a language tag and around the whole that text() removes.
+     */
+    std::vector<std::string> token_texts(const Decoding & decoding) const;
+
+    /**
      * The language the last language tag of a decoding names, as a tag of the file's languages, or none where the
      * decoding has no tag or the tag's language is not one of them, which the log names.
      */
@@ -140,7 +146,8 @@ public:
     double seconds(int64_t frame) const;
 
     /**
-     * The segments of a decoding at the frames its tokens were emitted on, cut where the file's
+     * The segments of a decoding with its language tags, as without_tags() and token_texts() give its tokens, at the
+     * frames they were emitted on, cut where the file's
      * fastconformer.segment.separators end a word and wherever its fastconformer.segment.breaks stand.
      */
     std::vector<Segment> segments(const Decoding & decoding) const;

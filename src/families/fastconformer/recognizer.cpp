@@ -167,6 +167,34 @@ Decoding Recognizer::without_tags(const Decoding & decoding) const {
     return out;
 }
 
+std::vector<std::string> Recognizer::token_texts(const Decoding & decoding) const {
+    const std::vector<std::string> texts = detokenizer_.token_texts(decoding.ids);
+    if (tags_.empty()) return texts;
+    const char * const whitespace = " \t\n\v\f\r";
+    std::vector<std::string> out;
+    for (size_t i = 0; i < texts.size(); i++) {
+        if (std::find(tags_.begin(), tags_.end(), decoding.ids[i]) == tags_.end()) {
+            out.push_back(texts[i]);
+            continue;
+        }
+        // The whitespace before the tag, which may end the tokens before it.
+        for (size_t k = out.size(); k-- > 0;) {
+            out[k].erase(out[k].find_last_not_of(whitespace) + 1);
+            if (!out[k].empty()) break;
+        }
+    }
+    for (std::string & t : out) {
+        const size_t first = t.find_first_not_of(whitespace);
+        t.erase(0, first == std::string::npos ? t.size() : first);
+        if (!t.empty()) break;
+    }
+    for (size_t k = out.size(); k-- > 0;) {
+        out[k].erase(out[k].find_last_not_of(whitespace) + 1);
+        if (!out[k].empty()) break;
+    }
+    return out;
+}
+
 std::vector<std::string> Recognizer::languages(const Decoding & decoding) const {
     for (size_t i = decoding.ids.size(); i-- > 0;) {
         if (std::find(tags_.begin(), tags_.end(), decoding.ids[i]) == tags_.end()) continue;
@@ -211,8 +239,9 @@ Decoding Recognizer::decoding(const std::vector<float> & projected, const std::s
 }
 
 std::vector<Segment> Recognizer::segments(const Decoding & decoding) const {
-    return fastconformer::segments(detokenizer_.token_texts(decoding.ids), detokenizer_.word_starts(decoding.ids),
-                                   token_spans(decoding, detokenizer_), separators_, breaks_);
+    const Decoding tokens = without_tags(decoding);
+    return fastconformer::segments(token_texts(decoding), detokenizer_.word_starts(tokens.ids), token_spans(tokens, detokenizer_), separators_,
+                                   breaks_);
 }
 
 double Recognizer::seconds(int64_t frame) const {
