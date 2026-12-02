@@ -30,7 +30,8 @@ ggml_backend_t start_device(ggml_backend_dev_t device, int threads);
 /**
  * The CPU threads the library computes with when the caller does not choose: the machine's performance cores, or its
  * physical cores where the system does not tell them apart, or its logical processors where it tells neither, up to
- * max_threads(); in WebAssembly with threads, 4 or the browser's logical processors where they are fewer.
+ * max_threads(); on Linux, only the cores the process may run on, and no more than the whole CPUs its control groups'
+ * quota allows; in WebAssembly with threads, 4 or the browser's logical processors where they are fewer.
  */
 int default_threads();
 

@@ -132,9 +132,10 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
     compared without case. A device asked for by `gpu` or by name that is not there or does not start is an error, and
     no other device takes its place.
   - the CPU's threads, which apply to whatever runs on the CPU; by default the machine's performance cores, or its
-    physical cores where the system does not tell them apart. The WebAssembly build ([browser.md](browser.md)) computes
-    on one thread and refuses more, and its build with threads on 4 by default and at most the browser's logical
-    processors.
+    physical cores where the system does not tell them apart. On Linux the default counts only the cores the process may
+    run on (`taskset`, a container's cpuset) and stops at the whole CPUs a container's CPU limit allows. The WebAssembly
+    build ([browser.md](browser.md)) computes on one thread and refuses more, and its build with threads on 4 by default
+    and at most the browser's logical processors.
   - a warm-up that runs a short request while the model loads, so that a GPU compiles its kernels before the first
     request. It is off by default; `speech worker` and `speech serve` turn it on.
 - **Model information.** `speech_model_info_open()` reads what a model file says of its model from its metadata, without
