@@ -19,6 +19,10 @@ since it comes of the values together and of the model's activations.
   caused them. The message says that the request's scales or settings are too large.
 - **The request is spent or kept by the rule of every failure**: spent once it has passed progress or audio to the
   caller, so that the caller makes a new one with smaller values. Audio passed before the failure was finite.
+- **A conversation's frames pass the same check and fail with SPEECH_ERROR_DEVICE**, since no option's value reaches a
+  dialogue model's audio unbounded: Haru's `guidance_scale` stays within the range its file gives, and `temperature`
+  only draws its text tokens. Audio that is not finite there comes of the device's arithmetic, and the message says to
+  run the model on another device.
 
 The alternatives were turned down:
 
