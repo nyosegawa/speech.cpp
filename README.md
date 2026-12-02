@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  <a href="#models">Models</a> ·
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#models">Models</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="docs/c-api.md">C API</a>
 </p>
@@ -26,23 +26,16 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License"></a>
 </p>
 
-speech.cpp is one command, `speech`, and one shared library, `libspeech`, behind one C API, on the CPU, Metal and
-Vulkan through [ggml](https://github.com/ggml-org/ggml). The command speaks text, writes the text of recordings, finds
-where someone speaks in them, removes their noise, transcribes the microphone as someone speaks (`speech asr --live`),
-holds a spoken conversation with a model that listens and speaks at once (`speech talk`), serves OpenAI's audio API and its Realtime transcription over HTTP, and runs a worker process for any program that keeps models loaded between
-requests, [ASIST](https://github.com/nyosegawa/asist) among them.
+speech.cpp runs speech models on your own computer: it speaks text, writes the text of recordings and of the
+microphone, finds who speaks where, removes noise, and holds spoken conversations. It is one command, `speech`, and one
+library, `libspeech`, with a C API, on the CPU, Metal and Vulkan through [ggml](https://github.com/ggml-org/ggml).
 
-**A time to first audio of a quarter of a second or less.** On an Apple M5, Qwen3-TTS 0.6B sends its first audio
-0.029 s after the text and Irodori-TTS v4.1-Small-MF 0.16 s after it, and the rest follows while it plays.
-
-**One executable, nothing else to install.** No Python and no CUDA: `speech` fetches each model by name, one GGUF file
-with its codec, and runs it on Metal, Vulkan or the CPU.
-
-**OpenAI's API on your own computer.** `speech serve` answers OpenAI's audio API and its Realtime transcription, so an
-OpenAI client works by changing its base URL.
-
-**Checked against the official implementations.** Every stage of every model is compared with the model's official
-implementation, from the same inputs.
+- **Fast first audio.** On an Apple M5, `qwen3-tts-0.6b` sends its first audio 0.029 s after the text, and the rest
+  follows while it plays.
+- **Nothing else to install.** No Python and no CUDA: `speech` fetches each model by name, one file with its codec.
+- **OpenAI's API on your computer.** `speech serve` answers OpenAI's audio API and Realtime transcription, so an
+  OpenAI client works by changing its base URL.
+- **Checked against the official code.** Every stage of every model is compared with the official implementation.
 
 <p align="center">
   <img src="docs/images/page-speak.png" alt="The page of speech serve on its Speak tab: a sentence spoken by Qwen3-TTS 0.6B, with its waveform and the time to its first audio" width="720">
@@ -60,33 +53,6 @@ implementation, from the same inputs.
   </tr>
 </table>
 
-## Models
-
-| Task | Name | Languages | Good at |
-|---|---|---|---|
-| Synthesis | [`qwen3-tts-0.6b`](https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF), [`qwen3-tts-1.7b`](https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF) | de en es fr it ja ko pt ru zh | nine named speakers; audio that streams from its first frame of 0.08 s; the 1.7B model follows an instruction of how to speak |
-| Synthesis | [`irodori-tts-mf`](https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-MF-GGUF), [`irodori-tts`](https://huggingface.co/sakasegawa/Irodori-TTS-v4.1-Small-GGUF), [`irodori-tts-large`](https://huggingface.co/sakasegawa/Irodori-TTS-v4-Large-GGUF) | ja | Japanese in the voice of a reference recording, or in a voice described in words; the large model follows both more closely |
-| Synthesis | [`drama-3`](https://huggingface.co/sakasegawa/drama-3-GGUF) | 83 languages | a scene of up to 16 speakers, with cues such as laughter written in the text, in voices cloned from recordings and their words; a 20.8 GB file. Built with Fish Audio |
-| Recognition | [`qwen3-asr-0.6b`](https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF), [`qwen3-asr-1.7b`](https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF) | 30 languages | finds the language itself, takes a prompt of names and terms, and up to 20 minutes at once |
-| Recognition | [`reazonspeech-v2`](https://huggingface.co/sakasegawa/reazonspeech-nemo-v2-GGUF) | ja | Japanese with punctuation, in recordings of many minutes |
-| Recognition | [`parakeet-tdt_ctc-0.6b-ja`](https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-GGUF) | ja | short Japanese utterances, fast, with times |
-| Recognition | [`parakeet-tdt-0.6b-v3`](https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF) | 25 European languages | finds the language itself, with punctuation, capitals and times |
-| Recognition | [`haas-ja-v1.0`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF) | ja | Japanese with punctuation, fast, with times or a custom vocabulary |
-| Recognition | [`parakeet-tdt_ctc-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF), [`haas-ja-v1.0-dialogue`](https://huggingface.co/sakasegawa/Haas-ja-v1.0-dialogue-GGUF) | ja | DeNA's fine-tunes for voice dialogue: backchannels, short replies and numbers, and nothing for noise |
-| Recognition | [`nemotron-3.5-asr-streaming-0.6b`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-GGUF), [`nemotron-3.5-asr-streaming-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-ja-dialogue-GGUF) | 28 languages; ja | computes the audio in chunks of 80 ms to 1.12 s as NeMo's streaming does; DeNA's Japanese fine-tune for voice dialogue |
-| Recognition | [`nemotron-3.5-transcribe`](https://huggingface.co/sakasegawa/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF) | 40 languages | word for word as spoken, fillers included, up to an hour at once, with a prompt of names and terms, or with who speaks and each word's time; a 19.0 GB file |
-| Detection | [`silero-vad`](https://huggingface.co/sakasegawa/silero-vad-GGUF) | any | where someone speaks, to give a recognizer one utterance at a time; 1.2 MB |
-| Diarization | [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | any | who speaks when, up to eight speakers, in a recording or as it arrives; 106 MB |
-| Enhancement | [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF), [`re-use-laughter`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-laughter-GGUF) | any | removes noise, reverberation and band limits from a recording at 8 to 48 kHz, for people to listen to; the laughter model keeps laughter; 38.5 MB |
-| Dialogue | [`haru-4b`](https://huggingface.co/sakasegawa/Haru-4B-GGUF) | de en es fr ja ko pt ru zh | a spoken conversation, listening and speaking at once, in the voice of a recording and the character of a card; a base model for research, which breaks easily; a 10.56 GB file |
-
-A command takes a model by its name and fetches its converted file from Hugging Face, from the repository the name links
-to, the first time. [docs/models.md](docs/models.md) lists the models with their sizes, voices and languages, and each
-family has a page: [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md),
-[FastConformer](docs/models/fastconformer.md), [Qwen3-ASR](docs/models/qwen3-asr.md),
-[Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Silero VAD](docs/models/silero-vad.md),
-[Sortformer](docs/models/sortformer.md), [SEMamba](docs/models/semamba.md) and [Haru](docs/models/haru.md).
-
 ## Install
 
 macOS on Apple silicon and Linux on x86-64:
@@ -101,12 +67,11 @@ Windows x64, in PowerShell:
 irm https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.ps1 | iex
 ```
 
-The installer checks the release's archive against its SHA-256, puts `speech` under your home folder, and adds it to
-`PATH`. `speech update`, or running it again, updates it. On Linux it installs the Vulkan build when the Vulkan loader
-is installed, and the CPU build otherwise; the Linux builds need glibc 2.34 or later. [docs/install.md](docs/install.md)
-has the options, how to uninstall, and what each platform needs. On an Intel Mac or another system, [build from
-source](docs/install.md#build-from-source). For a web page, each release has the library in WebAssembly,
-`speech-<version>-wasm.zip`, which runs Silero VAD inside the browser ([docs/browser.md](docs/browser.md)).
+The installer checks the archive's SHA-256, puts `speech` under your home folder and adds it to `PATH`; `speech update`
+updates it. Linux gets the Vulkan build when the Vulkan loader is installed, and the CPU build otherwise.
+[docs/install.md](docs/install.md) has the requirements, uninstalling and [building from
+source](docs/install.md#build-from-source). For web pages, each release also has a WebAssembly build
+([docs/browser.md](docs/browser.md)).
 
 ## Quick start
 
@@ -134,59 +99,64 @@ source](docs/install.md#build-from-source). For a web page, each release has the
 
 `speech models` lists every model and, for each language, the model to start with.
 
+## Models
+
+| Task | Family | Names | Languages | Good at |
+|---|---|---|---|---|
+| Synthesis | [Qwen3-TTS](docs/models/qwen3-tts.md) | `qwen3-tts-0.6b`, `qwen3-tts-1.7b` | de en es fr it ja ko pt ru zh | nine named speakers, audio from its first 0.08 s; the 1.7B model follows instructions on how to speak |
+| Synthesis | [Irodori-TTS](docs/models/irodori-tts.md) | `irodori-tts-mf`, `irodori-tts`, `irodori-tts-large` | ja | Japanese in the voice of a recording, or of a voice described in words |
+| Synthesis | [Drama 3](docs/models/drama3.md) | `drama-3` | 83 languages | scenes of up to 16 speakers with cues such as laughter; 20.8 GB. Built with Fish Audio |
+| Recognition | [Qwen3-ASR](docs/models/qwen3-asr.md) | `qwen3-asr-0.6b`, `qwen3-asr-1.7b` | 30 languages | finds the language, takes a prompt of names and terms, up to 20 minutes at once |
+| Recognition | [FastConformer](docs/models/fastconformer.md) | `reazonspeech-v2`, `parakeet-tdt_ctc-0.6b-ja`, `haas-ja-v1.0` | ja | fast Japanese with punctuation and times; Haas takes a custom vocabulary |
+| Recognition | [FastConformer](docs/models/fastconformer.md) | `parakeet-tdt-0.6b-v3` | 25 European languages | finds the language, with punctuation, capitals and times |
+| Recognition | [FastConformer](docs/models/fastconformer.md) | `parakeet-tdt_ctc-0.6b-ja-dialogue`, `haas-ja-v1.0-dialogue` | ja | DeNA's fine-tunes for voice dialogue: backchannels, short replies, numbers |
+| Recognition | [FastConformer](docs/models/fastconformer.md) | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | 28 languages; ja | audio computed in chunks of 80 ms to 1.12 s; DeNA's fine-tune for voice dialogue |
+| Recognition | [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md) | `nemotron-3.5-transcribe` | 40 languages | word for word, up to an hour at once, with who speaks and each word's time; 19.0 GB |
+| Detection | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | any | where someone speaks; 1.2 MB |
+| Diarization | [Sortformer](docs/models/sortformer.md) | `nemotron-3-diarization` | any | who speaks when, up to eight speakers, also as audio arrives |
+| Enhancement | [SEMamba](docs/models/semamba.md) | `re-use`, `re-use-laughter` | any | removes noise, reverberation and band limits; the second keeps laughter |
+| Dialogue | [Haru](docs/models/haru.md) | `haru-4b` | de en es fr ja ko pt ru zh | a spoken conversation, listening and speaking at once; a research model; 10.56 GB |
+
+A command takes a model by its name and fetches its file from Hugging Face the first time.
+[docs/models.md](docs/models.md) has the files, voices, languages and licenses.
+
 ## Command line
 
 | Subcommand | What it does |
 |---|---|
 | `speech tts` | speaks text into a WAVE file or to stdout |
 | `speech asr` | writes the text of WAVE files, or of the microphone as someone speaks |
-| `speech vad` | writes where someone speaks in WAVE files |
-| `speech diarize` | writes who speaks where in WAVE files |
-| `speech enhance` | removes noise and other degradations from WAVE files |
-| `speech talk` | holds a conversation through the microphone with a model that listens and speaks at once |
-| `speech voice` | makes a voice file for Irodori-TTS, Drama 3 or Haru from reference recordings |
-| `speech info` | prints what a model file says of its model |
-| `speech devices` | lists the devices a model can run on |
+| `speech vad` | writes where someone speaks |
+| `speech diarize` | writes who speaks where |
+| `speech enhance` | removes noise and other degradations |
+| `speech talk` | holds a conversation through the microphone with a dialogue model |
+| `speech voice` | makes a voice file from reference recordings |
+| `speech info`, `speech devices` | print what a model file holds, and the devices a model can run on |
 | `speech models`, `pull`, `rm` | list, fetch and remove models |
-| `speech quantize` | writes a model file of F32 weights in F16, Q8_0 or a smaller type |
-| `speech update` | installs the latest release, or says whether one is out |
+| `speech quantize` | writes a model file in a smaller weight type |
+| `speech update` | installs the latest release |
 | `speech serve` | serves models over HTTP with OpenAI's audio API, and a page to try them |
 | `speech worker` | serves a model over JSON Lines on stdin and stdout, for programs |
 
 ```sh
 speech voice irodori-tts-mf me.wav me.voice.gguf
 speech tts irodori-tts-mf --add-voice me=me.voice.gguf --voice me -o - < story.txt | ffplay -nodisp -autoexit -
-speech asr reazonspeech-v2 --timestamps meeting.wav
 speech asr qwen3-asr-1.7b --language ja --prompt "Claude Code、渋谷" meeting.wav
-speech asr nemotron-3.5-transcribe --speakers meeting.wav
 speech asr reazonspeech-v2 --vad silero-vad --live
-speech vad silero-vad --max-speech-duration-s 10 meeting.wav
 speech enhance re-use street.wav -o clean.wav
 speech talk haru-4b --live --language ja --name ハル --persona "落ち着いた話し方をする大学生。"
 ```
 
-Every request option is a flag, and `speech info MODEL` lists the ones a model takes. [docs/cli.md](docs/cli.md) lists
-every subcommand and option.
+`speech info MODEL` lists the options a model takes, each a flag. [docs/cli.md](docs/cli.md) has every subcommand.
 
-## Server and page
+## From a program
 
-`speech serve` holds a model of each task, answers `POST /v1/audio/speech` and `POST /v1/audio/transcriptions` as
-OpenAI's audio API does, with the speakers of `diarized_json`, for a web app, a script or curl, and holds conversations
-with a dialogue model over a WebSocket at `/v1/dialogue`:
-
-```sh
-speech serve qwen3-tts-0.6b qwen3-asr-0.6b
-curl http://127.0.0.1:8080/v1/audio/speech -H 'Content-Type: application/json' \
-    -d '{"input": "Hello.", "voice": "ryan"}' -o hello.wav
-curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@hello.wav
-```
-
-It listens on 127.0.0.1 and has no authentication. [docs/server.md](docs/server.md) has the endpoints, the formats, the
-errors and the page.
-
-## Using the library
-
-A program links `libspeech` and includes `speech.h`, from a release archive:
+- **HTTP.** `speech serve qwen3-tts-0.6b qwen3-asr-0.6b` answers `POST /v1/audio/speech` and
+  `POST /v1/audio/transcriptions` as OpenAI does, Realtime transcription at `/v1/realtime`, and conversations at
+  `/v1/dialogue`. It listens on 127.0.0.1 without authentication ([docs/server.md](docs/server.md)).
+- **A worker process.** `speech worker MODEL` keeps a model loaded and takes one JSON request per line on stdin
+  ([docs/worker.md](docs/worker.md)).
+- **The C API.** Link `libspeech` from a release archive and include `speech.h` ([docs/c-api.md](docs/c-api.md)):
 
 ```c
 speech_model * model = NULL;
@@ -198,23 +168,14 @@ speech_request_set_string(request, SPEECH_OPT_VOICE, "ryan");
 speech_synthesize(request, on_audio, NULL);   /* on_audio receives the samples as they are made */
 ```
 
-Each call returns a status whose category says what failed. [docs/c-api.md](docs/c-api.md) has the whole API.
-
-A program that would rather not link a library starts `speech worker MODEL` and speaks JSON Lines with it, as ASIST
-does: one request per line on stdin, its audio or text and one terminal message on stdout.
-[docs/worker.md](docs/worker.md) has the protocol.
-
 ## Accuracy and speed
 
-Every stage of each port is compared with tensors dumped from the official implementation. The recognizers write the
-official text on every check input in F32 and F16.
+Measured with [speech-bench](https://github.com/nyosegawa/speech-bench), one request at a time, on an Apple M5 (Metal)
+and an RTX 2080 (Vulkan). Each model's page has every type and more.
 
-Measured with [speech-bench](https://github.com/nyosegawa/speech-bench) on an Apple M5 (Metal) on 2026-10-16 and an
-RTX 2080 (Vulkan) on 2026-10-14 and 16, one request at a time, and Qwen3-TTS, Drama 3 and Qwen3-ASR again on the RTX
-2080 on 2026-11-30 with 0.11.3's build. Speech: 20 Japanese sentences with seeds 1 and 2, three rounds, Irodori-TTS in
-the voice of one reference recording; the p50 time to first audio, the RTFx (the seconds of audio over the seconds they
-took, so larger is faster), and the CER of the speech as Qwen3-ASR 1.7B hears it. Drama 3 was measured with seeds 1
-to 3, in the voice of one reference recording, with the RTX 2080 computing the experts of 35 of its 40 layers on the CPU.
+Synthesis, on 20 Japanese sentences: the p50 time to first audio, the RTFx (seconds of audio over the seconds they
+took; larger is faster), and the CER of the speech as `qwen3-asr-1.7b` hears it. On the RTX 2080, `drama-3` computes
+most of its experts on the CPU.
 
 | Model | Time to first audio, M5 / RTX 2080 | RTFx | CER |
 |---|---|---|---|
@@ -225,56 +186,34 @@ to 3, in the voice of one reference recording, with the RTX 2080 computing the e
 | `irodori-tts-large`, Q8_0, 16 steps | 2.2 s / 1.25 s | 1.7 / 3.3 | 5.4% / 5.5% |
 | `drama-3`, Q4_K | 0.28 s / 0.57 s | 1.1 / 0.55 | 1.8% / 2.3% |
 
-Recognition: the CER on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench) v1.1, the
-18,318 Japanese utterances (23.4 hours) of JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD, scored with jacer 1.2.0 as
-Haas-ja-v1.0's card scores it, with the CER that accepts other spellings of the same words in parentheses, measured on
-2026-12-02 on an L40S with Vulkan, Nemotron 3.5 Transcribe on an H100; and the p50 latency on the 4,483 utterances of
-Common Voice 8.0's Japanese test set, trimmed to the voice. parakeet-tdt-0.6b-v3 is measured on 300 English utterances
-of FLEURS, three rounds.
+Recognition: the CER on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench), 23 hours of
+Japanese from five public test sets, with the CER that accepts other spellings of the same words in parentheses, and the
+p50 latency of a short utterance.
 
 | Model | CER on asr-ja-bench | p50 latency, M5 / RTX 2080 |
 |---|---|---|
+| `qwen3-asr-0.6b`, Q8_0 | 9.7% (7.5%) | 0.107 s / 0.081 s |
+| `qwen3-asr-1.7b`, Q8_0 | 7.5% (5.2%) | 0.257 s / 0.161 s |
+| `reazonspeech-v2`, Q8_0 | 12.8% (8.6%) | 0.049 s / 0.096 s |
+| `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.2% (3.9%) | 0.025 s / 0.047 s |
+| `parakeet-tdt-0.6b-v3`, F16 | WER 8.8% on FLEURS English | 0.050 s / 0.083 s |
 | `haas-ja-v1.0`, Q8_0 | 6.1% (3.9%) | 0.042 s / 0.097 s |
 | `nemotron-3.5-transcribe`, IQ4_NL | 7.2% (5.0%) | 0.61 s / - |
-| `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.2% (3.9%) | 0.025 s / 0.047 s |
-| `qwen3-asr-1.7b`, Q8_0 | 7.5% (5.2%) | 0.257 s / 0.161 s |
-| `qwen3-asr-0.6b`, Q8_0 | 9.7% (7.5%) | 0.107 s / 0.081 s |
-| `reazonspeech-v2`, Q8_0 | 12.8% (8.6%) | 0.049 s / 0.096 s |
-| `parakeet-tdt-0.6b-v3`, F16 | WER 8.8% on FLEURS en | 0.050 s / 0.083 s |
-
-The FastConformer models' latencies were measured on 2026-10-31 with 0.9.4's build, Haas-ja-v1.0's on the 650
-utterances of FLEURS' Japanese test split, and Nemotron 3.5 Transcribe's on 2026-10-29 on the M5 over the first 100
-utterances. Each model's page has more.
 
 ## Documentation
 
 | Page | What it covers |
 |---|---|
-| [Install](docs/install.md) | installers, updating, uninstalling, requirements, release archives and building from source |
+| [Install](docs/install.md) | installers, updating, uninstalling, requirements, release archives, building from source |
 | [Command line](docs/cli.md) | every subcommand and option |
-| [Models](docs/models.md) | the catalog, names, where models are kept, voices and languages |
-| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [FastConformer](docs/models/fastconformer.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Silero VAD](docs/models/silero-vad.md), [Sortformer](docs/models/sortformer.md), [SEMamba](docs/models/semamba.md), [Haru](docs/models/haru.md) | each family: what it does, its options, accuracy and speed |
-| [Server and page](docs/server.md) | `speech serve` and OpenAI's audio API |
+| [Models](docs/models.md) | the catalog, names and types, where models are kept, voices, languages, licenses |
+| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [FastConformer](docs/models/fastconformer.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Silero VAD](docs/models/silero-vad.md), [Sortformer](docs/models/sortformer.md), [SEMamba](docs/models/semamba.md), [Haru](docs/models/haru.md) | each family: what it does, its options, accuracy, weight types and speed |
+| [Server and page](docs/server.md) | `speech serve`, OpenAI's audio API and the page |
 | [Worker protocol](docs/worker.md) | `speech worker` for programs |
 | [C API](docs/c-api.md) | `speech.h` |
 | [Browser](docs/browser.md) | the WebAssembly build: Silero VAD inside a web page |
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The model weights are their authors':
-
-- Qwen3-TTS and Qwen3-ASR are the Qwen team's, under the Apache License 2.0.
-- Irodori-TTS v4.1-Small and v4.1-Small-MF are Aratako's, under the MIT License with the ethical restrictions of their
-  model cards: no voice cloning without consent, no deepfakes or misinformation.
-- Irodori-TTS v4-Large is Aratako's, under the Gemma Terms of Use, since its text encoder derives from Google's
-  T5Gemma 2, with the same ethical restrictions.
-- Semantic-DACVAE-Japanese-32dim, the codec in the Irodori-TTS files, is Aratako's under the MIT License. It derives
-  from Meta's facebook/dacvae-watermarked, under the Apache License 2.0; the SAM License that its card's text also
-  names was corrected to Apache-2.0 in facebookresearch/dacvae on 2025-12-19.
-- Drama 3 and its codec are Fish Audio's, under the Fish Audio Community License 1.0: research and non-commercial use
-  is free, commercial use is allowed below USD 500,000 of yearly revenue, and a speech or voice-cloning service for
-  others needs a separate license from Fish Audio. Built with Fish Audio.
-- The parakeet models are NVIDIA's, under CC-BY-4.0, reazonspeech-nemo-v2 is reazon-research's and Haas-ja-v1.0 is
-  Third Intelligence's, both under the Apache License 2.0.
-- Silero VAD is the Silero Team's, under the MIT License.
-- Nemotron 3 Diarization and Nemotron 3.5 Transcribe are NVIDIA's, under the OpenMDW License Agreement 1.1.
+speech.cpp is under the MIT License ([LICENSE](LICENSE)). The model weights are their authors', under the licenses
+[docs/models.md](docs/models.md#licenses) lists; some restrict commercial use or voice cloning.

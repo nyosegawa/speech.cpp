@@ -24,7 +24,8 @@ command names it ([models.md](models.md)).
 1. It downloads the latest release's archive for your system from GitHub.
 2. It checks the archive against the release's `SHA256SUMS`.
 3. It unpacks the archive and checks that `speech` starts.
-4. It links the command and, when its folder is not on `PATH`, adds it there and says where.
+4. It links the command, removes the other versions it installed, and, when the command's folder is not on `PATH`, adds
+   it there and says where.
 
 | | macOS and Linux | Windows |
 |---|---|---|
@@ -36,7 +37,7 @@ The startup file is `~/.zshrc` for zsh, `~/.bashrc` for bash on Linux and `~/.ba
 `~/.config/fish/conf.d/speech.cpp.fish` for fish, and `~/.profile` for any other shell.
 
 On Linux the installer picks the Vulkan build when the Vulkan loader, `libvulkan.so.1`, is installed, and the CPU build
-otherwise, and says why. On Windows it needs the Vulkan loader, `vulkan-1.dll`, which the GPU driver of NVIDIA, AMD or
+otherwise, and says which. On Windows it needs the Vulkan loader, `vulkan-1.dll`, which the GPU driver of NVIDIA, AMD or
 Intel installs; without it the installer stops and says so.
 
 ## Options
@@ -62,12 +63,13 @@ curl -fsSL https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.s
 speech update
 ```
 
-`speech update` runs the installer when a later release is out, and `speech update --check` only says whether one is.
-Running the installer again does the same: it installs the latest release and removes the version it replaces. On Linux
-it also switches between the CPU and the Vulkan build when the Vulkan loader has been installed or removed.
+`speech update` runs the installer when a later release is out, and `speech update --check` only says whether one is
+([cli.md](cli.md#speech-update)). Running the installer again does the same: it installs the latest release and removes
+the version it replaces. On Linux it also switches between the CPU and the Vulkan build when the Vulkan loader has been
+installed or removed.
 
-On a terminal, `speech` says once a day when a later release is out ([cli.md](cli.md#rules-for-every-subcommand));
-`SPEECH_NO_UPDATE_CHECK=1` turns that off.
+On a terminal, `speech` says at most once a day when a later release is out
+([cli.md](cli.md#rules-for-every-subcommand)); `SPEECH_NO_UPDATE_CHECK=1` turns that off.
 
 ## Uninstall
 
@@ -78,7 +80,9 @@ rm -rf ~/.local/share/speech.cpp ~/.local/bin/speech
 rm -rf ~/Library/Caches/speech.cpp     # the models on macOS; ~/.cache/speech.cpp on Linux
 ```
 
-If the installer said it added `export PATH="$HOME/.local/bin:$PATH"` to a startup file, remove that line too.
+If the installer added a line to a startup file, remove it too: `export PATH="$HOME/.local/bin:$PATH"` after the comment
+`# Added by speech.cpp's installer`, or for fish the file `~/.config/fish/conf.d/speech.cpp.fish`. Models kept in another
+folder are where [models.md](models.md#where-models-are-kept) says.
 
 On Windows, remove the program and the models, and take `%LOCALAPPDATA%\Programs\speech.cpp\current` out of the user's
 `PATH` (Settings, System, About, Advanced system settings, Environment Variables):
@@ -99,13 +103,13 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\speech.cpp", "$env:LOCAL
   - The CPU build needs neither, for a machine without a GPU.
 
 On the first run with a GPU, the driver compiles the shaders or kernels, which takes seconds (16 s for Irodori-TTS on an
-Apple M5) and is kept for the runs after.
+Apple M5) and is kept for later runs.
 
 ## Release archives
 
 Each [release](https://github.com/nyosegawa/speech.cpp/releases) has one archive per platform,
-`speech-<version>-<platform>.zip`, and their SHA-256 sums in `SHA256SUMS`. The installer uses them, and a program that
-links the library takes them by hand.
+`speech-<version>-<platform>.zip`, and their SHA-256 sums in `SHA256SUMS`. The installer uses them; a program that links
+the library downloads one itself.
 
 | Platform | Runs on |
 |---|---|
@@ -121,9 +125,8 @@ links the library takes them by hand.
 | `libspeech.4.dylib` and the link `libspeech.dylib`, `libspeech.so.4` and the link `libspeech.so`, or `speech.dll` and its import library `speech.lib` | the shared library, which exports the C API and nothing else; 4 is the C API's major version |
 | `speech.h` | the C API ([c-api.md](c-api.md)) |
 
-`speech-<version>-wasm.zip` holds the library in WebAssembly in place of `speech` and the shared library: `libspeech.js`
-and `libspeech.wasm`, the same with threads in `libspeech-threads.js` and `libspeech-threads.wasm`, `speech.mjs`,
-`wav.mjs`, the page (`index.html`, `page.mjs`, `worker.mjs`), `serve.py` and `speech.h`.
+`speech-<version>-wasm.zip` holds the library in WebAssembly in place of `speech` and the shared library, with a page
+and the modules that call it; [browser.md](browser.md#what-it-is) lists its files.
 
 ## Build from source
 

@@ -1,7 +1,7 @@
 # Browser
 
 This page describes speech.cpp's WebAssembly build, which runs the C API inside a web page, so that the audio never
-leaves the browser. It holds Silero VAD, which finds where someone speaks in a recording.
+leaves the browser. It runs `silero-vad`, which finds where someone speaks in a recording.
 
 ## What it is
 
@@ -30,11 +30,11 @@ cd speech-wasm
 python3 serve.py
 ```
 
-Open <http://127.0.0.1:8000/>, choose the model, `silero-vad-309K-v6.2-F32.gguf` (`speech pull silero-vad` fetches it,
-or take it from [Hugging Face](https://huggingface.co/sakasegawa/silero-vad-GGUF)), and a WAVE file, and press
-**Detect speech**. The page shows each region, the load time, the RTFx and the module's memory. With more than one
-thread it runs the build with threads. A link can name the files on the same server:
-`index.html?model=silero-vad-309K-v6.2-F32.gguf&audio=meeting.wav&threads=4` runs as it opens.
+Open <http://127.0.0.1:8000/>, choose the model file, `silero-vad-309K-v6.2-F32.gguf` (`speech pull silero-vad` fetches
+it, or take it from [Hugging Face](https://huggingface.co/sakasegawa/silero-vad-GGUF)), and a WAVE file, and press
+**Detect speech**. The page shows each region, the load time, the RTFx (the seconds of audio over the seconds they
+took) and the module's memory. With more than one thread it runs the build with threads. A link can name files on the
+same server, and then runs as it opens: `index.html?model=silero-vad-309K-v6.2-F32.gguf&audio=meeting.wav&threads=4`.
 
 ## Use it in a page
 
@@ -83,45 +83,42 @@ Every call blocks the Worker until the library returns. A failure throws a `Spee
 | the module's memory | up to 4 GB | up to 1 GB |
 | at the start | the module | the module and a Worker for each logical processor |
 
-The build with threads shares its memory between Workers, which a browser allows only in a page that is cross-origin
-isolated; `openSpeech({ threads: true })` refuses to start in another. A cross-origin isolated page loads a resource of
-another origin only when that origin allows it (`Cross-Origin-Resource-Policy`, or CORS), which `serve.py` does not
-need for files of its own folder. Its memory is limited to 1 GB because Safari on iOS counts the most a shared memory
-may grow to as the memory is made, and refuses it when that is too large.
+- The build with threads shares its memory between Workers, which a browser allows only in a page that is cross-origin
+  isolated; `openSpeech({ threads: true })` refuses to start in another.
+- A cross-origin isolated page loads a resource of another origin only when that origin allows it
+  (`Cross-Origin-Resource-Policy`, or CORS). Files in the folder `serve.py` serves need nothing.
+- Its memory is limited to 1 GB because Safari on iOS refuses a larger shared memory.
 
 ## Limits
 
 - **A Worker.** The library runs in a Worker, not on the page's own thread: its calls block, and it reads a model from
-  its Blob with `FileReaderSync`, which a Worker alone has.
+  its Blob with `FileReaderSync`, which only a Worker has.
 - **The model is read from its Blob.** The library reads the file a piece at a time as it loads, and holds the weights
   once, in the module's memory. The Blob must not change while the model is loaded. A model the page fetches is a Blob
   the browser keeps as well.
-- **4 GB, or 1 GB with threads.** The module's memory grows as a model and its requests need, up to 4 GB, the most a
-  32-bit WebAssembly address reaches, or 1 GB in the build with threads; a phone's browser may give a page less. A
-  request copies its audio into the module's memory, beside the Worker's `Float32Array`, and audio past what the memory
-  can hold is refused as `out_of_memory`.
-- **Silero VAD alone.** A model of another family is refused as `model_file`, a model of an architecture this build
-  does not run.
+- **4 GB, or 1 GB with threads.** The module's memory grows as a model and its requests need, up to 4 GB, or 1 GB in
+  the build with threads; a phone's browser may give a page less. A request copies its audio into the module's memory,
+  and audio past what the memory can hold is refused as `out_of_memory`.
+- **Silero VAD alone.** A model of another family is refused as `model_file`.
 
 ## Size and speed
 
-Silero VAD F32 on an Apple M5 (macOS 26.2, 10 logical processors) in headless Chrome 158, built with Emscripten
-7.0.0, a minute of audio, the medians of three runs, 2026-11-21:
+`silero-vad` (F32) on a minute of audio in headless Chrome on an Apple M5, the median of each value; the module is
+served from the same machine:
 
 | | `libspeech` | `libspeech-threads`, 2 threads | `libspeech-threads`, 4 threads |
 |---|---|---|---|
 | `.wasm` and `.js`, gzipped | 360 KB and 18 KB | 340 KB and 22 KB | 340 KB and 22 KB |
-| the module started, from the same machine | 7 ms | 18 ms | 19 ms |
+| the module started | 7 ms | 18 ms | 19 ms |
 | load time | 9 ms | 9 ms | 9 ms |
 | the first request after loading | 0.13 s, RTFx 480 | 0.10 s, RTFx 630 | 0.10 s, RTFx 590 |
 | the fifth request | 0.09 s, RTFx 680 | 0.05 s, RTFx 1100 | 0.04 s, RTFx 1580 |
 | the module's memory, at most | 29.9 MiB | 29.9 MiB | 35.9 MiB |
 
 The first requests are slower because the browser compiles the module's code again, faster, once it runs often. With
-all 10 logical processors the first request took 0.6 s, since the library starts its threads anew for each part of
-the work. `speech vad` on the same CPU takes 0.090 s with one thread (RTFx 670) and 0.041 s with four (RTFx 1450). The
-page gives the regions `speech vad` gives, number for number, in Chrome and in Safari on the iOS 26.5 simulator, with
-and without threads.
+10 threads, one per logical processor of the M5, the first request took 0.6 s. `speech vad` on the same CPU takes
+0.090 s with one thread (RTFx 670) and 0.041 s with four (RTFx 1450). The page gives the same regions as `speech vad`,
+number for number, in Chrome and in Safari on an iOS simulator, with and without threads.
 
 ## Build it
 
@@ -141,7 +138,7 @@ emcmake cmake -B build-wasm-threads -DSPEECH_WASM_THREADS=ON
 cmake --build build-wasm-threads -j
 ```
 
-The first makes `build-wasm/libspeech.js`, `libspeech.wasm` and the files beside them in the table above, the second
-`build-wasm-threads/libspeech-threads.js` and `libspeech-threads.wasm`; copy these two beside the others for the page to
-find them. `-DSPEECH_WASM_FAMILIES="silero-vad;qwen3-asr"` builds other families in, by their folders in
-`src/families/`, or `all`; each adds to the module, and only Silero VAD is checked in a browser.
+The first makes `build-wasm/libspeech.js`, `libspeech.wasm` and the other files of [What it is](#what-it-is), the
+second `build-wasm-threads/libspeech-threads.js` and `libspeech-threads.wasm`; copy these two beside the others for the
+page to find them. `-DSPEECH_WASM_FAMILIES="silero-vad;qwen3-asr"` builds other families in, named by their folders in
+`src/families/`, or `all`. Each adds to the module's size, and only Silero VAD is checked in a browser.
