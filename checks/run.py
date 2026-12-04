@@ -32,9 +32,11 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAMILIES = ["qwen3-tts", "irodori-tts", "drama3", "haru", "qwen3-asr", "nemotron-transcribe", "fastconformer", "silero-vad", "sortformer", "semamba",
             "common"]
-# general.file_type's values of the weight types speech.cpp writes, as weight_types() of src/common/storage.cpp lists
-# them; a script cannot read that table.
-FILE_TYPES = {0: "F32", 1: "F16", 7: "Q8_0", 18: "Q6_K", 16: "Q5_K", 14: "Q4_K", 25: "IQ4_NL"}
+# general.file_type's values of the weight types speech.cpp writes, and of those a converter alone writes, as
+# weight_types() and converted_weight_types() of src/common/storage.cpp list them; a script cannot read that table.
+FILE_TYPES = {0: "F32", 1: "F16", 7: "Q8_0", 18: "Q6_K", 16: "Q5_K", 14: "Q4_K", 25: "IQ4_NL", 28: "IQ2_S", 39: "NVFP4"}
+# The build of Haru-122B-A10B-Preview a file of each converted weight type is, which reference/haru/dump_moe.py records.
+HARU_BUILDS = {"NVFP4": "NVFP4", "IQ2_S": "IQ2_S-IQ4_XS"}
 REFUSED = 2
 
 SCALARS = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
@@ -430,10 +432,16 @@ def haru(model, devices, ctx):
             meta = os.path.join(out, d, "meta.json")
             if os.path.isfile(meta):
                 with open(meta, encoding="utf-8") as f:
-                    if "https://huggingface.co/" + json.load(f)["model"]["repository"] == model.repository:
-                        dumps.append(os.path.join(out, d))
+                    m = json.load(f)["model"]
+                # A dump of dump_moe.py is of one build of Haru-122B-A10B-Preview, whose weights the file must hold.
+                if "https://huggingface.co/" + m["repository"] == model.repository and m.get("build") == HARU_BUILDS.get(model.type):
+                    dumps.append(os.path.join(out, d))
     if not dumps:
         return [missing(check, model.label(), f"dump of {model.name} under {out}") for check in ("haru-codec-check", "haru-text-check", "haru-head-check")]
+    if model.type in HARU_BUILDS:
+        # dump_moe.py runs the language model and the head; the codec is Haru-4B's, and the conversation a dump of dump.py.
+        return [runs_on(device, f"haru-{stage}-check", model, [d], " " + os.path.basename(d))
+                for device in devices for stage in ("text", "head") for d in dumps]
     sampling, prompt = os.path.join(out, "sampling"), os.path.join(out, "prompt")
     # The sampling and the prompt run on the host.
     runs = [Run("haru-sampling-check", [model.path, sampling, dumps[0]], None, model.label()) if os.path.isdir(sampling)

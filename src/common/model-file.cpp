@@ -537,9 +537,11 @@ ModelIdentity read_identity(const ModelFile & file) {
     const uint32_t value = file.u32("general.file_type");
     const WeightType * named = nullptr;
     std::string known;
-    for (const WeightType & t : weight_types()) {
-        if (t.file_type == value) named = &t;
-        known += (known.empty() ? "" : ", ") + std::to_string(t.file_type) + " (" + tensor_type_text(t.type) + ")";
+    for (const auto * list : {&weight_types(), &converted_weight_types()}) {
+        for (const WeightType & t : *list) {
+            if (t.file_type == value) named = &t;
+            known += (known.empty() ? "" : ", ") + std::to_string(t.file_type) + " (" + tensor_type_text(t.type) + ")";
+        }
     }
     if (!named) {
         throw file_error("the key general.file_type of " + file.path() + " is " + std::to_string(value) +

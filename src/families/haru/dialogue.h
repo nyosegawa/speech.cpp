@@ -54,6 +54,14 @@ struct DialogueSettings {
 
 DialogueSettings file_dialogue_settings(const ModelFile & m);
 
+/**
+ * The memory a device needs beside the weights it holds for the longest conversation of the model file `m`: the keys
+ * and values of the language model's attention layers for the longest prompt and the most frames, in float32 as the
+ * cache holds them, the Gated DeltaNet's states and their copy, and what the graphs and the backend allocate while they
+ * compute.
+ */
+uint64_t working_bytes(const ModelFile & m);
+
 /** A frame the model gives: 133 ms of its audio, clamped to [-1, 1] as the official session passes it, and its text. */
 struct DialogueFrame {
     std::vector<float> audio;
@@ -95,8 +103,11 @@ struct DialogueTimes {
  */
 class Dialogue {
 public:
-    /** A conversation of the model file `m`, which outlives it, its tensors on `backend`. */
-    Dialogue(const ModelFile & m, ggml_backend_t backend);
+    /**
+     * A conversation of the model file `m`, which outlives it, its tensors on `backend`; where the CPU holds the experts
+     * of some layers, `cpu` is the CPU's backend, which outlives it and computes them.
+     */
+    Dialogue(const ModelFile & m, ggml_backend_t backend, ggml_backend_t cpu = nullptr);
     ~Dialogue();
     Dialogue(const Dialogue &) = delete;
     Dialogue & operator=(const Dialogue &) = delete;

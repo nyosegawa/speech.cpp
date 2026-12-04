@@ -103,7 +103,9 @@ ggml_tensor * Head::build(Graph & g, ggml_tensor * hidden, ggml_tensor * noise, 
     return ggml_add(ctx, noise, velocity);
 }
 
-ggml_tensor * build_logits(Graph & g, const ModelFile & m, ggml_tensor * hidden) { return mul_mat(g.ctx(), m.tensor("token_embd"), hidden); }
+ggml_tensor * build_logits(Graph & g, const ModelFile & m, ggml_tensor * hidden) {
+    return mul_mat(g.ctx(), m.tensor(m.boolean("haru.text.tie_word_embeddings") ? "token_embd" : "output"), hidden);
+}
 
 ggml_tensor * build_silent_logits(Graph & g, const ModelFile & m, ggml_tensor * hidden) {
     return mul_mat(g.ctx(), m.tensor("output_silent"), hidden);

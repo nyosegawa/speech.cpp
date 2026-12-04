@@ -261,8 +261,8 @@ wheels = [
 
 [[package]]
 name = "haru-speech"
-version = "0.1.1"
-source = { git = "https://github.com/higurashi-ai/Haru?subdirectory=haru&rev=7fe6b7665f8bf035998f401f8cb779fbe53f2751#7fe6b7665f8bf035998f401f8cb779fbe53f2751" }
+version = "0.2.0"
+source = { git = "https://github.com/higurashi-ai/Haru?subdirectory=haru&rev=69442f20726c72d72c43e8ed09328dfe2aec1772#69442f20726c72d72c43e8ed09328dfe2aec1772" }
 dependencies = [
     { name = "aiohttp" },
     { name = "huggingface-hub" },
@@ -878,7 +878,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "gguf", specifier = "==0.19.0" },
-    { name = "haru-speech", git = "https://github.com/higurashi-ai/Haru?subdirectory=haru&rev=7fe6b7665f8bf035998f401f8cb779fbe53f2751" },
+    { name = "haru-speech", git = "https://github.com/higurashi-ai/Haru?subdirectory=haru&rev=69442f20726c72d72c43e8ed09328dfe2aec1772" },
     { name = "huggingface-hub" },
     { name = "numpy" },
     { name = "safetensors" },

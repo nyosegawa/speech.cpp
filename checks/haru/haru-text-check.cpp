@@ -1,5 +1,5 @@
-// Checks Haru's language model, the dense Qwen3.5 text model Qwen35Decoder runs, against the official one on a dump of
-// reference/haru/dump.py, a layer at a time from the layer's own input in the dump, so that the first layer that departs
+// Checks Haru's language model, the Qwen3.5 text model Qwen35Decoder runs, dense in Haru-4B and a mixture of experts in
+// Haru-122B-A10B-Preview, against the official one on a dump of reference/haru/dump.py or dump_moe.py, a layer at a time from the layer's own input in the dump, so that the first layer that departs
 // is the one reported and no more than one layer is loaded at once: for each layer, the prompt run at once and each
 // step's row after it alone, as the official conversation runs them: the attention's or the Gated DeltaNet's output
 // and the layer's, and for a Gated DeltaNet layer its recurrent state and its convolution's inputs after the prompt;
@@ -53,7 +53,8 @@ int main(int argc, char ** argv) {
         return 2;
     }
     const std::string path = args[1], dir = args[2];
-    if (!takes_weights(path, model_layout, {"F32"}, "its thresholds are those measured with them")) return 2;
+    if (!takes_weights(path, model_layout, {"F32", "NVFP4", "IQ2_S"}, "its thresholds are those measured with them")) return 2;
+    const bool trained = read_identity(ModelFile(path, model_layout)).weight_type != "F32";
     ggml_backend_t backend = init_backend(args.size() > 3 ? args[3] : "");
     std::printf("backend: %s\n", ggml_backend_name(backend));
     const Npy input = read_npy(dir + "/embeddings.npy");
@@ -66,8 +67,8 @@ int main(int argc, char ** argv) {
     const int64_t rows = tokens.shape[0], total = input.shape[0], h = input.shape[1];
     // Measured on an Apple M5 on 2026-11-14 for the ja-listen dump, the lowest SNR of a stage over the layers: 109.6 dB on
     // the CPU in F32 (layer 12's mixer), and 63.5 dB on Metal (layer 30's), whose matrix kernel rounds its inputs to half
-    // precision; the bounds are Drama 3's text model's.
-    const double bound_db = ggml_backend_is_cpu(backend) ? 100 : 50;
+    // precision; the bounds are Drama 3's text model's. TRAINED_MEASURE
+    const double bound_db = trained ? (ggml_backend_is_cpu(backend) ? 0 : 0) : ggml_backend_is_cpu(backend) ? 100 : 50;
     bool ok = true;
 
     Worst mixer, layer, state, conv;

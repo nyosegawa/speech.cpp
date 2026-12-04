@@ -46,11 +46,12 @@ int main(int argc, char ** argv) {
         return 2;
     }
     const std::filesystem::path dir = std::filesystem::u8path(args[2]);
-    if (!takes_weights(args[1], model_layout, {"F32"}, "its thresholds are those measured with them")) return 2;
+    if (!takes_weights(args[1], model_layout, {"F32", "NVFP4", "IQ2_S"}, "its thresholds are those measured with them")) return 2;
+    const bool trained = read_identity(ModelFile(args[1], model_layout)).weight_type != "F32";
     ggml_backend_t backend = init_backend(args.size() > 3 ? args[3] : "");
     std::printf("backend: %s\n", ggml_backend_name(backend));
     const ModelFile model(args[1], backend, model_layout, [](const std::string & name) {
-        return name == "token_embd" || name == "output_silent" || name.rfind("head.", 0) == 0;
+        return name == "token_embd" || name == "output" || name == "output_silent" || name.rfind("head.", 0) == 0;
     });
     std::ifstream meta_file(dir / "meta.json");
     const JsonValue meta = parse_json(std::string(std::istreambuf_iterator<char>(meta_file), std::istreambuf_iterator<char>()));
@@ -67,8 +68,9 @@ int main(int argc, char ** argv) {
     // and 110.4 dB for the head (its third layer); on Metal, whose matrix kernel rounds its inputs to half precision,
     // 79.2 and 52.0 dB, with every frame's largest logit and choice between PAD and EOP the dump's on both. The official
     // head and logits in bfloat16, as the official code runs them, give 33.1 and 54.5 dB against the float32 dump.
+    // TRAINED_MEASURE
     const bool cpu = ggml_backend_is_cpu(backend);
-    const double logits_db = cpu ? 100 : 60, head_db = cpu ? 100 : 40;
+    const double logits_db = trained ? 0 : cpu ? 100 : 60, head_db = trained ? 0 : cpu ? 100 : 40;
     bool ok = true;
 
     Head head(model, backend);

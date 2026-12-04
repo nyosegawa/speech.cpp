@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 
 #include "error.h"
@@ -70,10 +71,12 @@ Qwen35Decoder::Qwen35Decoder(const ModelFile & m, const std::string & prefix, gg
     key_dim_ = m.size(x + "linear_key_head_dim");
     value_dim_ = m.size(x + "linear_value_head_dim");
     conv_width_ = m.size(x + "linear_conv_kernel_dim");
-    if (m.has(x + "num_experts")) {
+    if (m.has(x + "num_experts") && m.u32(x + "num_experts") > 0) {
         experts_ = m.size(x + "num_experts");
         used_ = m.size(x + "num_experts_per_tok");
         norm_topk_ = m.boolean(x + "norm_topk_prob");
+        selection_bias_ = m.has(x + "expert_selection_bias") && m.boolean(x + "expert_selection_bias");
+        expert_scales_ = m.has(x + "expert_scales") && m.boolean(x + "expert_scales");
     }
     eps_ = m.f32(x + "rms_norm_eps");
     rope_theta_ = m.f32(x + "rope_theta");
@@ -83,6 +86,7 @@ Qwen35Decoder::Qwen35Decoder(const ModelFile & m, const std::string & prefix, gg
     const int64_t channels = 2 * (int64_t) key_heads_ * key_dim_ + (int64_t) value_heads_ * value_dim_;
     states_ = std::make_unique<States>(backend_, delta_layers, key_dim_, value_dim_, value_heads_, conv_width_, channels);
     kept_ = std::make_unique<States>(backend_, delta_layers, key_dim_, value_dim_, value_heads_, conv_width_, channels);
+    refuse_unsupported_experts();
     allocr_ = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend_));
     if (cpu) {
         ggml_backend_t backends[] = {backend_, cpu};
@@ -91,6 +95,31 @@ Qwen35Decoder::Qwen35Decoder(const ModelFile & m, const std::string & prefix, gg
         sched_ = ggml_backend_sched_new(backends, nullptr, 2, 32768, false, false);
         if (!sched_) throw Error(Fault::OutOfMemory, "cannot create the scheduler of the text model's graphs");
     }
+}
+
+void Qwen35Decoder::refuse_unsupported_experts() const {
+    if (experts_ == 0) return;
+    ggml_init_params params = {ggml_tensor_overhead() * 8, nullptr, true};
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
+    if (!ctx) throw Error(Fault::OutOfMemory, "cannot create a ggml context");
+    ggml_tensor * ids = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_I32, used_, 1);
+    for (int l = first_; l < last_; l++) {
+        for (const char * name : {"ffn_gate_exps", "ffn_down_exps"}) {
+            ggml_tensor * w = m_.tensor(layer_name(l) + name);
+            // Experts the CPU holds are computed there, which takes every type.
+            if (w->buffer && !ggml_backend_supports_buft(backend_, ggml_backend_buffer_get_type(w->buffer))) continue;
+            ggml_tensor * in = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, w->ne[0], 1, 1);
+            if (!ggml_backend_supports_op(backend_, ggml_mul_mat_id(ctx.get(), w, in, ids))) {
+                throw Error(Fault::Device, std::string(ggml_backend_name(backend_)) + " does not compute experts of " + tensor_type_text(w->type) +
+                                               ", which the model holds; load it on another device, such as the CPU");
+            }
+        }
+    }
+}
+
+void Qwen35Decoder::compute(Graph & g) {
+    if (sched_) g.compute(sched_);
+    else g.compute(backend_, allocr_);
 }
 
 Qwen35Decoder::~Qwen35Decoder() {
@@ -197,13 +226,21 @@ ggml_tensor * Qwen35Decoder::experts(Graph & g, int l, ggml_tensor * x, ggml_ten
     const int64_t n = x->ne[1];
     *router = mul_mat(c, m_.tensor(p + "ffn_gate_inp"), x);
     ggml_tensor * probabilities = ggml_soft_max(c, *router);
-    ggml_tensor * chosen = ggml_top_k(c, probabilities, used_);
+    // A model with a selection bias chooses its experts by the logits plus the bias, and mixes them by the
+    // probabilities of the logits alone; softmax keeps the order of the logits, so without a bias either chooses alike.
+    ggml_tensor * chosen = ggml_top_k(c, selection_bias_ ? ggml_add(c, *router, m_.tensor(p + "ffn_exp_probs_b")) : probabilities, used_);
     ggml_tensor * weights = ggml_get_rows(c, ggml_reshape_3d(c, probabilities, 1, experts_, n), chosen);
     if (norm_topk_) weights = ggml_div(c, weights, ggml_reshape_3d(c, ggml_sum_rows(c, ggml_reshape_2d(c, weights, used_, n)), 1, 1, n));
     ggml_tensor * rows = ggml_reshape_3d(c, x, h_, 1, n);
-    ggml_tensor * gate = mul_mat_id(c, m_.tensor(p + "ffn_gate_exps"), rows, chosen);
-    ggml_tensor * up = mul_mat_id(c, m_.tensor(p + "ffn_up_exps"), rows, chosen);
-    ggml_tensor * down = mul_mat_id_f32_activations(c, m_.tensor(p + "ffn_down_exps"), ggml_mul(c, ggml_silu(c, gate), up), chosen);
+    // An NVFP4 expert's blocks hold its weights over a scale of its own, by which its products are multiplied.
+    const auto scaled = [&](ggml_tensor * product, const std::string & name) {
+        if (!expert_scales_) return product;
+        ggml_tensor * scales = ggml_repeat_4d(c, ggml_reshape_3d(c, m_.tensor(p + name + "_scale"), 1, experts_, 1), 1, experts_, n, 1);
+        return ggml_mul(c, product, ggml_get_rows(c, scales, chosen));
+    };
+    ggml_tensor * gate = scaled(mul_mat_id(c, m_.tensor(p + "ffn_gate_exps"), rows, chosen), "ffn_gate_exps");
+    ggml_tensor * up = scaled(mul_mat_id(c, m_.tensor(p + "ffn_up_exps"), rows, chosen), "ffn_up_exps");
+    ggml_tensor * down = scaled(mul_mat_id_f32_activations(c, m_.tensor(p + "ffn_down_exps"), ggml_mul(c, ggml_silu(c, gate), up), chosen), "ffn_down_exps");
     down = ggml_mul(c, down, weights);
     ggml_tensor * sum = nullptr;
     for (int e = 0; e < used_; e++) {

@@ -9,6 +9,7 @@
 
 #include "engine.h"
 #include "error.h"
+#include "expert-placement.h"
 #include "haru/dialogue.h"
 #include "haru/layout.h"
 #include "haru/voice-file.h"
@@ -80,13 +81,22 @@ private:
     std::vector<float> heard_;
 };
 
+/** Whether the model file `m` is a mixture of experts, Haru-122B-A10B, whose experts a GPU may not hold. */
+bool has_experts(const ModelFile & m) { return m.u32("haru.text.num_experts") > 0; }
+
 class HaruEngine : public Engine {
 public:
-    HaruEngine(const std::string & path, ggml_backend_t backend)
-        : model_(std::make_unique<ModelFile>(path, backend, haru::model_layout)), backend_(backend), codec_(*model_, backend) {}
+    HaruEngine(const std::string & path, ggml_backend_t backend, int threads)
+        : placement_(place_experts(path, backend, threads)), model_(std::make_unique<ModelFile>(path, haru::model_layout, [&](const std::string & name) {
+              return placement_ ? placement_->place(name, backend) : backend;
+          })),
+          backend_(backend), codec_(*model_, backend) {}
+
+    bool computes_on_cpu() const override { return placement_ && placement_->cpu() != nullptr; }
 
     std::unique_ptr<DialogueStream> start_dialogue(const RequestValues & values, DialogueSink sink) override {
         const ModelFile & m = *model_;
+        if (placement_) placement_->allow(values.boolean(SPEECH_OPT_EXPERTS_ON_CPU));
         haru::DialogueSettings s = haru::file_dialogue_settings(m);
         s.sampling.temperature = (float) values.number(SPEECH_OPT_TEMPERATURE);
         s.sampling.top_k = (int) values.integer(SPEECH_OPT_TOP_K);
@@ -104,7 +114,7 @@ public:
         for (const auto & [option, field] : kCardFields) {
             if (values.has(option) && !values.string(option).empty()) fields[field] = values.string(option);
         }
-        auto dialogue = std::make_unique<haru::Dialogue>(m, backend_);
+        auto dialogue = std::make_unique<haru::Dialogue>(m, backend_, cpu());
         std::vector<int32_t> card;
         if (!fields.empty()) {
             const std::string & tag = values.string(SPEECH_OPT_LANGUAGE);
@@ -141,7 +151,7 @@ public:
 
     void warm_up() override {
         // The first conversation compiles the GPU kernels: its prompt and a frame of silence run through every graph.
-        haru::Dialogue dialogue(*model_, backend_);
+        haru::Dialogue dialogue(*model_, backend_, cpu());
         haru::DialogueSettings s = haru::file_dialogue_settings(*model_);
         s.max_frames = 2;
         haru::SeededRandomness random(0);
@@ -150,6 +160,20 @@ public:
     }
 
 private:
+    /**
+     * Every layer's experts on the CPU, and on a GPU those of as many layers as its free memory holds beside the rest; none
+     * for a model without experts.
+     */
+    static std::unique_ptr<ExpertPlacement> place_experts(const std::string & path, ggml_backend_t backend, int threads) {
+        const ModelFile file(path, haru::model_layout);
+        if (!has_experts(file)) return nullptr;
+        return std::make_unique<ExpertPlacement>(file, file.count("haru.text.num_hidden_layers"), haru::working_bytes(file), backend, threads,
+                                                 "Haru", [](const std::string &) { return true; });
+    }
+
+    ggml_backend_t cpu() const { return placement_ ? placement_->cpu() : nullptr; }
+
+    std::unique_ptr<ExpertPlacement> placement_;
     std::unique_ptr<ModelFile> model_;
     ggml_backend_t backend_;
     /** The codec the voices are encoded with, apart from any conversation's. */
@@ -195,11 +219,12 @@ FamilyInfo describe_haru(const std::shared_ptr<const ModelFile> & file) {
     // A bias of 10,000 forces or forbids the start of speech at every frame, and keeps the logit within a float.
     info.options.push_back({SPEECH_OPT_EOP_BIAS, false, true, shortest(d.eop_bias), -1e4, 1e4});
     info.options.push_back({SPEECH_OPT_SPEAK_FIRST, false, true, false});
+    if (has_experts(m)) info.options.push_back({SPEECH_OPT_EXPERTS_ON_CPU, false, true, true});
     return info;
 }
 
-std::unique_ptr<Engine> load_haru(const std::string & path, ggml_backend_t backend, int) {
-    return std::make_unique<HaruEngine>(path, backend);
+std::unique_ptr<Engine> load_haru(const std::string & path, ggml_backend_t backend, int threads) {
+    return std::make_unique<HaruEngine>(path, backend, threads);
 }
 
 void make_haru_voice(const std::string & model_path, const VoiceRecipe & recipe, const std::string & voice_path, ggml_backend_t backend) {

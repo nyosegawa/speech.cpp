@@ -2,9 +2,10 @@
 
 ## Context
 
-Two families are mixtures of experts: Drama 3, which speaks, and Nemotron 3.5 Transcribe, which recognizes. Their
-routed experts hold most of their weights: 18.1 GB of Drama 3's 20.8 GB in Q4_K, and about 29.4 of Nemotron 3.5
-Transcribe's 34 billion parameters. An Apple M5 holds either whole; a GPU of 8 GB, such as an RTX 2080, does not. A
+Three families are mixtures of experts: Drama 3, which speaks, Nemotron 3.5 Transcribe, which recognizes, and Haru,
+whose Haru-122B-A10B-Preview converses. Their routed experts hold most of their weights: 18.1 GB of Drama 3's 20.8 GB
+in Q4_K, about 29.4 of Nemotron 3.5 Transcribe's 34 billion parameters, and 65 GB of Haru-122B-A10B-Preview's 77 GB
+in NVFP4. An Apple M5 holds either whole; a GPU of 8 GB, such as an RTX 2080, does not. A
 request also needs memory beside the weights for its caches and the buffers of its graphs, up to about 2 GB for Drama 3.
 
 ggml's scheduler runs a graph over several backends and puts each node on the backend that holds the weights it reads;

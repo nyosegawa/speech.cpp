@@ -31,6 +31,19 @@ const Storage kMatrix = quantized_storage({{GGML_TYPE_F32, "0.11.0"},
 const Storage kHalf = half_storage();
 const Storage kF32 = float32_storage();
 
+/**
+ * How the files of Haru-122B-A10B store the language model's matrices: in the types the official GGUF files hold them,
+ * which its quantization-aware training made, a file of NVFP4 experts with the rest in BF16, and a file of IQ2_S and
+ * IQ4_XS experts with the attention's and the Gated DeltaNet's projections in IQ4_XS and their output in Q8_0. speech
+ * quantize writes neither, so the storages give no choice.
+ */
+constexpr const char * kQatRelease = "0.12.0";
+const Storage kQatGateUp = {{}, {{GGML_TYPE_NVFP4, kQatRelease}, {GGML_TYPE_IQ2_S, kQatRelease}}};
+const Storage kQatDown = {{}, {{GGML_TYPE_NVFP4, kQatRelease}, {GGML_TYPE_IQ4_XS, kQatRelease}}};
+const Storage kQatProjection = {{}, {{GGML_TYPE_BF16, kQatRelease}, {GGML_TYPE_IQ4_XS, kQatRelease}}};
+const Storage kQatDeltaOutput = {{}, {{GGML_TYPE_BF16, kQatRelease}, {GGML_TYPE_Q8_0, kQatRelease}}};
+const Storage kQatHalf = {{}, {{GGML_TYPE_BF16, kQatRelease}}};
+
 void require(bool condition, const ModelFile & m, const std::string & what) {
     if (!condition) throw Error(Fault::File, m.path() + ": " + what + "; " + m.remedy());
 }
@@ -131,8 +144,28 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     finite(m, p + "latent_scale");
     finite(m, p + "latent_bias");
 
-    const int64_t hidden = m.size(x + "hidden_size"), vocab = m.size(x + "vocab_size"), ffn = m.size(x + "intermediate_size");
+    const int64_t hidden = m.size(x + "hidden_size"), vocab = m.size(x + "vocab_size");
     const int layers = m.count(x + "num_hidden_layers");
+    // A mixture of experts, Haru-122B-A10B, or a dense feed-forward layer, Haru-4B.
+    const int64_t experts = m.u32(x + "num_experts");
+    int64_t ffn = 0, used = 0, expert_ffn = 0, shared_ffn = 0;
+    bool bias = false, scales = false;
+    if (experts > 0) {
+        used = m.size(x + "num_experts_per_tok");
+        require(used <= experts, m, "haru.text.num_experts_per_tok is more than the experts");
+        expert_ffn = m.size(x + "moe_intermediate_size");
+        shared_ffn = m.size(x + "shared_expert_intermediate_size");
+        require(m.boolean(x + "norm_topk_prob"), m, "haru.text.norm_topk_prob is false, where Haru mixes the chosen experts by their share alone");
+        bias = m.boolean(x + "expert_selection_bias");
+        scales = m.boolean(x + "expert_scales");
+    } else {
+        ffn = m.size(x + "intermediate_size");
+    }
+    const bool tied = m.boolean(x + "tie_word_embeddings");
+    // The matrices of a mixture of experts take the official files' types, a dense model's the types speech quantize writes.
+    const Storage & matrix = experts > 0 ? kQatProjection : kMatrix;
+    const Storage & embedding = experts > 0 ? kQatHalf : kMatrix;
+    const Storage & small = experts > 0 ? kQatProjection : kF32;
     const std::vector<std::string> types = m.str_array(x + "layer_types");
     require((int) types.size() == layers, m, "haru.text.layer_types does not name a kind for each of the language model's layers");
     const int64_t heads = m.size(x + "num_attention_heads"), kv = m.size(x + "num_key_value_heads"), hd = m.size(x + "head_dim");
@@ -195,25 +228,38 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     Qwen2Pattern pattern;
     require(qwen2_pattern(m.str(p + "tokenizer.pre_tokenizer"), &pattern), m, "haru.tokenizer.pre_tokenizer is a pattern this release does not split by");
 
-    std::vector<TensorSpec> t = {{"token_embd", {hidden, vocab}, kMatrix}, {"output_silent", {hidden, 2}, kF32}, {"output_norm", {hidden}, kF32}};
+    std::vector<TensorSpec> t = {{"token_embd", {hidden, vocab}, embedding}, {"output_silent", {hidden, 2}, kF32}, {"output_norm", {hidden}, kF32}};
+    if (!tied) t.push_back({"output", {hidden, vocab}, embedding});
     for (int i = 0; i < layers; i++) {
         const std::string o = "blk." + std::to_string(i) + ".";
         add_block(t, o, {{"attn_norm", {hidden}, kF32}, {"post_attn_norm", {hidden}, kF32}});
         if (types[(size_t) i] == "full_attention") {
-            add_block(t, o, {{"attn_q", {hidden, heads * hd}, kMatrix},      {"attn_gate", {hidden, heads * hd}, kMatrix},
-                             {"attn_k", {hidden, kv * hd}, kMatrix},         {"attn_v", {hidden, kv * hd}, kMatrix},
-                             {"attn_output", {heads * hd, hidden}, kMatrix}, {"attn_q_norm", {hd}, kF32},
+            add_block(t, o, {{"attn_q", {hidden, heads * hd}, matrix},      {"attn_gate", {hidden, heads * hd}, matrix},
+                             {"attn_k", {hidden, kv * hd}, matrix},         {"attn_v", {hidden, kv * hd}, matrix},
+                             {"attn_output", {heads * hd, hidden}, matrix}, {"attn_q_norm", {hd}, kF32},
                              {"attn_k_norm", {hd}, kF32}});
         } else {
             require(types[(size_t) i] == "linear_attention", m,
                     "haru.text.layer_types names " + types[(size_t) i] + ", which is neither full_attention nor linear_attention");
-            add_block(t, o, {{"ssm_in_qkv", {hidden, conv}, kMatrix},      {"ssm_in_z", {hidden, nv * dv}, kMatrix},
-                             {"ssm_in_b", {hidden, nv}, kF32},             {"ssm_in_a", {hidden, nv}, kF32},
-                             {"ssm_conv1d", {conv_width, conv}, kF32},     {"ssm_dt_bias", {nv}, kF32},
-                             {"ssm_a_log", {nv}, kF32},                    {"ssm_norm", {dv}, kF32},
-                             {"ssm_out", {nv * dv, hidden}, kMatrix}});
+            add_block(t, o, {{"ssm_in_qkv", {hidden, conv}, matrix},      {"ssm_in_z", {hidden, nv * dv}, matrix},
+                             {"ssm_in_b", {hidden, nv}, small},           {"ssm_in_a", {hidden, nv}, small},
+                             {"ssm_conv1d", {conv_width, conv}, kF32},    {"ssm_dt_bias", {nv}, kF32},
+                             {"ssm_a_log", {nv}, kF32},                   {"ssm_norm", {dv}, kF32},
+                             {"ssm_out", {nv * dv, hidden}, experts > 0 ? kQatDeltaOutput : kMatrix}});
         }
-        add_block(t, o, {{"ffn_gate", {hidden, ffn}, kMatrix}, {"ffn_up", {hidden, ffn}, kMatrix}, {"ffn_down", {ffn, hidden}, kMatrix}});
+        if (experts == 0) {
+            add_block(t, o, {{"ffn_gate", {hidden, ffn}, kMatrix}, {"ffn_up", {hidden, ffn}, kMatrix}, {"ffn_down", {ffn, hidden}, kMatrix}});
+            continue;
+        }
+        add_block(t, o, {{"ffn_gate_inp", {hidden, experts}, kF32},
+                         {"ffn_gate_exps", {hidden, expert_ffn, experts}, kQatGateUp}, {"ffn_up_exps", {hidden, expert_ffn, experts}, kQatGateUp},
+                         {"ffn_down_exps", {expert_ffn, hidden, experts}, kQatDown},   {"ffn_gate_shexp", {hidden, shared_ffn}, kQatHalf},
+                         {"ffn_up_shexp", {hidden, shared_ffn}, kQatHalf},           {"ffn_down_shexp", {shared_ffn, hidden}, kQatHalf},
+                         {"ffn_gate_inp_shexp", {hidden, 1}, kF32}});
+        if (bias) add_block(t, o, {{"ffn_exp_probs_b", {experts}, kF32}});
+        if (scales) {
+            add_block(t, o, {{"ffn_gate_exps_scale", {experts}, kF32}, {"ffn_up_exps_scale", {experts}, kF32}, {"ffn_down_exps_scale", {experts}, kF32}});
+        }
     }
 
     for (const char * side : {"model", "user"}) {
@@ -237,7 +283,14 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
 
 }  // namespace
 
-const Layout model_layout = {"haru", 1, "convert it again with reference/haru/convert.py, or download it again from its Hugging Face repository",
-                             tensors};
+const Layout model_layout = {"haru", 2, "convert it again with reference/haru/convert.py, or download it again from its Hugging Face repository",
+                             tensors, [](ModelFile & m) {
+                                 // Layout 1 held Haru-4B alone, whose feed-forward layers are dense and whose token
+                                 // embedding is its output head.
+                                 if (m.layout_version() < 2) {
+                                     m.upgrade_u32("haru.text.num_experts", 0);
+                                     m.upgrade_bool("haru.text.tie_word_embeddings", true);
+                                 }
+                             }};
 
 }  // namespace haru

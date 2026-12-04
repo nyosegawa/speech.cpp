@@ -51,7 +51,7 @@ private:
     std::vector<std::vector<float>> constants_;
 };
 
-/** Builds in `g` the text logits of `hidden`, [hidden, n], from the token embedding the output shares: [vocab, n]. */
+/** Builds in `g` the text logits of `hidden`, [hidden, n], from the output head or the token embedding it shares: [vocab, n]. */
 ggml_tensor * build_logits(Graph & g, const ModelFile & m, ggml_tensor * hidden);
 
 /** Builds in `g` the logits of PAD and EOP, from their rows kept in float32: [2, n]. */

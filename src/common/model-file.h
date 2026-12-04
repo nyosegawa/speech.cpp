@@ -202,13 +202,13 @@ struct ModelIdentity {
     std::string license;
     /** general.source.repo_url, and the revision that general.source.url, `<repository>/tree/<revision>`, names. */
     std::string repository, revision;
-    /** The type general.file_type names, which holds most of the tensors' bytes: "F32", "F16", "Q8_0", "Q6_K", "Q5_K" or "Q4_K". */
+    /** The type general.file_type names, which holds most of the tensors' bytes: "F32", "F16", "Q8_0", "Q4_K", "NVFP4" and the others. */
     std::string weight_type;
 };
 
 /**
  * Reads and checks the general keys of a model file's identity: every one but general.finetune and general.version
- * is required, and none is an empty string. general.file_type must name one of weight_types() and the type that holds
+ * is required, and none is an empty string. general.file_type must name one of weight_types() or converted_weight_types() and the type that holds
  * most of the tensors' bytes, and a file with a quantized tensor must have general.quantization_version.
  */
 ModelIdentity read_identity(const ModelFile & file);

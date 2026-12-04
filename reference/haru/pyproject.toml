@@ -4,7 +4,7 @@ version = "0"
 description = "Runs the official Haru on the CPU to dump reference tensors, and converts its weights to GGUF"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "haru-speech @ git+https://github.com/higurashi-ai/Haru@7fe6b7665f8bf035998f401f8cb779fbe53f2751#subdirectory=haru",
+  "haru-speech @ git+https://github.com/higurashi-ai/Haru@69442f20726c72d72c43e8ed09328dfe2aec1772#subdirectory=haru",
   "torch==2.8.0",
   # The Qwen3.5 text model Haru builds its backbone from; haru-speech asks for 5.16 or later.
   "transformers==5.19.0",

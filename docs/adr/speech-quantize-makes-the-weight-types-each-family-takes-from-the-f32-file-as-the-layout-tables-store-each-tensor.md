@@ -20,7 +20,9 @@ values at 4.5 bits a weight, and ggml runs the model's matrix operations from it
   hold other bytes than the same type made from the F32 weights, under the same name.
 - **The converters write F32 alone.** A converter that wrote another type would be a second place deciding the types;
   `speech quantize` writes the released F16 and Q8_0 files byte for byte (`checks/compare/quantize_compare.py`, on the
-  nine models released by 2026-10-08).
+  nine models released by 2026-10-08). The one exception is a model whose released weights were trained in their
+  quantized types, which keeps them
+  ([Haru-122B-A10B-Preview](haru-122b-a10b-preview-is-converted-from-its-official-gguf-files-keeping-the-types-and-bytes-its-quantization-aware-training-gave.md)).
 - **The layout tables decide each tensor's type.** Each tensor's storage lists, for a file of each weight type, the
   types it takes in order, and the file holds it in the first whose blocks its rows are whole blocks of: a matrix a
   K-quant cannot hold takes Q8_0, and F16 where Q8_0 cannot hold it either; a weight whose operation reads F16 or F32

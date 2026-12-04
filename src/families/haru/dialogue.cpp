@@ -14,6 +14,13 @@ using Clock = std::chrono::steady_clock;
 
 double seconds_since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
+/**
+ * What the graphs and the backend allocate while a conversation computes, beyond the weights, the cache and the states:
+ * the buffers of the prompt's blocks of rows, of a frame's layers, logits and head, and of the codec, and the backend's
+ * own. KCOMPUTE_MEASURE
+ */
+constexpr uint64_t kComputeBytes = (uint64_t) 1536 << 20;
+
 /** π, which MSVC's <cmath> does not define as M_PI without _USE_MATH_DEFINES. */
 constexpr double kPi = 3.14159265358979323846;
 
@@ -48,8 +55,23 @@ DialogueSettings file_dialogue_settings(const ModelFile & m) {
     return s;
 }
 
-Dialogue::Dialogue(const ModelFile & m, ggml_backend_t backend)
-    : m_(m), backend_(backend), tokenizer_(file_tokenizer(m)), added_(m, "haru.tokenizer"), codec_(m, backend), head_(m, backend), decoder_(m, "haru.text.", backend) {
+uint64_t working_bytes(const ModelFile & m) {
+    const std::string x = "haru.text.", d = "haru.dialogue.";
+    // The card's tokens are at most its characters; the reference's frames are its longest seconds at the frame rate.
+    const double frame_seconds = (double) m.size("haru.frame_samples") / m.size("speech.sample_rate");
+    const uint64_t prompt = (uint64_t) m.size(d + "card_max_chars") + (uint64_t) std::ceil(m.f32(d + "reference_max_seconds") / frame_seconds) + 1;
+    const uint64_t rows = prompt + (uint64_t) m.size(d + "max_frames");
+    const std::vector<std::string> types = m.str_array(x + "layer_types");
+    const uint64_t attention = (uint64_t) std::count(types.begin(), types.end(), "full_attention"), delta = types.size() - attention;
+    const uint64_t keys_values = 2 * sizeof(float) * (uint64_t) m.size(x + "head_dim") * (uint64_t) m.size(x + "num_key_value_heads") * rows * attention;
+    const uint64_t states = 2 * sizeof(float) * delta * (uint64_t) m.size(x + "linear_num_value_heads") * (uint64_t) m.size(x + "linear_key_head_dim") *
+                            (uint64_t) m.size(x + "linear_value_head_dim");
+    return keys_values + states + kComputeBytes;
+}
+
+Dialogue::Dialogue(const ModelFile & m, ggml_backend_t backend, ggml_backend_t cpu)
+    : m_(m), backend_(backend), tokenizer_(file_tokenizer(m)), added_(m, "haru.tokenizer"), codec_(m, backend), head_(m, backend),
+      decoder_(m, "haru.text.", backend, 0, -1, cpu) {
     ids_ = file_text_ids(m);
     dry_config_ = file_dry(m);
     settings_ = file_dialogue_settings(m);
@@ -196,7 +218,7 @@ DialogueFrame Dialogue::emit(Graph & g, ggml_tensor * hidden, Randomness & r, Di
     ggml_tensor * silent = build_silent_logits(g, m_, hidden);
     ggml_tensor * latent = head_.build(g, hidden, g.input(noise, latent_, 1));
     for (ggml_tensor * t : {hidden, logits, silent, latent}) g.output(t);
-    g.compute(backend_, decoder_.allocator());
+    decoder_.compute(g);
     std::vector<float> l = Graph::read(logits);
     const std::vector<float> two = Graph::read(silent), z = Graph::read(latent);
     times_.model += seconds_since(computing);

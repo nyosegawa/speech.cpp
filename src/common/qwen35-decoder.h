@@ -22,11 +22,12 @@ struct Qwen35Stages {
 
 /**
  * The layers of a Qwen3.5 text model, or a run of them: in each, RMSNorm and a Gated DeltaNet or gated attention, then
- * RMSNorm and a feed-forward layer, a dense SwiGLU or, where the file has `<prefix>num_experts`, experts of which a
- * router takes some, with a shared expert whose sigmoid gate scales it; after the last, the final norm. It reads the
+ * RMSNorm and a feed-forward layer, a dense SwiGLU or, where the file's `<prefix>num_experts` is above 0, experts of
+ * which a router takes some, with a shared expert whose sigmoid gate scales it; after the last, the final norm. It reads the
  * keys `<prefix>...` of the text model and the tensors blk.N.* and output_norm, and runs one sequence at a time,
  * keeping for each attention layer the keys and values of its rows, and for each Gated DeltaNet layer its recurrent state
- * and the inputs of its convolution's last rows. Drama 3's backbone is a mixture of experts and Haru's is dense.
+ * and the inputs of its convolution's last rows. Drama 3's backbone and Haru-122B-A10B's are mixtures of experts, and
+ * Haru-4B's is dense.
  */
 class Qwen35Decoder {
 public:
@@ -88,6 +89,12 @@ public:
     void advance(int64_t n);
 
     /**
+     * Computes `g`, a caller's graph of build_rows() or of the model's device alone: through the scheduler where the CPU
+     * holds some of the layers' tensors, else on the model's device with allocator().
+     */
+    void compute(Graph & g);
+
+    /**
      * Gated DeltaNet layer `l`'s recurrent state, [key dim, value dim, value heads] with the key channel fastest, and the
      * inputs of its convolution's last rows, [width - 1, channels] with the row fastest: what a check compares with the
      * official ones.
@@ -103,6 +110,8 @@ private:
     /** The experts and the shared expert on `x`, and the router's logits in `router`. */
     ggml_tensor * experts(Graph & g, int l, ggml_tensor * x, ggml_tensor ** router);
     ggml_tensor * dense(Graph & g, int l, ggml_tensor * x);
+    /** Throws an Error of the device where the model's device holds experts of a type it cannot multiply by. */
+    void refuse_unsupported_experts() const;
 
     ggml_backend_t backend_;
     const ModelFile & m_;
@@ -116,6 +125,12 @@ private:
     /** The experts of a mixture of experts and those the router takes, 0 for dense layers. */
     int experts_ = 0, used_ = 0;
     bool norm_topk_ = false;
+    /**
+     * Whether the router chooses by its logits plus blk.N.ffn_exp_probs_b, and whether each expert's products are
+     * multiplied by its scale in blk.N.ffn_{gate,up,down}_exps_scale: the keys `<prefix>expert_selection_bias` and
+     * `<prefix>expert_scales`, false where the file has neither.
+     */
+    bool selection_bias_ = false, expert_scales_ = false;
     float eps_ = 0, rope_theta_ = 0;
     std::unique_ptr<KeysValues> keys_values_;
     std::unique_ptr<States> states_;
