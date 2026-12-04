@@ -353,6 +353,20 @@
         {"type": "q5_k", "file": "Haru-4B-Q5_K.gguf", "size": 5047781120, "sha256": "9b0f703a03c764d14a8e66ff8af1fa20a444d3cf2510c145288a5accf7d935ce"},
         {"type": "q4_k", "file": "Haru-4B-Q4_K.gguf", "size": 4522673920, "sha256": "e0e5fdd049b41c0510cac04f30468795565ec7f532aeb4552730d75406be19df"}
       ]
+    },
+    {
+      "name": "haru-122b-preview",
+      "repository": "sakasegawa/Haru-122B-A10B-Preview-GGUF",
+      "type": "nvfp4",
+      "start": [],
+      "revision": "4df278f5797684705e4ec0b392c5c4c4a50df7cd",
+      "task": "dialogue",
+      "languages": ["de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh"],
+      "voice_files": true,
+      "files": [
+        {"type": "nvfp4", "file": "Haru-122B-A10B-Preview-NVFP4.gguf", "size": 80075010272, "sha256": "67de60ada4e39de0599417145eae3eeb90d76a6a05ad069f5ed2a4cceb936d30"},
+        {"type": "iq2_s", "file": "Haru-122B-A10B-Preview-IQ2_S-IQ4_XS.gguf", "size": 54560690368, "sha256": "bdc72e7284682e65455035ab52691f01c32102fad5939569aacb43204eacb64f"}
+      ]
     }
   ]
 }
