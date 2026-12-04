@@ -33,7 +33,7 @@ The worker serves one synthesis, recognition, enhancement or dialogue model. It 
 ## Start
 
 ```
-out {"type":"ready","protocol":4,"version":"0.11.4","defaults":{"steps":8},"model":{...model information...}}
+out {"type":"ready","protocol":4,"version":"0.12.0","defaults":{"steps":8},"model":{...model information...}}
 out {"type":"fatal","error":{"code":"model_file","option":null,"message":"..."}}
 ```
 
