@@ -115,7 +115,7 @@ source](docs/install.md#build-from-source). For web pages, each release also has
 | Detection | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | any | where someone speaks; 1.2 MB |
 | Diarization | [Nemotron 3 Diarization](docs/models/nemotron-diarization.md) | `nemotron-3-diarization` | any | who speaks when, up to eight speakers, also as audio arrives |
 | Enhancement | [RE-USE](docs/models/re-use.md) | `re-use`, `re-use-laughter` | any | removes noise, reverberation and band limits; the second keeps laughter |
-| Dialogue | [Haru](docs/models/haru.md) | `haru-4b` | de en es fr ja ko pt ru zh | a spoken conversation, listening and speaking at once; a research model; 10.56 GB |
+| Dialogue | [Haru](docs/models/haru.md) | `haru-4b`, `haru-122b-preview` | de en es fr ja ko pt ru zh | a spoken conversation, listening and speaking at once; research models; 10.56 GB, and 80.08 GB for the 122B model, whose experts the CPU computes where the GPU cannot hold them |
 
 A command takes a model by its name and fetches its file from Hugging Face the first time.
 [docs/models.md](docs/models.md) has the files, voices, languages and licenses.

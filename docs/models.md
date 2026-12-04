@@ -32,6 +32,7 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
 | [`re-use-laughter`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-laughter-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-laughter-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
 | [`haru-4b`](https://huggingface.co/sakasegawa/Haru-4B-GGUF) | dialogue | de en es fr ja ko pt ru zh | `Haru-4B-F16.gguf`, 10.56 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Haru](models/haru.md) |
+| [`haru-122b-preview`](https://huggingface.co/sakasegawa/Haru-122B-A10B-Preview-GGUF) | dialogue | de en es fr ja ko pt ru zh | `Haru-122B-A10B-Preview-NVFP4.gguf`, 80.08 GB | NVFP4 IQ2_S | [Haru](models/haru.md) |
 
 The smaller types take less memory and are less accurate; each model's page gives the size, memory and accuracy of
 every type.
@@ -144,6 +145,6 @@ speech.cpp is under the MIT License. The weights are their authors', under these
 | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-transcribe`, `nemotron-3-diarization`, `re-use`, `re-use-laughter` | NVIDIA | OpenMDW License Agreement 1.1 |
 | `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | DeNA, from NVIDIA's model | OpenMDW License Agreement 1.1 |
 | `silero-vad` | the Silero Team | MIT License |
-| `haru-4b` | higurashi-ai | Apache License 2.0 |
+| `haru-4b`, `haru-122b-preview` | higurashi-ai | Apache License 2.0 |
 
 Each repository's card has the license's text or link.

@@ -1,7 +1,7 @@
-// Checks Haru's output and MeanFlow head against the official implementation on a dump of reference/haru/dump.py, from
-// the hidden state of each frame the dump draws: the text logits, the float32 logits of PAD and EOP and whether they
-// keep the dump's choice between the two, then the head's condition, each of its layers, its normalized latents with the
-// dump's noise, and the latents the codec decodes.
+// Checks Haru's output and MeanFlow head against the official implementation on a dump of reference/haru/dump.py or
+// dump_moe.py, from the hidden state of each frame the dump draws: the text logits, the float32 logits of PAD and EOP
+// and whether they keep the dump's choice between the two, then the head's condition, each of its layers, its
+// normalized latents with the dump's noise, and the latents the codec decodes.
 //
 // usage: haru-head-check <model.gguf> <dump dir> [gpu|cpu|device name]
 

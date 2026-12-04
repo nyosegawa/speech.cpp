@@ -109,13 +109,21 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         fprintf(stderr, "FAIL: the model is not a dialogue model of 3200 samples a frame at 24 kHz\n");
         bad++;
     }
-    static const speech_option options[] = {SPEECH_OPT_VOICE, SPEECH_OPT_LANGUAGE, SPEECH_OPT_SEED, SPEECH_OPT_MAX_SECONDS, SPEECH_OPT_TOP_K,
-                                            SPEECH_OPT_TOP_P, SPEECH_OPT_TEMPERATURE, SPEECH_OPT_PERSONA, SPEECH_OPT_NAME, SPEECH_OPT_GENDER,
-                                            SPEECH_OPT_BACKCHANNEL, SPEECH_OPT_OTHER_NAME, SPEECH_OPT_RELATIONSHIP, SPEECH_OPT_SITUATION,
-                                            SPEECH_OPT_GUIDANCE_SCALE, SPEECH_OPT_EOP_BIAS, SPEECH_OPT_SPEAK_FIRST};
+    // A mixture of experts, whose size label names its active parameters as in "122B-A10B", also takes experts_on_cpu.
+    const int experts = strstr(speech_model_info_size_label(info), "-A") != NULL;
+    static const speech_option dense[] = {SPEECH_OPT_VOICE, SPEECH_OPT_LANGUAGE, SPEECH_OPT_SEED, SPEECH_OPT_MAX_SECONDS, SPEECH_OPT_TOP_K,
+                                          SPEECH_OPT_TOP_P, SPEECH_OPT_TEMPERATURE, SPEECH_OPT_PERSONA, SPEECH_OPT_NAME, SPEECH_OPT_GENDER,
+                                          SPEECH_OPT_BACKCHANNEL, SPEECH_OPT_OTHER_NAME, SPEECH_OPT_RELATIONSHIP, SPEECH_OPT_SITUATION,
+                                          SPEECH_OPT_GUIDANCE_SCALE, SPEECH_OPT_EOP_BIAS, SPEECH_OPT_SPEAK_FIRST};
+    static const speech_option moe[] = {SPEECH_OPT_VOICE, SPEECH_OPT_LANGUAGE, SPEECH_OPT_SEED, SPEECH_OPT_MAX_SECONDS, SPEECH_OPT_TOP_K,
+                                        SPEECH_OPT_TOP_P, SPEECH_OPT_TEMPERATURE, SPEECH_OPT_EXPERTS_ON_CPU, SPEECH_OPT_PERSONA, SPEECH_OPT_NAME,
+                                        SPEECH_OPT_GENDER, SPEECH_OPT_BACKCHANNEL, SPEECH_OPT_OTHER_NAME, SPEECH_OPT_RELATIONSHIP,
+                                        SPEECH_OPT_SITUATION, SPEECH_OPT_GUIDANCE_SCALE, SPEECH_OPT_EOP_BIAS, SPEECH_OPT_SPEAK_FIRST};
+    const speech_option * options = experts ? moe : dense;
+    const size_t declared = experts ? sizeof moe / sizeof moe[0] : sizeof dense / sizeof dense[0];
     const size_t count = speech_model_info_option_count(info);
-    for (size_t i = 0; i < count || i < sizeof options / sizeof options[0]; i++) {
-        if (i >= count || i >= sizeof options / sizeof options[0] || speech_model_info_option(info, i) != options[i]) {
+    for (size_t i = 0; i < count || i < declared; i++) {
+        if (i >= count || i >= declared || speech_model_info_option(info, i) != options[i]) {
             fprintf(stderr, "FAIL: the model's option %zu is not the one Haru declares\n", i);
             bad++;
             break;

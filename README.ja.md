@@ -107,7 +107,7 @@ irm https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.ps1 | ie
 | 検出 | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | 任意 | 人が話している区間。1.2 MB |
 | 話者分離 | [Nemotron 3 Diarization](docs/models/nemotron-diarization.md) | `nemotron-3-diarization` | 任意 | 8人までの、誰がいつ話しているか。届く音声にも使えます |
 | 音声強調 | [RE-USE](docs/models/re-use.md) | `re-use`, `re-use-laughter` | 任意 | 雑音、残響、帯域の制限を取り除きます。2つ目は笑い声を残します |
-| 対話 | [Haru](docs/models/haru.md) | `haru-4b` | de en es fr ja ko pt ru zh | 聞きながら話す、声での会話。研究用のモデルです。10.56 GB |
+| 対話 | [Haru](docs/models/haru.md) | `haru-4b`, `haru-122b-preview` | de en es fr ja ko pt ru zh | 聞きながら話す、声での会話。研究用のモデルです。10.56 GB で、122B のモデルは 80.08 GB です。GPU に収まらない experts は CPU で計算します |
 
 コマンドはモデルを名前で受け取り、初回に Hugging Face からファイルを取得します。ファイル、声、言語、ライセンスは [docs/models.md](docs/models.md) にあります。
 

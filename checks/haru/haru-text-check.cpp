@@ -1,9 +1,10 @@
 // Checks Haru's language model, the Qwen3.5 text model Qwen35Decoder runs, dense in Haru-4B and a mixture of experts in
-// Haru-122B-A10B-Preview, against the official one on a dump of reference/haru/dump.py or dump_moe.py, a layer at a time from the layer's own input in the dump, so that the first layer that departs
-// is the one reported and no more than one layer is loaded at once: for each layer, the prompt run at once and each
-// step's row after it alone, as the official conversation runs them: the attention's or the Gated DeltaNet's output
-// and the layer's, and for a Gated DeltaNet layer its recurrent state and its convolution's inputs after the prompt;
-// after the last layer, the final norm.
+// Haru-122B-A10B-Preview, against the official one on a dump of reference/haru/dump.py or dump_moe.py, a layer at a
+// time from the layer's own input in the dump, so that the first layer that departs is the one reported and no more
+// than one layer is loaded at once: for each layer, the prompt run at once and each step's row after it alone, as the
+// official conversation runs them: the attention's or the Gated DeltaNet's output and the layer's, and for a Gated
+// DeltaNet layer its recurrent state and its convolution's inputs after the prompt; after the last layer, the final
+// norm.
 //
 // usage: haru-text-check <model.gguf> <dump dir> [gpu|cpu|device name]
 

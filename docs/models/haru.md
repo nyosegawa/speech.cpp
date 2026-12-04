@@ -1,19 +1,22 @@
 # Haru
 
-Haru, higurashi-ai's model of 4B parameters, holds a spoken conversation in nine languages, listening and speaking at the
-same time.
+Haru, higurashi-ai's model, holds a spoken conversation in nine languages, listening and speaking at the same time, with
+4B parameters or, in Haru-122B-A10B-Preview, a mixture of experts of 122B with 10B active.
 
 | Name | Upstream | Languages | File |
 |---|---|---|---|
 | `haru-4b` | [higurashi-ai/Haru-4B](https://huggingface.co/higurashi-ai/Haru-4B) | 9 languages | `Haru-4B-F16.gguf`, 10.56 GB |
+| `haru-122b-preview` | [higurashi-ai/Haru-122B-A10B-Preview-GGUF](https://huggingface.co/higurashi-ai/Haru-122B-A10B-Preview-GGUF) | 9 languages | `Haru-122B-A10B-Preview-NVFP4.gguf`, 80.08 GB |
 
-The model is a pretrained base model, released for research under the Apache License 2.0.
+`haru-4b` is a pretrained base model, and `haru-122b-preview` a preview fine-tuned for steadier conversations whose
+experts were trained in their quantized types. Both are released for research under the Apache License 2.0.
 
 ```sh
 speech talk haru-4b --live                                   # through the microphone and the speakers; use headphones
 speech talk haru-4b --live --language ja --name ハル --persona "落ち着いた話し方をする大学生。"
 speech talk haru-4b --add-voice me=me.wav --voice me -o reply.wav question.wav
 speech serve haru-4b --open                                  # the page's Talk tab, and /v1/dialogue
+speech talk haru-122b-preview --live --language ja           # the 122B model, on a GPU with Vulkan and the CPU's memory
 ```
 
 ## What it does
