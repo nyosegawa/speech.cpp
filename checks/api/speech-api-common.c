@@ -194,7 +194,8 @@ static int check_identity(const speech_model_info * info) {
     if (!ok) return 0;
     char url[1024];
     snprintf(url, sizeof url, "%s/tree/%s", repository, revision);
-    static const char * const file_types[][2] = {{"0", "F32"}, {"1", "F16"}, {"7", "Q8_0"}, {"18", "Q6_K"}, {"16", "Q5_K"}, {"14", "Q4_K"}};
+    static const char * const file_types[][2] = {{"0", "F32"},  {"1", "F16"},    {"7", "Q8_0"},  {"18", "Q6_K"}, {"16", "Q5_K"},
+                                                 {"14", "Q4_K"}, {"25", "IQ4_NL"}, {"28", "IQ2_S"}, {"39", "NVFP4"}};
     const char * file_type = meta_value_of(info, "general.file_type"), * weight_type = speech_model_info_weight_type(info);
     int typed = 0;
     for (size_t i = 0; i < sizeof file_types / sizeof file_types[0]; i++) {
