@@ -208,6 +208,7 @@ FamilyInfo describe_haru(const std::shared_ptr<const ModelFile> & file) {
         {SPEECH_OPT_TOP_P, false, true, shortest(d.sampling.top_p), 0, 1, true},
         {SPEECH_OPT_TEMPERATURE, false, true, shortest(d.sampling.temperature), 0, INFINITY},
     };
+    if (has_experts(m)) info.options.push_back({SPEECH_OPT_EXPERTS_ON_CPU, false, true, true});
     for (const auto & [option, field] : kCardFields) {
         OptionSpec spec{option, false, true};
         const std::string values = std::string("haru.card.") + field + "_values";
@@ -219,7 +220,6 @@ FamilyInfo describe_haru(const std::shared_ptr<const ModelFile> & file) {
     // A bias of 10,000 forces or forbids the start of speech at every frame, and keeps the logit within a float.
     info.options.push_back({SPEECH_OPT_EOP_BIAS, false, true, shortest(d.eop_bias), -1e4, 1e4});
     info.options.push_back({SPEECH_OPT_SPEAK_FIRST, false, true, false});
-    if (has_experts(m)) info.options.push_back({SPEECH_OPT_EXPERTS_ON_CPU, false, true, true});
     return info;
 }
 
