@@ -61,7 +61,7 @@ speech talk haru-4b --add-voice me=me.voice.gguf --voice me --live
 ## Devices and memory
 
 - **A conversation holds the memory of its keys and values** for `max_seconds` from its start, beside the weights:
-  about 1.7 GB for 60 minutes and 0.3 GB for 10.
+  about 1.7 GB for 60 minutes and 0.3 GB for 10 with `haru-4b`, and 1.3 GB for 60 minutes with `haru-122b-preview`.
 - **On a GPU of 8 GB** with nothing else on it, Q8_0 needs `--max-seconds 600` or less and Q4_K holds the full hour.
 - **On a GPU whose memory other programs share**, as a desktop with a browser and chat apps open does on Windows, keep
   the model and its keys and values well within what they leave free. On an RTX 2080 (8 GB) whose other programs held
@@ -73,6 +73,20 @@ speech talk haru-4b --add-voice me=me.voice.gguf --voice me --live
 - **On the CPU, use Q8_0.** F16 runs at RTFx 0.6 on an Apple M5's CPU and 0.21 on an i9-9900K, too slow to keep up. The
   CPU also rounds Q8_0's inputs to 8 bits, which takes it further from the official model than on a GPU (20.3 dB of the
   hidden state; see [Weight types](#weight-types)).
+- **`haru-122b-preview` needs its whole file in memory**, the GPU's and, for the experts the GPU cannot hold, the
+  CPU's: 80.08 GB in NVFP4 and 54.56 GB in IQ2_S. A GPU that does not hold it keeps the experts of as many layers as its
+  free memory holds beside the rest of the model, and the CPU computes the others with the load's threads
+  (`--threads`). The load says so:
+
+  ```
+  Haru computes the experts of 43 of its 48 layers of experts on the CPU, since Vulkan0 holds those of 5 beside the rest of the model; a GPU with more memory free runs it faster
+  ```
+
+  With 24 GiB free, the GPU holds the experts of 5 layers in NVFP4 and 13 in IQ2_S; with 32 GiB, 11 and 22. The more
+  layers the CPU computes, the slower a step ([Speed](#speed)).
+- **`haru-122b-preview` runs on a GPU with Vulkan and on the CPU.** Metal computes the IQ2_S file but not NVFP4's
+  experts, and refuses the NVFP4 file with `device` before it reads the weights. A conversation on a Mac with the memory
+  for it has not been measured.
 
 ## Options
 
@@ -83,6 +97,7 @@ speech talk haru-4b --add-voice me=me.voice.gguf --voice me --live
 | `seed` | drawn | 0 to 2^53 - 1 |
 | `max_seconds` | 3600 | the longest the conversation lasts, above 0 to 3600; one that reaches it stops with `out_of_range` naming `max_seconds` |
 | `temperature`, `top_k`, `top_p` | 0.7, 25, 1 | the draw of the text |
+| `experts_on_cpu` | true | `haru-122b-preview` alone: false refuses a conversation on a GPU that leaves some of its experts to the CPU, for a caller that wants the GPU's speed or nothing ([Devices and memory](#devices-and-memory)) |
 | `guidance_scale` | 1.5 | how strongly the audio follows the model's hidden state, 1 to 2 |
 | `eop_bias` | 0 | added to the logit with which the model starts to speak: above 0 it starts sooner, below 0 later |
 | `speak_first` | false | the model opens the conversation instead of waiting to be spoken to |
@@ -112,9 +127,24 @@ listens to a question in Japanese and one in which it speaks first, on the CPU i
 On a GPU a conversation's audio departs from the official one's after a few frames from rounding alone, since the model
 draws each frame from what it said before.
 
+`haru-122b-preview`'s experts were trained in their types, so its files keep the official bytes, and each build is
+checked against the official layers computed in float32 with that build's weights, on the same two conversations, on an
+EPYC 9535's CPU and on an RTX PRO 6000 with Vulkan, and IQ2_S on Metal. The codec is `haru-4b`'s.
+
+| Check | Result |
+|---|---|
+| The NVFP4 file against the official NVFP4 checkpoint | every tensor the same, bit for bit, the experts times their scales included |
+| Language model, each layer from its own input | NVFP4: 36.0 dB on the CPU, 36.5 dB on Vulkan; IQ2_S: 15.8 dB on the CPU, 49.3 dB on Vulkan, 52.9 dB on Metal (Apple M5) |
+| Logits and head | 60.4 dB and 56.7 dB or more, both types on both devices, with every frame's largest logit and choice to speak the official one's |
+
+The CPU multiplies IQ2_S's attention and Gated DeltaNet matrices by inputs rounded to 8 bits, which loses most in the
+last layers, whose inputs hold large values; the experts the CPU computes are rounded the same way.
+
 ## Weight types
 
-`haru-4b` fetches F16, and `NAME:TYPE` another (`speech talk haru-4b:q8_0`).
+`haru-4b` fetches F16, and `NAME:TYPE` another (`speech talk haru-4b:q8_0`). `haru-122b-preview` fetches NVFP4, and
+`haru-122b-preview:iq2_s` the smaller build, whose experts' gate and up matrices are in IQ2_S and the rest of its
+matrices in IQ4_XS. Neither is quantized again by `speech quantize`.
 
 The first frame of a dumped conversation on an Apple M5 with Metal, against the official implementation in float32: the
 SNR of the language model's last hidden state, of the logits that decide whether the model speaks, and of the audio
@@ -137,10 +167,23 @@ F16 lies as close to the official float32 as the official MLX code in float32 do
 8-bit and bfloat16 models. Q6_K and below lie further than the official 8-bit model, and Q4_K's text breaks: with
 `speak_first` and no card it writes runs of punctuation and stray characters where F16 and Q8_0 speak sentences.
 
+`haru-122b-preview` on an RTX PRO 6000 (96 GB) with Vulkan, every expert on the GPU: the VRAM is the peak of a
+conversation with keys and values for 60 minutes, and the RTFx from [Speed](#speed).
+
+| Model | Type | File | VRAM, RTX PRO 6000 | RTFx, RTX PRO 6000 |
+|---|---|---|---|---|
+| `haru-122b-preview` | NVFP4 | 80.08 GB | 76.5 GiB | 5.36 |
+| `haru-122b-preview` | IQ2_S | 54.56 GB | 52.7 GiB | 6.55 |
+
+higurashi-ai recommends NVFP4, whose held-out loss lies close to the bfloat16 model's; IQ2_S is for a machine that
+cannot hold it.
+
 ## Speed
 
-The 19.1 s recording of a question with a voice of 16 s, steps computed one after another, `haru-4b` in F16, keys and values for 60 minutes
-(600 s for Q8_0 on the RTX 2080), with the M5's screen locked so that nothing else drew on its GPU. A step is the user's
+The 19.1 s recording of a question with a voice of 16 s, steps computed one after another, keys and values for 60
+minutes (600 s for Q8_0 on the RTX 2080), with the M5's screen locked so that nothing else drew on its GPU. With
+`haru-122b-preview`, the GPU holds every expert unless the row says how much of its memory was free, and the CPU, 15
+threads of an EPYC 9535 shared with other machines, computes the rest. A step is the user's
 frame encoded, the language model's row with the head, and the model's frame decoded; a conversation keeps up while its
 steps take less than a frame, 0.133 s.
 
@@ -154,6 +197,12 @@ steps take less than a frame, 0.133 s.
 | `haru-4b:q8_0` | Apple M5, CPU | 0.118 s | 0.122 s | 1.12 |
 | `haru-4b:q8_0` | RTX 2080, Vulkan | 0.034 s | 0.035 s | 3.94 |
 | `haru-4b:q4_k` | RTX 2080, Vulkan | 0.026 s | 0.028 s | 5.07 |
+| `haru-122b-preview` | RTX PRO 6000, Vulkan | 0.025 s | 0.027 s | 5.36 |
+| `haru-122b-preview` | RTX PRO 6000, Vulkan, 32 GiB free | 0.050 s | 0.056 s | 2.67 |
+| `haru-122b-preview` | RTX PRO 6000, Vulkan, 24 GiB free | 0.058 s | 0.068 s | 2.32 |
+| `haru-122b-preview:iq2_s` | RTX PRO 6000, Vulkan | 0.020 s | 0.023 s | 6.55 |
+| `haru-122b-preview:iq2_s` | RTX PRO 6000, Vulkan, 32 GiB free | 0.036 s | 0.048 s | 3.57 |
+| `haru-122b-preview:iq2_s` | RTX PRO 6000, Vulkan, 24 GiB free | 0.042 s | 0.050 s | 3.19 |
 
 A screen that draws shares the GPU: on the same M5 with its screen on and the desktop drawing, a step took 0.092 to
 0.108 s in F16 and 0.065 to 0.081 s in Q8_0, and in the official MLX session 0.089 to 0.109 s in bfloat16 and 0.058 to
