@@ -479,7 +479,9 @@ def expert_language_model():
             add(o + "ssm_conv1d", (conv, width), lambda g=g: np.concatenate(
                 [values(g + "ssm_conv1d.weight", (width, conv))[:qk], grouped(values(g + "ssm_conv1d.weight", (width, conv))[qk:], dv)]))
             add(o + "ssm_dt_bias", (nv,), lambda g=g: grouped(values(g + "ssm_dt.bias", (nv,)), 1))
-            add(o + "ssm_a_log", (nv,), lambda g=g: np.log(-grouped(values(g + "ssm_a", (nv,)), 1)))
+            # A float32 log differs in its last bit between NumPy on an Apple M5 and on an x86 CPU, which changed the
+            # file's bytes; through float64 both round to the same float32.
+            add(o + "ssm_a_log", (nv,), lambda g=g: np.log(-grouped(values(g + "ssm_a", (nv,)), 1).astype(np.float64)).astype(np.float32))
             add(o + "ssm_norm", (dv,), lambda g=g: values(g + "ssm_norm.weight", (dv,)))
             # The columns of out_proj are the value heads' channels: the bytes of each row's blocks, a head 128 values.
             kind_, _ = gguf(g + "ssm_out.weight", (nv * dv, H))
