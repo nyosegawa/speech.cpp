@@ -67,10 +67,12 @@ int main(int argc, char ** argv) {
     // Measured on an Apple M5 on 2026-11-14 for the ja-listen dump, the lowest SNR: on the CPU 135.5 dB for the logits
     // and 110.4 dB for the head (its third layer); on Metal, whose matrix kernel rounds its inputs to half precision,
     // 79.2 and 52.0 dB, with every frame's largest logit and choice between PAD and EOP the dump's on both. The official
-    // head and logits in bfloat16, as the official code runs them, give 33.1 and 54.5 dB against the float32 dump.
-    // TRAINED_MEASURE
+    // head and logits in bfloat16, as the official code runs them, give 33.1 and 54.5 dB against the float32 dump. For
+    // Haru-122B-A10B-Preview against dump_moe.py's float32 head and logits of the file's own weights, on an EPYC 9535 and
+    // an RTX PRO 6000 with Vulkan on 2026-12-04, both builds and both dumps gave at least 60.4 dB for the logits and
+    // 56.7 dB for the head.
     const bool cpu = ggml_backend_is_cpu(backend);
-    const double logits_db = trained ? 0 : cpu ? 100 : 60, head_db = trained ? 0 : cpu ? 100 : 40;
+    const double logits_db = trained ? 50 : cpu ? 100 : 60, head_db = trained ? 45 : cpu ? 100 : 40;
     bool ok = true;
 
     Head head(model, backend);

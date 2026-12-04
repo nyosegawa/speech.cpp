@@ -55,7 +55,7 @@ int main(int argc, char ** argv) {
     }
     const std::string path = args[1], dir = args[2];
     if (!takes_weights(path, model_layout, {"F32", "NVFP4", "IQ2_S"}, "its thresholds are those measured with them")) return 2;
-    const bool trained = read_identity(ModelFile(path, model_layout)).weight_type != "F32";
+    const std::string type = read_identity(ModelFile(path, model_layout)).weight_type;
     ggml_backend_t backend = init_backend(args.size() > 3 ? args[3] : "");
     std::printf("backend: %s\n", ggml_backend_name(backend));
     const Npy input = read_npy(dir + "/embeddings.npy");
@@ -68,8 +68,13 @@ int main(int argc, char ** argv) {
     const int64_t rows = tokens.shape[0], total = input.shape[0], h = input.shape[1];
     // Measured on an Apple M5 on 2026-11-14 for the ja-listen dump, the lowest SNR of a stage over the layers: 109.6 dB on
     // the CPU in F32 (layer 12's mixer), and 63.5 dB on Metal (layer 30's), whose matrix kernel rounds its inputs to half
-    // precision; the bounds are Drama 3's text model's. TRAINED_MEASURE
-    const double bound_db = trained ? (ggml_backend_is_cpu(backend) ? 0 : 0) : ggml_backend_is_cpu(backend) ? 100 : 50;
+    // precision; the bounds are Drama 3's text model's. For Haru-122B-A10B-Preview against dump_moe.py's float32 layers
+    // of the file's own weights, on an EPYC 9535 and an RTX PRO 6000 with Vulkan on 2026-12-04, the lowest of both dumps:
+    // NVFP4 36.0 dB on the CPU and 36.5 dB on Vulkan, at layer 44's mixer on both; IQ2_S 49.3 dB on Vulkan, and 15.8 dB
+    // on the CPU at layer 45's mixer, whose IQ4_XS projections the CPU multiplies by inputs rounded to 8 bits in blocks
+    // of 256 values with one scale (Q8_K), coarse where the last layers' inputs hold large values.
+    const bool cpu = ggml_backend_is_cpu(backend);
+    const double bound_db = type == "NVFP4" ? 30 : type == "IQ2_S" ? (cpu ? 12 : 40) : cpu ? 100 : 50;
     bool ok = true;
 
     Worst mixer, layer, state, conv;
