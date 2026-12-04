@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "error.h"
+#include "expert-placement.h"
 
 namespace {
 
@@ -99,23 +100,13 @@ Qwen35Decoder::Qwen35Decoder(const ModelFile & m, const std::string & prefix, gg
 
 void Qwen35Decoder::refuse_unsupported_experts() const {
     if (experts_ == 0) return;
-    for (int l = first_; l < last_; l++) {
-        for (const char * name : {"ffn_gate_exps", "ffn_down_exps"}) {
-            ggml_tensor * w = m_.tensor(layer_name(l) + name);
-            // Experts the CPU holds are computed there, which takes every type.
-            if (w->buffer && !ggml_backend_supports_buft(backend_, ggml_backend_buffer_get_type(w->buffer))) continue;
-            // The selected experts, the input and the product of one probe.
-            ggml_init_params params = {ggml_tensor_overhead() * 3, nullptr, true};
-            const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
-            if (!ctx) throw Error(Fault::OutOfMemory, "cannot create a ggml context");
-            ggml_tensor * ids = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_I32, used_, 1);
-            ggml_tensor * in = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, w->ne[0], 1, 1);
-            if (!ggml_backend_supports_op(backend_, ggml_mul_mat_id(ctx.get(), w, in, ids))) {
-                throw Error(Fault::Device, std::string(ggml_backend_name(backend_)) + " does not compute experts of " + tensor_type_text(w->type) +
-                                               ", which the model holds; load it on another device, such as the CPU");
-            }
-        }
-    }
+    refuse_experts_device_cannot_compute(m_, backend_, [&](const std::string & name) {
+        const int l = layer_of(name);
+        if (l < first_ || l >= last_) return false;
+        // Experts the CPU holds are computed there, which takes every type.
+        ggml_tensor * w = m_.tensor(name);
+        return !w->buffer || ggml_backend_supports_buft(backend_, ggml_backend_buffer_get_type(w->buffer));
+    });
 }
 
 void Qwen35Decoder::compute(Graph & g) {

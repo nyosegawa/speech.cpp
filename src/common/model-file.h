@@ -109,6 +109,8 @@ public:
     ggml_type stored_type(const std::string & name) const;
     /** The number of tensors the file holds. */
     int64_t tensor_count() const;
+    /** The name of the tensor at `index`, from 0 to tensor_count(), in the file's order. */
+    std::string tensor_name(int64_t index) const;
     float f32(const std::string & key) const;
     double f64(const std::string & key) const;
     bool boolean(const std::string & key) const;

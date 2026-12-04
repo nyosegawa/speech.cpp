@@ -397,6 +397,10 @@ int64_t ModelFile::tensor_count() const {
     return gguf_get_n_tensors(gguf_.get());
 }
 
+std::string ModelFile::tensor_name(int64_t index) const {
+    return gguf_get_tensor_name(gguf_.get(), index);
+}
+
 float ModelFile::f32(const std::string & key) const {
     return gguf_get_val_f32(gguf_.get(), key_id(key, GGUF_TYPE_FLOAT32));
 }
