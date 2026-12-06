@@ -173,12 +173,17 @@ ggml_tensor * Qwen35Decoder::delta_mixer(Graph & g, int l, ggml_tensor * x) {
 
     // The causal convolution runs over the rows before these, whose inputs the state keeps, and these.
     ggml_tensor * qkv = mul_mat(c, m_.tensor(p + "ssm_in_qkv"), x);
-    ggml_tensor * rows = ggml_concat(c, conv_state, ggml_cont(c, ggml_transpose(c, qkv)), 0);
+    // A single row is its own transpose, which a reshape gives without a copy.
+    ggml_tensor * columns = n == 1 ? ggml_reshape_2d(c, qkv, 1, channels) : ggml_cont(c, ggml_transpose(c, qkv));
+    ggml_tensor * rows = ggml_concat(c, conv_state, columns, 0);
     g.copy(ggml_view_2d(c, rows, conv_width_ - 1, channels, rows->nb[1], (size_t) n * rows->nb[0]), conv_state);
     ggml_tensor * mixed = ggml_silu(c, ggml_ssm_conv(c, ggml_reshape_3d(c, rows, conv_width_ - 1 + n, channels, 1), m_.tensor(p + "ssm_conv1d")));
     mixed = ggml_reshape_2d(c, mixed, channels, n);
+    // The heads of one row lie together and are read as they are; the rows of a block interleave them with the rest of
+    // each row, which a copy gathers.
+    const auto contiguous = [&](ggml_tensor * t) { return ggml_is_contiguous(t) ? t : ggml_cont(c, t); };
     const auto heads = [&](int64_t offset, int64_t dim, int64_t count) {
-        return ggml_cont(c, ggml_view_3d(c, mixed, dim, count, n, (size_t) dim * sizeof(float), mixed->nb[1], (size_t) offset * sizeof(float)));
+        return contiguous(ggml_view_3d(c, mixed, dim, count, n, (size_t) dim * sizeof(float), mixed->nb[1], (size_t) offset * sizeof(float)));
     };
     // The official l2norm(), x * rsqrt(sum(x^2) + eps), is RMSNorm with eps / dim divided by sqrt(dim).
     const auto l2 = [&](ggml_tensor * t) { return ggml_scale(c, ggml_rms_norm(c, t, kL2Eps / (float) key_dim_), 1.0f / std::sqrt((float) key_dim_)); };
@@ -208,7 +213,7 @@ ggml_tensor * Qwen35Decoder::delta_mixer(Graph & g, int l, ggml_tensor * x) {
                                       (size_t) value_dim_ * value_heads_ * sizeof(float), 0);
     g.copy(ggml_view_3d(c, out, key_dim_, value_dim_, value_heads_, state->nb[1], state->nb[2], outputs * sizeof(float)), state);
     ggml_tensor * z = ggml_reshape_3d(c, mul_mat(c, m_.tensor(p + "ssm_in_z"), x), value_dim_, value_heads_, n);
-    core = ggml_mul(c, ggml_mul(c, ggml_rms_norm(c, ggml_cont(c, core), eps_), m_.tensor(p + "ssm_norm")), ggml_silu(c, z));
+    core = ggml_mul(c, ggml_mul(c, ggml_rms_norm(c, contiguous(core), eps_), m_.tensor(p + "ssm_norm")), ggml_silu(c, z));
     return mul_mat(c, m_.tensor(p + "ssm_out"), ggml_reshape_2d(c, core, (int64_t) value_heads_ * value_dim_, n));
 }
 
@@ -227,8 +232,9 @@ ggml_tensor * Qwen35Decoder::experts(Graph & g, int l, ggml_tensor * x, ggml_ten
     // An NVFP4 expert's blocks hold its weights over a scale of its own, by which its products are multiplied.
     const auto scaled = [&](ggml_tensor * product, const std::string & name) {
         if (!expert_scales_) return product;
-        ggml_tensor * scales = ggml_repeat_4d(c, ggml_reshape_3d(c, m_.tensor(p + name + "_scale"), 1, experts_, 1), 1, experts_, n, 1);
-        return ggml_mul(c, product, ggml_get_rows(c, scales, chosen));
+        // The scales of the chosen experts, taken by the ids of every row at once from the one row of scales.
+        ggml_tensor * scales = ggml_get_rows(c, ggml_reshape_2d(c, m_.tensor(p + name + "_scale"), 1, experts_), ggml_reshape_1d(c, chosen, used_ * n));
+        return ggml_mul(c, product, ggml_reshape_3d(c, scales, 1, used_, n));
     };
     ggml_tensor * gate = scaled(mul_mat_id(c, m_.tensor(p + "ffn_gate_exps"), rows, chosen), "ffn_gate_exps");
     ggml_tensor * up = scaled(mul_mat_id(c, m_.tensor(p + "ffn_up_exps"), rows, chosen), "ffn_up_exps");
