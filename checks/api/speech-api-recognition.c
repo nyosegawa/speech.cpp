@@ -855,6 +855,11 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
     free(tripled);
     if (check_refusals(model, model_path, audio[shortest], n, rate) != 0) return 1;
 
+    // The text of the shortest audio with no option set, which the request after a cancelled one must give again: a
+    // dump's own text may be that of a forced language or mode.
+    char * before = NULL;
+    if (recognize(model, audio[shortest], n, rate, plain, NULL, &before, NULL, NULL) != SPEECH_OK) return fail("speech_transcribe");
+
     Progress stopping;
     memset(&stopping, 0, sizeof stopping);
     stopping.stop_at = 0.5;
@@ -893,13 +898,13 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
     }
     speech_request_free(r);
 
-    if (recognize(model, audio[shortest], n, rate, (Asked){0, NULL, NULL, NULL, -1}, NULL, &text, NULL, NULL) != SPEECH_OK ||
-        strcmp(text, texts[shortest]) != 0) {
-        fprintf(stderr, "FAIL: the request after a cancelled one does not give its text\n");
+    if (recognize(model, audio[shortest], n, rate, plain, NULL, &text, NULL, NULL) != SPEECH_OK || strcmp(text, before) != 0) {
+        fprintf(stderr, "FAIL: the request after a cancelled one does not give the text it gave before\n");
         return 1;
     }
-    printf("the request after the cancelled one gives its text\n");
+    printf("the request after the cancelled one gives the text it gave before\n");
     free(text);
+    free(before);
     for (int d = 0; d < n_dumps; d++) {
         free(audio[d]);
         free(texts[d]);
