@@ -183,6 +183,8 @@ speech_synthesize(request, on_audio, NULL);   /* on_audio receives the samples a
 | `parakeet-tdt-0.6b-v3`, F16 | FLEURS の英語で WER 8.8% | 0.050 s / 0.083 s |
 | `haas-ja-v1.0`, Q8_0 | 6.1% (3.9%) | 0.042 s / 0.097 s |
 | `nemotron-3.5-transcribe`, IQ4_NL | 7.2% (5.0%) | 0.61 s / - |
+| `cohere-transcribe-2.0`, Q8_0 | 5.7% (3.5%) | 0.233 s / 0.344 s |
+| `cohere-transcribe-2.0-nano`, Q8_0 | 8.0% (5.0%) | 0.117 s / 0.169 s |
 
 ## ドキュメント
 

@@ -44,17 +44,68 @@ and, with the language left to the model, where most of the text's letters are C
 
 ## Accuracy
 
-Every stage is checked against transformers' tensors on an Apple M5, on FLEURS clips from the model's repository: one
-Japanese clip forced, one left to the model, an English clip in `clean`, and three recordings of 46 to 70 s joined from
-them, which the model cuts into two or three chunks. The chunks of long audio are the official ones, sample for sample,
-and the features with their dither the official features.
+Every stage is checked against transformers' tensors on FLEURS clips from the model's repository: one Japanese clip
+forced, one left to the model, an English clip in `clean`, and three recordings of 46 to 70 s joined from them, which
+the model cuts into two or three chunks. The chunks of long audio are the official ones, sample for sample, and the
+features with their dither the official features.
 
-| Weights and device | `cohere-transcribe-2.0` | `cohere-transcribe-2.0-nano` |
-|---|---|---|
-| F32 on the CPU | the official ids and text on all 6 requests | the official ids and text on all 6 requests |
-| F16 on the CPU, F32 or F16 on Metal | the official text on all 6 requests | the official text on all 6 requests |
-| Q8_0 on Metal | the official text on all 6 requests | the official text on all 6 requests |
-| Q8_0 on the CPU | the official text on 4 of 6 | the official text on all 6 requests |
+| Check | Result |
+|---|---|
+| both models, the 6 requests, on the CPU of an Apple M5 in F32 | the official ids and text on all six |
+| both models, the 6 requests, on the M5's CPU in F16 and on Metal in F32, F16 and Q8_0 | the official text on all six |
+| both models, the 6 requests, on the M5's CPU in Q8_0 | the official text on all six with `cohere-transcribe-2.0-nano`, and on four with `cohere-transcribe-2.0`, which writes a name another way on the other two (ロスB for ロスビー) |
+| `cohere-transcribe-2.0-nano` in F32 and `cohere-transcribe-2.0` in F16, the 6 requests, on Vulkan on an RTX 2080 | the official text on all six |
 
-A few frames of the encoder's output move far with any rounding of its activations, in transformers' own code as well;
-where a Q8_0 text differs, a name is written another way (ロスB for ロスビー).
+A few frames of the encoder's output move far with any rounding of its activations, in transformers' own code as well,
+which is where a text in another type can part from the official one.
+
+Japanese recognition is measured on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench)
+v1.1: the 18,318 utterances (23.4 hours) of five public test sets (JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD), each
+heard whole with the language set to `ja`, and scored with jacer 1.2.0, each set's CER weighted by its hours.
+transformers' implementation of the same models, in bfloat16 on an NVIDIA L40S, gives 5.74% (3.51%) and 7.87% (4.88%);
+most of what parts `cohere-transcribe-2.0-nano` from it is one JVNV utterance, in which the port repeats a syllable
+until the chunk's 506 tokens end.
+
+The CER on asr-ja-bench of the file each name fetches, with the CER that accepts other spellings of the same words in
+parentheses:
+
+| Model | CER on asr-ja-bench |
+|---|---|
+| `cohere-transcribe-2.0` | 5.73% (3.50%) |
+| `cohere-transcribe-2.0-nano` | 8.02% (5.02%) |
+
+## Weight types
+
+Each model comes in five types; `NAME:TYPE` fetches one (`speech asr cohere-transcribe-2.0:q4_k`). A type holds the
+matrices of the linear layers and the token embeddings; the convolution kernels, norms and biases stay F32.
+
+The CER is on asr-ja-bench as in [Accuracy](#accuracy), with the CER that accepts other spellings after the slash; the
+memory is the process's peak on the M5, whose GPU shares it, the VRAM the video memory in use on the RTX 2080, and the
+RTFx the seconds of audio over the seconds they took, on FLEURS' Japanese test split, so that larger is faster:
+
+| Model | Type | File | CER | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
+|---|---|---|---|---|---|---|
+| `cohere-transcribe-2.0` | F16 | 4.30 GB | 5.75% / 3.51% | 4.20 GiB | 4.15 GiB | 30.5 / 19.1 |
+| `cohere-transcribe-2.0` | Q8_0 | 2.29 GB | 5.73% / 3.50% | 2.33 GiB | 2.28 GiB | 37.4 / 18.8 |
+| `cohere-transcribe-2.0` | Q6_K | 1.78 GB | 5.77% / 3.51% | 1.85 GiB | 1.80 GiB | 36.9 / 12.6 |
+| `cohere-transcribe-2.0` | Q5_K | 1.49 GB | 5.75% / 3.52% | 1.59 GiB | 1.54 GiB | 37.1 / 16.0 |
+| `cohere-transcribe-2.0` | Q4_K | 1.22 GB | 5.77% / 3.54% | 1.33 GiB | 1.28 GiB | 40.5 / 14.7 |
+| `cohere-transcribe-2.0-nano` | F16 | 0.92 GB | 8.01% / 5.02% | 1.02 GiB | 0.98 GiB | 66.1 / 27.6 |
+| `cohere-transcribe-2.0-nano` | Q8_0 | 0.49 GB | 8.02% / 5.02% | 0.63 GiB | 0.59 GiB | 77.6 / 37.4 |
+| `cohere-transcribe-2.0-nano` | Q6_K | 0.38 GB | 7.75% / 4.75% | 0.52 GiB | 0.50 GiB | 76.9 / 28.3 |
+| `cohere-transcribe-2.0-nano` | Q5_K | 0.32 GB | 7.70% / 4.84% | 0.46 GiB | 0.44 GiB | 89.7 / 31.3 |
+| `cohere-transcribe-2.0-nano` | Q4_K | 0.27 GB | 8.76% / 5.72% | 0.41 GiB | 0.38 GiB | 95.7 / 23.4 |
+
+## Speed
+
+speech-bench, on the 650 utterances of FLEURS' Japanese test split, one at a time, with the file each name fetches:
+
+| Model | Device | p50 latency | p90 latency | RTFx |
+|---|---|---|---|---|
+| `cohere-transcribe-2.0` | Apple M5 | 0.233 s | 0.346 s | 37.4 |
+| `cohere-transcribe-2.0` | RTX 2080 | 0.344 s | 0.408 s | 18.8 |
+| `cohere-transcribe-2.0-nano` | Apple M5 | 0.117 s | 0.167 s | 77.6 |
+| `cohere-transcribe-2.0-nano` | RTX 2080 | 0.169 s | 0.221 s | 37.4 |
+
+On the same utterances, transformers' implementation on the M5's GPU in bfloat16 takes 0.493 s and 0.281 s at the p50,
+with RTFx 18.0 and 30.7, and a peak of 12.9 GiB and 8.6 GiB of memory.
