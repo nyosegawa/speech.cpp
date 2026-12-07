@@ -565,10 +565,15 @@ static int check_refusals(speech_model * model, const char * model_path, const f
         }
         speech_request_free(r);
     }
-    // A refused value leaves the one set before it: timestamps, or a language, which every recognition model takes.
-    const speech_option kept = takes_timestamps ? SPEECH_OPT_TIMESTAMPS : SPEECH_OPT_LANGUAGE;
+    // A refused value leaves the one set before it: timestamps, a prompt, or else a language, which every recognition
+    // model takes.
+    const speech_option kept = takes_timestamps                                   ? SPEECH_OPT_TIMESTAMPS
+                               : speech_model_info_takes(info, SPEECH_OPT_PROMPT) ? SPEECH_OPT_PROMPT
+                                                                                  : SPEECH_OPT_LANGUAGE;
     if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, n, rate) != SPEECH_OK ||
-        (takes_timestamps ? speech_request_set_bool(r, kept, 1) : speech_request_set_string(r, kept, speech_model_info_language(info, 0))) != SPEECH_OK) {
+        (takes_timestamps                ? speech_request_set_bool(r, kept, 1)
+         : kept == SPEECH_OPT_PROMPT     ? speech_request_set_string(r, kept, "x")
+                                         : speech_request_set_string(r, kept, speech_model_info_language(info, 0))) != SPEECH_OK) {
         return fail("a request");
     }
     ok &= expect(speech_request_set_float(r, kept, 0), SPEECH_ERROR_INVALID_ARGUMENT, speech_option_name(kept), "a value of another type");

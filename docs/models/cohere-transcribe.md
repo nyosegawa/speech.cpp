@@ -46,9 +46,15 @@ and, with the language left to the model, where most of the text's letters are C
 
 Every stage is checked against transformers' tensors on an Apple M5, on FLEURS clips from the model's repository: one
 Japanese clip forced, one left to the model, an English clip in `clean`, and three recordings of 46 to 70 s joined from
-them, cut into two or three chunks.
+them, which the model cuts into two or three chunks. The chunks of long audio are the official ones, sample for sample,
+and the features with their dither the official features.
 
-| Check | Result |
-|---|---|
-| The chunks of long audio | the official cut, sample for sample |
-| F32 on the CPU, both models | the official ids and text on all 6 requests |
+| Weights and device | `cohere-transcribe-2.0` | `cohere-transcribe-2.0-nano` |
+|---|---|---|
+| F32 on the CPU | the official ids and text on all 6 requests | the official ids and text on all 6 requests |
+| F16 on the CPU, F32 or F16 on Metal | the official text on all 6 requests | the official text on all 6 requests |
+| Q8_0 on Metal | the official text on all 6 requests | the official text on all 6 requests |
+| Q8_0 on the CPU | the official text on 4 of 6 | the official text on all 6 requests |
+
+A few frames of the encoder's output move far with any rounding of its activations, in transformers' own code as well;
+where a Q8_0 text differs, a name is written another way (ロスB for ロスビー).
