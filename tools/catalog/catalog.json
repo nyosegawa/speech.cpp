@@ -284,6 +284,40 @@
       ]
     },
     {
+      "name": "cohere-transcribe-2.0",
+      "repository": "sakasegawa/cohere-transcribe-2.0-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "fa2209a24d328f841fa5dcc4bb4b26f88891066d",
+      "task": "recognition",
+      "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "cohere-transcribe-2.1B-v2.0-Q8_0.gguf", "size": 2294619296, "sha256": "1c4cd29d85424305b0f9b0b16b730a153e36fd0dd80f1e66a0f2f120c31caf7a"},
+        {"type": "f16", "file": "cohere-transcribe-2.1B-v2.0-F16.gguf", "size": 4303601856, "sha256": "30b03b3425be979750912f9feca47a813e44e30a4838324d5ba022dbb42a8262"},
+        {"type": "q6_k", "file": "cohere-transcribe-2.1B-v2.0-Q6_K.gguf", "size": 1775632128, "sha256": "fc4a08f48ed1f4c7c27a85b79ea7c20fd20036cd4f3bae0b7e183c7ba5c80bbe"},
+        {"type": "q5_k", "file": "cohere-transcribe-2.1B-v2.0-Q5_K.gguf", "size": 1491026240, "sha256": "67b4d3e5f1bb0d3fe90db3627050397a8edf67bb7c00e507951c451a81cd6c2b"},
+        {"type": "q4_k", "file": "cohere-transcribe-2.1B-v2.0-Q4_K.gguf", "size": 1223161888, "sha256": "f211ccfaa8babe6765906848b49d4e348d40f7132cae4634ba68664f440615c2"}
+      ]
+    },
+    {
+      "name": "cohere-transcribe-2.0-nano",
+      "repository": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "7a16c8da5790b6ba99665a89dfed51067fe332f4",
+      "task": "recognition",
+      "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "cohere-transcribe-456M-v2.0-Q8_0.gguf", "size": 493259520, "sha256": "5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672"},
+        {"type": "f16", "file": "cohere-transcribe-456M-v2.0-F16.gguf", "size": 918262752, "sha256": "8649fb005a0d5dec74215d17cf013dfc98fbd355bbe7452e6de2d5548fc22b9d"},
+        {"type": "q6_k", "file": "cohere-transcribe-456M-v2.0-Q6_K.gguf", "size": 383467008, "sha256": "c1e78a7e01e811501870e8290df9eea3ab6c7de59826e6e3bb7399cab995bd63"},
+        {"type": "q5_k", "file": "cohere-transcribe-456M-v2.0-Q5_K.gguf", "size": 323258208, "sha256": "3d302912d2d61db4de9af715f36223272f968001694c5151c7d618ad4929614f"},
+        {"type": "q4_k", "file": "cohere-transcribe-456M-v2.0-Q4_K.gguf", "size": 266591104, "sha256": "12e2d898e7df4261f96333448478e64f96d28c9d6543a2561021d9fd79349078"}
+      ]
+    },
+    {
       "name": "silero-vad",
       "repository": "sakasegawa/silero-vad-GGUF",
       "type": "f32",
