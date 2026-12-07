@@ -171,6 +171,7 @@ A transcription request is a `multipart/form-data` form, as OpenAI's API takes i
 | `response_format` | `json` (the default), which answers `{"text":"..."}`; `text`, the text alone as `text/plain`; `verbose_json` (below); or `diarized_json` ([below](#speakers)). `srt` and `vtt` are refused |
 | `timestamp_granularities[]` | `segment`, `word` or both, with `verbose_json`; a model that gives no times refuses it |
 | `decoding` | speech.cpp's own: `beam` (the default) or `greedy`, for a model that takes it (`reazonspeech-v2`) |
+| `transcript_mode` | speech.cpp's own: `verbatim` (the default) or `clean`, without fillers and repetitions, for a model that takes it (Cohere Transcribe) |
 | `chunking_strategy` | `auto`, or OpenAI's `server_vad` object: recognize each region where the detection model finds that someone speaks ([below](#by-regions)) |
 | `noise_reduction` | speech.cpp's own, named after the Realtime session's member: `near_field` or `far_field`, both of which enhance the file whole with the enhancement model before `chunking_strategy` and the recognition. Left out, the file is recognized as it is. A server without an enhancement model refuses it (400, `param` `noise_reduction`) |
 

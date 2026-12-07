@@ -5,7 +5,7 @@ usage: uv run python dump.py <cohere-transcribe-2.0|cohere-transcribe-2.0-nano> 
 Writes out/<model>/<case>/ for each case of CASES (all of them when none is named): meta.json with the request, the
 chunks the feature extractor cut and the text, and for the audio and each chunk k:
 
-- samples.npy: the request's audio, mono float32 at 16 kHz;
+- audio.npy: the request's audio, mono float32 at 16 kHz, and text.txt, the text decode() gives;
 - chunk<k>.noise.npy: the dither's normal draws for the chunk, torch.randn() seeded with its length;
 - chunk<k>.features.npy [frames, mels]: the log-mel features of the chunk, its padding frames dropped;
 - chunk<k>.subsampled.npy [frames', d_model], chunk<k>.layer<l>.npy for the layers of LAYERS, chunk<k>.encoded.npy
@@ -94,7 +94,9 @@ for case in sys.argv[2:] or CASES:
     generated = model.generate(**inputs)
     text = processor.decode(generated, skip_special_tokens=True, audio_chunk_index=chunk_index)[0]
     chunk_texts = processor.decode(generated, skip_special_tokens=True)
-    np.save(os.path.join(out, "samples.npy"), samples)
+    np.save(os.path.join(out, "audio.npy"), samples)
+    with open(os.path.join(out, "text.txt"), "w", encoding="utf-8") as f:
+        f.write(text)
 
     feature_frames = inputs["attention_mask"].sum(-1).tolist()
     encoded_frames = model.model.encoder._get_subsampling_output_length(inputs["attention_mask"].sum(-1)).tolist()

@@ -35,7 +35,13 @@ int main(int argc, char ** argv) {
             const ModelFile model(args[1], backend, layout, [](const std::string & name) { return name.rfind("dec.", 0) != 0; });
             const Encoder encoder(model);
             const ggml_type type = model.tensor("enc.blk.0.attn_q.weight")->type;
-            const double threshold_db = type == GGML_TYPE_F32 && ggml_backend_is_cpu(backend) ? 60 : type == GGML_TYPE_Q8_0 ? 15 : 25;
+            // A few frames amplify any rounding of the activations. transformers' own encoder, with the inputs of its
+            // linear layers rounded to half precision as the GPUs stage them, puts the 2B model's bridge output on the
+            // ja-auto dump 19.9 dB from its float32 output, 98% of the error in 2 of its 309 frames; with the weights and
+            // inputs of its linear layers and pointwise convolutions rounded as Q8_0 rounds them, it puts the 2B model's
+            // on the 36 frames of ja-long's last chunk 5.2 dB from it, and on the other chunks 8.9 to 30.1 dB (CPU,
+            // 2026-12-08).
+            const double threshold_db = type == GGML_TYPE_F32 && ggml_backend_is_cpu(backend) ? 60 : type == GGML_TYPE_Q8_0 ? 3 : 15;
             std::printf("bridge output threshold: %.0f dB\n", threshold_db);
             ggml_gallocr_t allocr = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
             for (const auto & dir : cohere_dumps(args[2], model)) {

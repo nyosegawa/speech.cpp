@@ -21,7 +21,7 @@ granularity, its words with the word granularity, both with both, and those gran
 or where the model cannot time its text the reason and no segments; for a Nemotron 3.5 Transcribe dump of the model
 card's prompt for speaker tags, diarized_json of the model's own speakers, labeled in the order they first speak, and
 its refusal of chunking_strategy; WAV at three times the model's rate, and the errors of a file that is not WAV or
-cannot be read, a language, a prompt, a decoding, keywords, a member and a granularity it does not take, a keyword of two
+cannot be read, a language, a prompt, a decoding, a transcript mode, keywords, a member and a granularity it does not take, a keyword of two
 lines or without a written form, blank keywords alone, keywords_alpha and keywords_guard of another type, out of range or without keywords, a
 granularity with keywords, given or the server's flag, verbose_json without segments with the server's keywords, and
 audio the library cannot take.
@@ -482,6 +482,12 @@ else:
     else:
         expect_error(transcribe([("decoding", "greedy")], [("file", "x.wav", wav)]), 400, "unsupported_parameter", "decoding",
                      "a decoding not taken")
+    if "transcript_mode" in takes:
+        expect_error(transcribe([("transcript_mode", "no-such-mode")], [("file", "x.wav", wav)]), 400, "unsupported_value", "transcript_mode",
+                     "a transcript mode the model does not have")
+    else:
+        expect_error(transcribe([("transcript_mode", "clean")], [("file", "x.wav", wav)]), 400, "unsupported_parameter", "transcript_mode",
+                     "a transcript mode not taken")
     if "keywords" in takes:
         expect_error(transcribe([("keywords[]", "Haas=ハース"), ("keywords_alpha", "high")], [("file", "x.wav", wav)]), 400, "invalid_type",
                      "keywords_alpha", "a keywords_alpha that is no number")

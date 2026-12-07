@@ -79,7 +79,10 @@ ggml_tensor * Encoder::subsample(Graph & g, const std::vector<float> & features,
 ggml_tensor * Encoder::feed_forward(ggml_context * ctx, ggml_tensor * x, const std::string & name) const {
     ggml_tensor * h = rms_norm(ctx, x, name + "_norm.weight");
     h = ggml_mul(ctx, ggml_silu(ctx, linear(ctx, h, name + "_gate", true)), linear(ctx, h, name + "_up", true));
-    return ggml_add(ctx, x, ggml_scale(ctx, linear(ctx, h, name + "_down", true), ff_scale_));
+    // The down projection's inputs reach 25,462 in the 2B model's 46th layer on a FLEURS clip (transformers, CPU,
+    // float32), within a factor of 2.6 of half precision's 65504, in which Metal and Vulkan otherwise stage them.
+    h = ggml_add(ctx, mul_mat_f32_activations(ctx, m_.tensor(name + "_down.weight"), h), m_.tensor(name + "_down.bias"));
+    return ggml_add(ctx, x, ggml_scale(ctx, h, ff_scale_));
 }
 
 ggml_tensor * Encoder::attention(ggml_context * ctx, ggml_tensor * x, ggml_tensor * positions, const std::string & name) const {

@@ -27,6 +27,8 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`nemotron-3.5-asr-streaming-0.6b`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-GGUF) | recognition | 28 languages | `nemotron-3.5-asr-streaming-0.6B-Q8_0.gguf`, 0.68 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md) |
 | [`nemotron-3.5-asr-streaming-0.6b-ja-dialogue`](https://huggingface.co/sakasegawa/nemotron-3.5-asr-streaming-0.6b-ja-dialogue-GGUF) | recognition | ja | `nemotron-3.5-asr-streaming-0.6B-ja-dialogue-Q8_0.gguf`, 0.68 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md) |
 | [`nemotron-3.5-transcribe`](https://huggingface.co/sakasegawa/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF) | recognition | 40 languages | `NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf`, 19.0 GB | F16 Q8_0 IQ4_NL | [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md) |
+| [`cohere-transcribe-2.0`](https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF) | recognition | 14 languages | `cohere-transcribe-2.1B-v2.0-Q8_0.gguf`, 2.29 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Cohere Transcribe](models/cohere-transcribe.md) |
+| [`cohere-transcribe-2.0-nano`](https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF) | recognition | 14 languages | `cohere-transcribe-456M-v2.0-Q8_0.gguf`, 0.49 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Cohere Transcribe](models/cohere-transcribe.md) |
 | [`silero-vad`](https://huggingface.co/sakasegawa/silero-vad-GGUF) | detection | any | `silero-vad-309K-v6.2-F32.gguf`, 1.2 MB | F32 | [Silero VAD](models/silero-vad.md) |
 | [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | diarization | any | `Nemotron-3-Diarization-99M-Q8_0.gguf`, 106 MB | F32 F16 Q8_0 | [Nemotron 3 Diarization](models/nemotron-diarization.md) |
 | [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
@@ -116,7 +118,7 @@ A voice's name is case-sensitive, and may be neither a voice of the model nor `n
 - A model's languages are BCP 47 tags: two letters, or three for a language without a two-letter code (`yue`, `fil`).
 - A request's `language` is one of them, a region or script of one (`ja-JP`, `zh-Hant`), or `auto`, the default, which
   leaves the choice to the model. Any other language is refused.
-- Qwen3-TTS, Qwen3-ASR and Nemotron 3.5 ASR Streaming are steered by the language, and Haru writes its character card
+- Qwen3-TTS, Qwen3-ASR, Nemotron 3.5 ASR Streaming and Cohere Transcribe are steered by the language, and Haru writes its character card
   in it. The other models only check it against their languages. `silero-vad` has no languages and takes `auto` alone.
 - The results of Qwen3-ASR and of `nemotron-3.5-asr-streaming-0.6b` say which language they heard.
 
@@ -144,6 +146,7 @@ speech.cpp is under the MIT License. The weights are their authors', under these
 | `haas-ja-v1.0-dialogue` | DeNA, from Third Intelligence's model | Apache License 2.0 |
 | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-transcribe`, `nemotron-3-diarization`, `re-use`, `re-use-laughter` | NVIDIA | OpenMDW License Agreement 1.1 |
 | `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | DeNA, from NVIDIA's model | OpenMDW License Agreement 1.1 |
+| `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | Cohere Labs | Apache License 2.0 |
 | `silero-vad` | the Silero Team | MIT License |
 | `haru-4b`, `haru-122b-preview` | higurashi-ai | Apache License 2.0 |
 

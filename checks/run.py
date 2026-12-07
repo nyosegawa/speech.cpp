@@ -11,7 +11,7 @@ GPU once with each attention. A check whose dumps or inputs are missing is skipp
 A check that exits with 2 refused its arguments, as a check refuses weights it cannot judge; that is reported apart and
 does not fail the run. Any other exit but 0 fails it. Each check's whole output goes to a log of its own in --logs.
 
-families: qwen3-tts, irodori-tts, drama3, haru, qwen3-asr, nemotron-transcribe, fastconformer, silero-vad, sortformer, semamba, common
+families: qwen3-tts, irodori-tts, drama3, haru, qwen3-asr, nemotron-transcribe, cohere-transcribe, fastconformer, silero-vad, sortformer, semamba, common
 (the checks that take no model), all
 
 usage: python3 checks/run.py <family>... [--build DIR] [--devices cpu,gpu] [--types F32] [--models PATH...]
@@ -30,7 +30,7 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FAMILIES = ["qwen3-tts", "irodori-tts", "drama3", "haru", "qwen3-asr", "nemotron-transcribe", "fastconformer", "silero-vad", "sortformer", "semamba",
+FAMILIES = ["qwen3-tts", "irodori-tts", "drama3", "haru", "qwen3-asr", "nemotron-transcribe", "cohere-transcribe", "fastconformer", "silero-vad", "sortformer", "semamba",
             "common"]
 # general.file_type's values of the weight types speech.cpp writes, and of those a converter alone writes, as
 # weight_types() and converted_weight_types() of src/common/storage.cpp list them; a script cannot read that table.
@@ -344,6 +344,19 @@ def qwen3_asr(model, devices, ctx):
     return runs
 
 
+def cohere_transcribe(model, devices, ctx):
+    out = os.path.join(ctx.reference, "cohere-transcribe", "out")
+    absent = named_dumps("cohere-transcribe", model, out)
+    if absent:
+        return [absent]
+    # The cut of long audio and the features run on the host.
+    runs = [Run("cohere-transcribe-frontend-check", [model.path, out], None, model.label())]
+    for device in devices:
+        runs.append(runs_on(device, "cohere-transcribe-encoder-check", model, [out]))
+        runs.append(runs_on(device, "cohere-transcribe-decoder-check", model, [out]))
+    return runs
+
+
 def nemotron_transcribe(model, devices, ctx):
     out = os.path.join(ctx.reference, "nemotron-transcribe", "out")
     absent = named_dumps("nemotron-transcribe", model, out)
@@ -477,6 +490,7 @@ def common(ctx):
 
 
 PLANS = {"qwen3-tts": qwen3_tts, "irodori-tts": irodori_tts, "drama3": drama3, "haru": haru, "qwen3-asr": qwen3_asr, "nemotron-transcribe": nemotron_transcribe,
+         "cohere-transcribe": cohere_transcribe,
          "fastconformer": fastconformer, "silero-vad": silero_vad, "sortformer": sortformer, "semamba": semamba}
 
 

@@ -32,8 +32,8 @@
 
 /**
  * What a recognition asks besides its audio: timestamps, and a language, a prompt and a decoding where they are not
- * NULL, decode_on_cpu where it is 0 or 1 rather than -1, a draft where it is not NULL, speakers where it is 1, and
- * chunk_size_ms where it is above 0.
+ * NULL, decode_on_cpu where it is 0 or 1 rather than -1, a draft where it is not NULL, speakers where it is 1,
+ * chunk_size_ms where it is above 0, and a transcript mode where it is not NULL.
  */
 typedef struct {
     int timestamps;
@@ -44,6 +44,7 @@ typedef struct {
     const char * draft;
     int speakers;
     int chunk_size_ms;
+    const char * transcript_mode;
 } Asked;
 
 /**
@@ -85,6 +86,7 @@ static speech_status recognize(speech_model * model, const float * samples, size
         (asked.draft && speech_request_set_string(r, SPEECH_OPT_DRAFT, asked.draft) != SPEECH_OK) ||
         (asked.speakers && speech_request_set_bool(r, SPEECH_OPT_SPEAKERS, 1) != SPEECH_OK) ||
         (asked.chunk_size_ms > 0 && speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, asked.chunk_size_ms) != SPEECH_OK) ||
+        (asked.transcript_mode && speech_request_set_string(r, SPEECH_OPT_TRANSCRIPT_MODE, asked.transcript_mode) != SPEECH_OK) ||
         (progress && speech_request_set_progress(r, record_progress, progress) != SPEECH_OK)) {
         fail("a request's audio or option");
         speech_request_free(r);
@@ -563,10 +565,10 @@ static int check_refusals(speech_model * model, const char * model_path, const f
         }
         speech_request_free(r);
     }
-    // A refused value leaves the one set before it.
-    const speech_option kept = takes_timestamps ? SPEECH_OPT_TIMESTAMPS : SPEECH_OPT_PROMPT;
+    // A refused value leaves the one set before it: timestamps, or a language, which every recognition model takes.
+    const speech_option kept = takes_timestamps ? SPEECH_OPT_TIMESTAMPS : SPEECH_OPT_LANGUAGE;
     if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, n, rate) != SPEECH_OK ||
-        (takes_timestamps ? speech_request_set_bool(r, kept, 1) : speech_request_set_string(r, kept, "x")) != SPEECH_OK) {
+        (takes_timestamps ? speech_request_set_bool(r, kept, 1) : speech_request_set_string(r, kept, speech_model_info_language(info, 0))) != SPEECH_OK) {
         return fail("a request");
     }
     ok &= expect(speech_request_set_float(r, kept, 0), SPEECH_ERROR_INVALID_ARGUMENT, speech_option_name(kept), "a value of another type");
@@ -645,12 +647,18 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         audio[d] = read_audio(dumps[d], &n);
         lengths[d] = n;
         Asked asked = plain;
-        char * prompt = NULL;
+        char * prompt = NULL, * mode = NULL, * forced = NULL;
         if (nemotron_dump(dumps[d])) {
             if (nemotron_request(info, dumps[d], &texts[d], &prompt, &asked.speakers) != 0) return 1;
             asked.prompt = prompt;
         } else if (streaming) {
             texts[d] = meta_member(folder, "text_stripped");
+        } else if ((mode = meta_member(dumps[d], "transcript_mode"))) {
+            // A dump of reference/cohere-transcribe/dump.py: its language, forced or null for auto, and its mode.
+            forced = meta_member(dumps[d], "language");
+            asked.language = forced;
+            asked.transcript_mode = mode;
+            texts[d] = read_whole(path, &text_size);
         } else {
             texts[d] = read_whole(path, &text_size);
         }
@@ -660,7 +668,10 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         }
         const int split = split_dump(dumps[d]);
         char * text = NULL, * languages = NULL;
-        char * want_languages = streaming ? tag_language(folder) : dump_languages(info, folder, split ? "language" : "parsed_language");
+        // Cohere Transcribe writes no language: its result's language is the one forced, or none.
+        char * want_languages = streaming ? tag_language(folder)
+                                : mode    ? strcpy((char *) calloc(forced ? strlen(forced) + 1 : 1, 1), forced ? forced : "")
+                                          : dump_languages(info, folder, split ? "language" : "parsed_language");
         const speech_stop want_stop = dump_stop(folder, split);
         Progress progress;
         memset(&progress, 0, sizeof progress);
@@ -814,6 +825,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         }
         free(clip);
         free(prompt);
+        free(mode);
+        free(forced);
         if (texts[d][0] && (shortest < 0 || n < lengths[shortest])) shortest = d;
         if (n > lengths[longest]) longest = d;
     }

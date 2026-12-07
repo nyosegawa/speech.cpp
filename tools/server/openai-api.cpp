@@ -165,7 +165,7 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
         throw ApiError{400, "The body is not multipart/form-data. Send the audio as the form's \"file\", as OpenAI's create transcription takes it.",
                        "", ""};
     }
-    std::vector<std::string> known = {"file", "model", "language", "prompt", "response_format", "decoding",
+    std::vector<std::string> known = {"file", "model", "language", "prompt", "response_format", "decoding", "transcript_mode",
                                       "keywords_alpha", "keywords_guard", "noise_reduction", "chunking_strategy", "chunking_strategy[type]"};
     for (const VadMember & m : kServerVad) known.push_back(std::string("chunking_strategy[") + m.name + "]");
     std::string listed;
@@ -197,7 +197,7 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
         return found == given.end() ? nullptr : found->second;
     };
     const FormPart * file = field("file"), * model = field("model"), * language = field("language"), * prompt = field("prompt"),
-                   * format = field("response_format"), * decoding = field("decoding");
+                   * format = field("response_format"), * decoding = field("decoding"), * mode = field("transcript_mode");
     if (model && model->content != model_name) throw not_served(model->content, model_name);
     if (!file) throw ApiError{400, "The request has no \"file\"; it is required.", "file", "missing_required_parameter"};
     if (!file->file) throw ApiError{400, "\"file\" is a field; send it as a file, with a filename.", "file", "invalid_type"};
@@ -245,6 +245,7 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
     if (language) r.options.push_back({SPEECH_OPT_LANGUAGE, language->content});
     if (prompt) r.options.push_back({SPEECH_OPT_PROMPT, prompt->content});
     if (decoding) r.options.push_back({SPEECH_OPT_DECODING, decoding->content});
+    if (mode) r.options.push_back({SPEECH_OPT_TRANSCRIPT_MODE, mode->content});
     if (keywords) r.options.push_back({SPEECH_OPT_KEYWORDS, *keywords});
     // speech.cpp's own fields, how a model that takes keywords boosts them, read as the command line reads them.
     for (const speech_option option : {SPEECH_OPT_KEYWORDS_ALPHA, SPEECH_OPT_KEYWORDS_GUARD}) {

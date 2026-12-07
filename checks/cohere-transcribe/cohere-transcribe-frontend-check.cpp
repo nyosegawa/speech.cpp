@@ -35,7 +35,7 @@ int main(int argc, char ** argv) {
             const Splitter splitter(model);
             for (const auto & dir : cohere_dumps(args[2], model)) {
                 const CohereDump d = read_cohere_dump(dir);
-                const Npy samples = d.npy("samples");
+                const Npy samples = d.npy("audio");
                 const std::vector<int64_t> bounds = splitter.bounds(samples.f32);
                 bool same = bounds.size() == d.chunks.size() + 1;
                 for (size_t k = 0; same && k < d.chunks.size(); k++) same = bounds[k] == d.chunks[k].begin && bounds[k + 1] == d.chunks[k].end;

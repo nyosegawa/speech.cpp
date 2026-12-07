@@ -80,7 +80,7 @@ int main(int argc, char ** argv) {
                 const std::string joined = recognizer.text().join(texts, d.language);
                 std::printf("  joined text %s\n", joined == d.text ? "equal to the dump's" : "DIFFERENT");
                 ok = ok && (!exact || joined == d.text);
-                const Recognition whole = recognizer.recognize(d.npy("samples").f32, request, [](double) { return true; });
+                const Recognition whole = recognizer.recognize(d.npy("audio").f32, request, [](double) { return true; });
                 std::printf("  recognize(): %s\n", whole.text == d.text ? "equal to the dump's" : ("DIFFERENT: " + whole.text).c_str());
                 ok = ok && (!exact || whole.text == d.text);
             }

@@ -401,7 +401,7 @@ it concerns (an option's name, `text`, `audio`, `device`, `threads`, `name`, `pa
   may be read from any thread. Separate models are independent.
 - **Versions.** `speech_version()` gives the release the library was built from (`"0.12.0"`). `SPEECH_API_VERSION_MAJOR`
   and `SPEECH_API_VERSION_MINOR`, and `speech_api_version_major()` and `speech_api_version_minor()` for a caller that
-  loads the library at run time, give the API's version, 4.4. The major rises when a declaration changes in a way an
+  loads the library at run time, give the API's version, 4.5. The major rises when a declaration changes in a way an
   existing caller notices, and the minor when a function, an option or an enum value is added; the header says the
   version that added each. A program built against M.m runs against a library of the same major version and a minor
   version of m or more. The shared library's SOVERSION is the major version (`libspeech.4.dylib`, `libspeech.so.4`).
@@ -440,6 +440,7 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | `persona`, `name`, `gender`, `backchannel`, `other_name`, `relationship`, `situation` | string | none | [Haru](models/haru.md#the-character-card): the fields of its character card, written in the request's language; `gender` and `backchannel` take the model's choices |
 | `guidance_scale`, `eop_bias`, `speak_first` | float, float, bool | none | [Haru](models/haru.md#options) |
 | `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#streaming) |
+| `transcript_mode` | string | none | [Cohere Transcribe](models/cohere-transcribe.md#options) |
 
 - A value at an option's neutral value is accepted by every model. Any other value of an option a model does not take is
   `unsupported`. An option whose neutral value is "none" has none.
@@ -498,7 +499,7 @@ loaded on Metal, with two of its nine voices and four of its options shown:
   converted from and the revision. `weight_type` is the type that holds most of the weights: `F32`, `F16`, `Q8_0`,
   `Q6_K`, `Q5_K`, `Q4_K` or `IQ4_NL`.
 - `architecture` is the family: `qwen3-tts`, `irodori-tts`, `drama3`, `fastconformer`, `qwen3-asr`,
-  `nemotron-transcribe`, `silero-vad`, `sortformer`, `semamba` or `haru`. `layout` is the version of the family's file
+  `nemotron-transcribe`, `cohere-transcribe`, `silero-vad`, `sortformer`, `semamba` or `haru`. `layout` is the version of the family's file
   layout. `task` is `synthesis`, `recognition`, `detection`, `diarization`, `enhancement` or `dialogue`; a detection,
   diarization or enhancement model's `languages` is empty, an enhancement model's `sample_rate` is 0, a diarization
   model's `speakers` follows `max_text_tokens`'s place, the most speakers it tells apart, and a dialogue model's
