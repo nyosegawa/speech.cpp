@@ -61,7 +61,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
             "cohere-transcribe.encoder.d_model is not a multiple of cohere-transcribe.encoder.num_heads, or a head is odd");
     require(kernel % 2 == 1, m, "cohere-transcribe.encoder.conv_kernel is not odd");
     require(factor >= 2 && (factor & (factor - 1)) == 0, m, "cohere-transcribe.encoder.subsampling_factor is not a power of 2");
-    for (const char * key : {"norm_eps", "rope_theta", "ff_scale"}) m.f32(p + "encoder." + key);
+    require(std::isfinite(m.f32(p + "encoder.ff_scale")), m, "cohere-transcribe.encoder.ff_scale is not finite");
 
     const int h = m.size(p + "decoder.hidden_size"), dec_layers = m.count(p + "decoder.num_layers");
     const int dec_heads = m.size(p + "decoder.num_heads"), kv_heads = m.size(p + "decoder.num_kv_heads");
@@ -69,7 +69,12 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     const int vocab = m.size(p + "decoder.vocab_size");
     require(dec_heads % kv_heads == 0 && dec_heads * head_dim == h && head_dim % 2 == 0, m,
             "cohere-transcribe.decoder.num_heads is not a multiple of num_kv_heads, or its heads do not fill hidden_size");
-    for (const char * key : {"norm_eps", "rope_theta"}) m.f32(p + "decoder." + key);
+    // ggml's RMS norm asserts an epsilon of 0 or more.
+    for (const char * part : {"encoder.", "decoder."}) {
+        const float eps = m.f32(p + part + "norm_eps"), theta = m.f32(p + part + "rope_theta");
+        require(eps >= 0 && std::isfinite(eps) && theta > 0 && std::isfinite(theta), m,
+                "cohere-transcribe." + std::string(part) + "norm_eps or rope_theta is out of range");
+    }
 
     const std::vector<std::string> tokens = m.str_array(p + "tokenizer.tokens");
     require(tokens.size() == (size_t) vocab, m, "cohere-transcribe.tokenizer.tokens does not have a token for each of the vocabulary");
