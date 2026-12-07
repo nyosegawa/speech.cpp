@@ -62,7 +62,7 @@ extern "C" {
  * version and a minor version of m or more. Version 4.0 is first released with speech.cpp 0.10.0, and a declaration
  * added since says the version that added it.
  */
-#define SPEECH_API_VERSION_MINOR 4
+#define SPEECH_API_VERSION_MINOR 5
 
 /** The SPEECH_API_VERSION_MAJOR the library was built with, for a caller that loads it at run time. */
 SPEECH_API int speech_api_version_major(void);
@@ -562,7 +562,12 @@ typedef enum speech_option {
      * frames seeing those after it within the chunk, one of the chunks its model card lists; a larger chunk is more
      * accurate and waits longer for its words. Added in 4.4.
      */
-    SPEECH_OPT_CHUNK_SIZE_MS = 76
+    SPEECH_OPT_CHUNK_SIZE_MS = 76,
+    /**
+     * "transcript_mode", a string: the style of a recognition's text, one of the modes its model declares: "verbatim"
+     * keeps fillers and repetitions, "clean" leaves them out. Added in 4.5.
+     */
+    SPEECH_OPT_TRANSCRIPT_MODE = 77
 } speech_option;
 
 /** The type of an option's values, which names the setter that takes them. */

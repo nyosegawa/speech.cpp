@@ -389,6 +389,8 @@ std::unique_ptr<Engine> load_fastconformer(const std::string & path, ggml_backen
 
 FamilyInfo describe_qwen3_asr(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_qwen3_asr(const std::string & path, ggml_backend_t backend, int threads);
+FamilyInfo describe_cohere_transcribe(const std::shared_ptr<const ModelFile> & file);
+std::unique_ptr<Engine> load_cohere_transcribe(const std::string & path, ggml_backend_t backend, int threads);
 FamilyInfo describe_nemotron_transcribe(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_nemotron_transcribe(const std::string & path, ggml_backend_t backend, int threads);
 
