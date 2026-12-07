@@ -27,9 +27,11 @@ struct Generation {
  * keys before RoPE, cross-attention over the bridged encoder output with per-head RMSNorm of its queries and keys and no
  * RoPE, and a SwiGLU feed-forward; a final RMSNorm, and the logits through the token embeddings.
  *
- * A chunk's decoding builds one graph of a step, which every step of the chunk computes again with its token, its
- * position and the mask of the positions so far: the self-attention's keys and values go into a cache of max_length
- * positions, written at the step's row, and the cross-attention's keys and values of the chunk are computed once.
+ * A chunk's decoding computes the cross-attention's keys and values of the chunk once, then the prompt in one graph,
+ * then builds one graph of a step, which every step of the chunk computes again with its token, its position and the
+ * mask of the positions so far. The self-attention's keys and values go into a cache of max_length positions, written
+ * at each row's position. Both attentions are flash attention where the device computes it, and otherwise two matrix
+ * products with a softmax between them.
  */
 class Decoder {
 public:
@@ -53,8 +55,13 @@ public:
 
 private:
     struct Session;
+    struct Pass;
 
     ggml_tensor * rms_norm(ggml_context * ctx, ggml_tensor * x, const std::string & name) const;
+    /** The attention of `q` [head_dim, heads, rows] over `keys` and `values` as the session lays them out, [hidden, rows]. */
+    ggml_tensor * attend(ggml_context * ctx, ggml_tensor * q, ggml_tensor * keys, ggml_tensor * values, ggml_tensor * mask) const;
+    /** Builds into `pass` the decoder over `rows` rows, whose logits are the last row's. */
+    void build(Pass & pass, const Session & s, int64_t rows) const;
 
     const ModelFile & m_;
     ggml_backend_t backend_;
@@ -62,6 +69,7 @@ private:
     int64_t max_length_;
     int32_t eos_;
     float eps_, rope_theta_;
+    bool flash_;
 };
 
 }  // namespace cohere_transcribe
