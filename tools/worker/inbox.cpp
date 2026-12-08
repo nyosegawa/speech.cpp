@@ -295,9 +295,11 @@ void Inbox::cancel(const std::string & id) {
 
 void Inbox::request(Job::Kind kind, const std::string & type, const std::string & id, const JsonValue & message) {
     const std::string invalid = speech_status_name(SPEECH_ERROR_INVALID_ARGUMENT);
-    // A synthesize after chunks under its id ends them: the audio its speech continues.
-    if (kind == Job::Kind::Synthesize && dropping_.erase(id)) return;
-    const bool continues = kind == Job::Kind::Synthesize && in_flight(id) && pending_[id].state == Pending::State::Collecting;
+    // On a synthesis model, a synthesize after chunks under its id ends them: the audio its speech continues, or the
+    // chunks a model that continues none refused. On a model of another task it is refused as any synthesize is.
+    const bool synthesis = kind == Job::Kind::Synthesize && task_ == SPEECH_TASK_SYNTHESIS;
+    if (synthesis && dropping_.erase(id)) return;
+    const bool continues = synthesis && continues_audio_ && in_flight(id) && pending_[id].state == Pending::State::Collecting;
     if (in_flight(id) && !continues) {
         reply_error(nullptr, invalid, "id", "a request under the id " + json_string(id) + " has not had its answer; give the " + type +
                                                 " an id that no request in flight has");

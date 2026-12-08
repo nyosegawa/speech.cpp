@@ -172,9 +172,13 @@ private:
         Conditions c;
         float predicted = 0;
     };
-    /** A piece of a request's text, spoken in one pass, with its predicted frames and its length. */
+    /**
+     * A piece of a request's text, spoken in one pass, with its conditions, encoded once for its length and its
+     * sampling, its predicted frames and its length.
+     */
     struct Piece {
         TextSpan span;
+        Conditions c;
         float predicted = 0;
         Length length;
     };
@@ -185,12 +189,11 @@ private:
     /** The pieces a request speaks, each with its length, before any audio, so that a length refused stops it at once. */
     std::vector<Piece> plan(const Request & r, const Checked & k, const Voice & voice, Stats & st);
     /**
-     * Speaks `text` after the latent `preceding` of the audio of `original`, both empty for a first pass, passing its
-     * audio to `sink`. Returns the latent of the audio kept, or nothing once the request stops.
+     * Speaks `piece` after the latent `preceding` of the audio before it, empty for a first pass, passing its audio to
+     * `sink`. Returns the latent of the audio kept, or nothing once the request stops.
      */
-    std::vector<float> pass(const Request & r, const Checked & k, const Voice & voice, const std::string & original, const std::string & text,
-                            const std::vector<float> & preceding, const Length & length, bool first, const AudioSink & sink, Stats & st,
-                            std::chrono::steady_clock::time_point start);
+    std::vector<float> pass(const Request & r, const Checked & k, const Voice & voice, const Piece & piece, const std::vector<float> & preceding,
+                            bool first, const AudioSink & sink, Stats & st, std::chrono::steady_clock::time_point start);
     /** The tokens of `text`, which throws, naming `option`, past `most` of them, the longest of `what`. */
     std::vector<int32_t> tokens(const std::string & text, int most, const std::string & what, const char * option) const;
 

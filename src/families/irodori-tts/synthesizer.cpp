@@ -294,10 +294,10 @@ std::vector<Synthesizer::Piece> Synthesizer::plan(const Request & r, const Check
     Timer t{st.text};
     const bool continues = !r.history.empty();
     const auto whole = [&] {
-        Piece p{{0, r.text.size()}, 0, {}};
-        if (!r.length.fixed()) p.predicted = prepare(k, voice, r.original_text, r.text, true).predicted;
+        Prepared prepared = prepare(k, voice, r.original_text, r.text, !r.length.fixed());
+        Piece p{{0, r.text.size()}, std::move(prepared.c), prepared.predicted, {}};
         p.length = duration_.length(r.length, p.predicted, continues);
-        return std::vector<Piece>{p};
+        return std::vector<Piece>{std::move(p)};
     };
     // A request chains its sentences where it can continue audio, a length is predicted, and no noise is given, which
     // a single pass draws from.
@@ -308,10 +308,10 @@ std::vector<Synthesizer::Piece> Synthesizer::plan(const Request & r, const Check
     tokens(continues ? join_texts(r.original_text, r.text, normalizer_) : normalize_text(r.text, normalizer_), text_.max_tokens(),
            continues ? "the original text and the text together" : "the text", continues ? "original_text" : "text");
     const auto piece = [&](size_t first, size_t end) {
-        Piece p{{spans[first].begin, spans[end - 1].end}, 0, {}};
-        const std::string before = r.original_text + r.text.substr(0, p.span.begin);
-        p.predicted = prepare(k, voice, before, r.text.substr(p.span.begin, p.span.end - p.span.begin), true).predicted;
-        return p;
+        const TextSpan span{spans[first].begin, spans[end - 1].end};
+        const std::string before = r.original_text + r.text.substr(0, span.begin);
+        Prepared prepared = prepare(k, voice, before, r.text.substr(span.begin, span.end - span.begin), true);
+        return Piece{span, std::move(prepared.c), prepared.predicted, {}};
     };
     const auto frames = [&](const Piece & p) { return duration_.scaled_frames(r.length, p.predicted); };
     // The first sentence is spoken alone, so that its audio comes as soon as one sentence's; each later piece continues
@@ -339,17 +339,13 @@ std::vector<Synthesizer::Piece> Synthesizer::plan(const Request & r, const Check
     return out;
 }
 
-std::vector<float> Synthesizer::pass(const Request & r, const Checked & k, const Voice & voice, const std::string & original,
-                                     const std::string & text, const std::vector<float> & preceding, const Length & length, bool first,
-                                     const AudioSink & sink, Stats & st, std::chrono::steady_clock::time_point start) {
+std::vector<float> Synthesizer::pass(const Request & r, const Checked & k, const Voice & voice, const Piece & piece,
+                                     const std::vector<float> & preceding, bool first, const AudioSink & sink, Stats & st,
+                                     std::chrono::steady_clock::time_point start) {
     const int latent_dim = codec_.latent_dim();
     const bool continuation = !preceding.empty();
-    Conditions c;
-    {
-        Timer t{st.text};
-        c = prepare(k, voice, original, text, false).c;
-    }
-    const int frames = length.frames;
+    Conditions c = piece.c;
+    const int frames = piece.length.frames;
     std::vector<float> history;
     if (continuation) {
         // The most recent history that fits the training clip with the target, as the runtime's _crop_histories() keeps it.
@@ -393,7 +389,7 @@ std::vector<float> Synthesizer::pass(const Request & r, const Checked & k, const
         x = sampler_.sample(c, std::move(noise), frames, k.steps, k.guidance, progress);
     }
     if (x.empty()) return {};
-    int64_t samples = length.samples;
+    int64_t samples = piece.length.samples;
     if (!k.tail.keep) {
         const int flat = k.tail.flattening_point(x, frames, latent_dim);
         if (flat > 0) samples = std::min(samples, (int64_t) flat * codec_.hop());
@@ -434,10 +430,7 @@ size_t Synthesizer::synthesize(const Request & r, const Voice & voice, const Aud
     const std::vector<Piece> pieces = plan(r, k, voice, st);
     std::vector<float> preceding = r.history;
     for (size_t i = 0; i < pieces.size(); i++) {
-        const TextSpan & s = pieces[i].span;
-        const std::string original = r.original_text + r.text.substr(0, s.begin);
-        const std::vector<float> x =
-            pass(r, k, voice, preceding.empty() ? "" : original, r.text.substr(s.begin, s.end - s.begin), preceding, pieces[i].length, i == 0, sink, st, start);
+        const std::vector<float> x = pass(r, k, voice, pieces[i], preceding, i == 0, sink, st, start);
         if (x.empty()) break;
         preceding.insert(preceding.end(), x.begin(), x.end());
     }

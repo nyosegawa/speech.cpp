@@ -548,6 +548,16 @@ static int check_irodori_v5(speech_model * model, const speech_model_info * info
     speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_TAG, 3);
     none.n = 0;
     ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "the tags' scale on a text without tags") && none.n > 0;
+    // The captions' and the tags' ranges start at 0.7 by default, past this cfg_max_t, and guide nothing here.
+    r = new_request(model, "はい。", "none", 3);
+    speech_request_set_float(r, SPEECH_OPT_CFG_MAX_T, 0.6);
+    none.n = 0;
+    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "a cfg_max_t before the ranges of conditions the request lacks") && none.n > 0;
+    r = new_request(model, "はい。", "none", 3);
+    speech_request_set_string(r, SPEECH_OPT_INSTRUCTIONS, "穏やかに");
+    speech_request_set_float(r, SPEECH_OPT_CFG_MAX_T, 0.6);
+    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "cfg_min_t_instructions",
+                 "a cfg_max_t before the range of instructions the request has");
     r = new_request(model, "えっと、[laughs] <whisper>内緒の話</whisper>なんだけどね。", "none", 3);
     speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_TAG, 3);
     none.n = 0;

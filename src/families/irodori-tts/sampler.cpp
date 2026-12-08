@@ -121,11 +121,19 @@ Guidance Sampler::check(const Guidance & g, int steps, Present present) const {
                         ", so the guidance runs at no step; give a cfg_min_t no greater than cfg_max_t",
                     "cfg_min_t");
     }
-    for (const auto & [range, option] : {std::pair<double, const char *>{g.caption_min_t, "cfg_min_t_voice_caption"},
-                                         {g.style_min_t, "cfg_min_t_instructions"}, {g.tag_min_t, "cfg_min_t_tag"}}) {
-        if (range > g.max_t && range != 0) {
+    struct Range {
+        bool guided;
+        double min_t;
+        const char * option;
+    };
+    // The range of a condition the request lacks, or does not guide, runs at no step whatever it is.
+    for (const Range & range : {Range{present.caption && g.caption > 0, g.caption_min_t, "cfg_min_t_voice_caption"},
+                                Range{present.style && g.style > 0, g.style_min_t, "cfg_min_t_instructions"},
+                                Range{present.tags && g.tag > 0, g.tag_min_t, "cfg_min_t_tag"}}) {
+        const auto [guided, min_t, option] = range;
+        if (guided && min_t > g.max_t) {
             throw Error(Fault::InvalidArgument,
-                        std::string(option) + " is " + number(range) + " and cfg_max_t " + number(g.max_t) +
+                        std::string(option) + " is " + number(min_t) + " and cfg_max_t " + number(g.max_t) +
                             ", so that guidance runs at no step; give one no greater than cfg_max_t",
                         option);
         }
