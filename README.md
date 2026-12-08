@@ -112,7 +112,7 @@ source](docs/install.md#build-from-source). For web pages, each release also has
 | Recognition | [Haas](docs/models/haas.md) | `haas-ja-v1.0`, `haas-ja-v1.0-dialogue` | ja | fast Japanese with punctuation and a custom vocabulary; DeNA's fine-tune for voice dialogue |
 | Recognition | [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md) | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | 28 languages; ja | audio computed in chunks of 80 ms to 1.12 s; DeNA's fine-tune for voice dialogue |
 | Recognition | [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md) | `nemotron-3.5-transcribe` | 40 languages | word for word, up to an hour at once, with who speaks and each word's time; 19.0 GB |
-| Recognition | [Cohere Transcribe](docs/models/cohere-transcribe.md) | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 languages | punctuated text, word for word or without fillers; a 2B model and a 450M one |
+| Recognition | [Cohere Transcribe](docs/models/cohere-transcribe.md) | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 languages | punctuated text, word for word or without fillers, with each word's time; a 2B model and a 450M one |
 | Detection | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | any | where someone speaks; 1.2 MB |
 | Diarization | [Nemotron 3 Diarization](docs/models/nemotron-diarization.md) | `nemotron-3-diarization` | any | who speaks when, up to eight speakers, also as audio arrives |
 | Enhancement | [RE-USE](docs/models/re-use.md) | `re-use`, `re-use-laughter` | any | removes noise, reverberation and band limits; the second keeps laughter |

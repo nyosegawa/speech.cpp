@@ -13,6 +13,7 @@ word for word or without fillers.
 speech asr cohere-transcribe-2.0 --language ja meeting.wav                  # Japanese, forced
 speech asr cohere-transcribe-2.0 meeting.wav                                # the language left to the model
 speech asr cohere-transcribe-2.0 --transcript-mode clean meeting.wav        # without fillers and repetitions
+speech asr cohere-transcribe-2.0 --timestamps --format json meeting.wav    # each word with its times
 speech asr cohere-transcribe-2.0-nano --vad silero-vad --format json lecture.wav
 speech serve cohere-transcribe-2.0 silero-vad                              # POST /v1/audio/transcriptions
 ```
@@ -25,8 +26,13 @@ speech serve cohere-transcribe-2.0 silero-vad                              # POS
   The model card finds a forced language more accurate on clips shorter than 4 s.
 - It writes up to 506 tokens for each chunk of the audio ([Long audio](#long-audio)); a chunk that reaches them stops
   there, and the request says `model_limit`.
+- With `timestamps`, each word gets the start and end, to 10 ms, that the model's two alignment heads give it in the
+  official implementation. Japanese and Chinese, and a text left to the model that is mostly in their characters, are
+  timed a token of the model's tokenizer at a time. A word with no letter or number, such as a punctuation mark, or a
+  character the tokenizer spells in bytes, has no time of its own and belongs to the word before it.
+- Speech too fast for the alignment head's 80 ms frames has no times; the result says why (`untimed`).
 
-Not supported: the times of words, which the model's alignment heads give in the official implementation; and
+Not supported: the times of the CTC head alone, 80 ms apart; the timing of a transcript given with the audio; and
 streaming.
 
 ## Long audio
@@ -41,6 +47,7 @@ and, with the language left to the model, where most of the text's letters are C
 |---|---|---|
 | `language` | `auto` | one of the 14 languages, which then steers the model, or `auto`, which lets it find the language |
 | `transcript_mode` | `verbatim` | `verbatim` keeps fillers and repetitions; `clean` leaves them out |
+| `timestamps` | `false` | give each token its start and end in seconds, to 10 ms, and segments. A token is a timed word with the spaces before it and the marks after it, so the tokens joined are the text. A segment ends at a full stop, a question mark or an exclamation mark, and after 。？！ |
 
 ## Accuracy
 
@@ -55,6 +62,7 @@ features with their dither the official features.
 | both models, the 6 requests, on the M5's CPU in F16 and on Metal in F32, F16 and Q8_0 | the official text on all six |
 | both models, the 6 requests, on the M5's CPU in Q8_0 | the official text on all six with `cohere-transcribe-2.0-nano`, and on four with `cohere-transcribe-2.0`, which writes a name another way on the other two (ロスB for ロスビー) |
 | `cohere-transcribe-2.0-nano` in F32 and `cohere-transcribe-2.0` in F16, the 6 requests, on Vulkan on an RTX 2080 | the official text on all six |
+| the times of both models' words in the 6 requests, against the official alignment | the official values at every step from the official heads' outputs; from the audio, the official times of all 619 and 618 words on the CPU in F32, and of all but one word of each model on Metal in F16, which ends 0.08 s away; in Q8_0, up to one word in ten moves, by up to 0.32 s |
 
 A few frames of the encoder's output move far with any rounding of its activations, in transformers' own code as well,
 which is where a text in another type can part from the official one.

@@ -24,14 +24,13 @@ Two heads on the encoder time words, with a second tokenizer whose normalizer th
   included; a chunk that reaches it reports the model's limit.
 - The request takes `language`, a language of the model or auto, and `transcript_mode`, verbatim by default. A forced
   language is the result's language; auto gives none, since the model writes none.
-- Word times are not offered yet. The file keeps both alignment heads and their tokenizer, so that offering them needs
-  no new layout.
+- The file keeps both alignment heads and their tokenizer, with which the model times words.
 
 The alternatives were turned down:
 
 - NeMo as the reference. It is not the code the card runs, and its features differ from transformers' by the dither.
 - Features without the dither. They are NeMo's, not those of the code the card runs.
-- Dropping the alignment heads from the file. Offering word times later would need a new layout and every file again.
+- Dropping the alignment heads from the file. Offering word times would then need every file again.
 
 ## Consequences
 

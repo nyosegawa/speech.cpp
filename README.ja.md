@@ -104,7 +104,7 @@ irm https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.ps1 | ie
 | 認識 | [Haas](docs/models/haas.md) | `haas-ja-v1.0`, `haas-ja-v1.0-dialogue` | ja | 句読点つきの速い日本語の認識とカスタム語彙。DeNA による音声対話向けのファインチューンもあります |
 | 認識 | [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md) | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | 28 言語、ja | 80 ms から 1.12 秒のチャンクごとに計算します。DeNA による音声対話向けのファインチューンもあります |
 | 認識 | [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md) | `nemotron-3.5-transcribe` | 40 言語 | 話したとおりの文字起こし。1時間までを一度に認識し、話者と単語ごとの時刻もつけられます。19.0 GB |
-| 認識 | [Cohere Transcribe](docs/models/cohere-transcribe.md) | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 言語 | 句読点つきの文字起こし。話したとおりにも、フィラーを除いても書けます。2B のモデルと 450M のモデルがあります |
+| 認識 | [Cohere Transcribe](docs/models/cohere-transcribe.md) | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 言語 | 句読点つきの文字起こし。話したとおりにも、フィラーを除いても書け、単語ごとの時刻もつけられます。2B のモデルと 450M のモデルがあります |
 | 検出 | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | 任意 | 人が話している区間。1.2 MB |
 | 話者分離 | [Nemotron 3 Diarization](docs/models/nemotron-diarization.md) | `nemotron-3-diarization` | 任意 | 8人までの、誰がいつ話しているか。届く音声にも使えます |
 | 音声強調 | [RE-USE](docs/models/re-use.md) | `re-use`, `re-use-laughter` | 任意 | 雑音、残響、帯域の制限を取り除きます。2つ目は笑い声を残します |
