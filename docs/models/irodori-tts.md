@@ -73,7 +73,8 @@ speech voice Irodori-TTS-859M-v4.1-F16.gguf my-speaker.speaker.safetensors my-sp
   descriptions such as `[calm, measured narration]`, `[soft breathy giggle]` or `[pause]`, and scoped tags around the
   words they apply to: `<whisper>`, `<emphasis>`, `<soft>`, `<fast>`, `<slow>`, `<stress>` and `<forceful>`, each closed
   as `</whisper>`. A text without tags tends to be read flatly, since most of the model's training text is tagged; one
-  tag at the start already changes it.
+  tag at the start already changes it. The model follows a tag more in some takes than in others: a seed may leave a
+  `<whisper>` half voiced, and a larger `cfg_scale_tag`, such as 8, makes the tags stronger.
 - **Two descriptions in words.** `voice_caption` describes the voice of `voice none`, such as
   「落ち着いた低い声の中年男性」; a request with a reference takes its voice from the reference and refuses
   `voice_caption`. `instructions` describes the way of speaking, with any voice, such as 「明るく元気な話し方」.
@@ -158,6 +159,8 @@ Every stage is checked against the official implementation's tensors:
 | Whole synthesis from the official noise | the official length on every device; 75 to 110 dB on the CPU in F32, 22 to 61 dB on Metal in F32, 58 dB on Vulkan (`irodori-tts-mf`, F16) |
 | `irodori-tts-large`: tokens of 164 texts and 18 captions | the official tokens on every device |
 | `irodori-tts-large`: whole synthesis of a short sentence | 76.7 dB on the CPU in F32, 15 to 16 dB on Metal, 58.7 dB on Vulkan with F16 |
+| `irodori-tts-v5`: text, captions, conditions and each sampling step with each guidance branch | 86 dB or more on the CPU in F32; each step 30 dB or more on Metal and on Vulkan in F32 |
+| `irodori-tts-v5`: whole synthesis from the official noise | the official length on every device; 38 to 102 dB on the CPU in F32, 19 to 53 dB on Metal in F32, 13 to 49 dB on Vulkan with F16, and 3 to 22 dB on a GPU where strong guidance amplifies its rounding |
 
 On a GPU the audio is the same speech rather than the same waveform, since the GPU's matrix kernels round differently.
 
@@ -170,6 +173,7 @@ model's default type, with seeds 1 and 2 (seed 1 for `irodori-tts-large`), as `q
 | `irodori-tts`, 16 steps | 3.2% / 3.2% |
 | `irodori-tts-large`, 16 steps | 5.6% / 5.8% |
 | `irodori-tts-large`, 40 steps | 5.0% / 5.0% |
+| `irodori-tts-v5`, 40 steps | 2.2% / 2.2% |
 
 ## Weight types
 
@@ -179,7 +183,7 @@ half the memory and leaves room on a GPU of 8 GB, and `irodori-tts-v5` fetches Q
 in two thirds of its memory.
 
 speech-bench's 20 Japanese sentences in a voice file of one reference with seed 1, `irodori-tts` and
-`irodori-tts-large` at 16 steps, on an Apple M5 with Metal and an RTX 2080 with Vulkan: the CER is of the speech as
+`irodori-tts-large` at 16 steps and `irodori-tts-v5` at 40, on an Apple M5 with Metal and an RTX 2080 with Vulkan: the CER is of the speech as
 `qwen3-asr-1.7b` hears it, the memory the process's peak on the M5, whose GPU shares it, the VRAM the video memory in use
 on the RTX 2080, and the RTFx the seconds of audio over the seconds they took, so larger is faster.
 
@@ -200,6 +204,11 @@ on the RTX 2080, and the RTFx the seconds of audio over the seconds they took, s
 | `irodori-tts-large` | Q6_K | 3.27 GB | 5.3% / - | 3.5 GB | - | 1.7 / - |
 | `irodori-tts-large` | Q5_K | 2.93 GB | 5.1% / - | 3.1 GB | - | 1.6 / - |
 | `irodori-tts-large` | Q4_K | 2.62 GB | 5.3% / - | 2.8 GB | - | 1.7 / - |
+| `irodori-tts-v5` | F16 | 2.75 GB | 3.0% / 3.3% | 2.72 GiB | 2.97 GiB | 2.5 / - |
+| `irodori-tts-v5` | Q8_0 | 1.66 GB | 3.0% / 3.0% | 1.69 GiB | 1.95 GiB | 2.6 / 3.3 |
+| `irodori-tts-v5` | Q6_K | 1.39 GB | 2.0% / - | 1.45 GiB | - | 2.3 / - |
+| `irodori-tts-v5` | Q5_K | 1.25 GB | 0.8% / - | 1.32 GiB | - | 2.4 / - |
+| `irodori-tts-v5` | Q4_K | 1.11 GB | 1.0% / - | 1.19 GiB | - | 2.5 / - |
 
 The CER of one type moves by a point or two from seed to seed and between the two machines, and more for
 `irodori-tts-mf`.
@@ -208,7 +217,8 @@ The CER of one type moves by a point or two from seed to seed and between the tw
 
 speech-bench's 20 Japanese sentences in a voice file of one reference, one request at a time through the worker, in each
 model's default type, with seeds 1 and 2 (seed 1 for `irodori-tts` at 40 steps and for `irodori-tts-large`). The time to
-first audio includes the whole sentence's sampling, so it grows with the sentence.
+first audio includes the whole sentence's sampling, so it grows with the sentence; for `irodori-tts-v5` it is the
+first sentence's, however long the text.
 
 | Model | Device | Time to first audio, p50 | Time to first audio, p90 | RTFx |
 |---|---|---|---|---|
@@ -221,6 +231,8 @@ first audio includes the whole sentence's sampling, so it grows with the sentenc
 | `irodori-tts-large`, 16 steps | RTX 2080, Vulkan | 1.24 s | 3.80 s | 3.4 |
 | `irodori-tts-large`, 40 steps | Apple M5, Metal | 5.34 s | 19.8 s | 0.76 |
 | `irodori-tts-large`, 40 steps | RTX 2080, Vulkan | 3.14 s | 10.0 s | 1.4 |
+| `irodori-tts-v5`, 40 steps | Apple M5, Metal | 1.22 s | 2.48 s | 2.5 |
+| `irodori-tts-v5`, 40 steps | RTX 2080, Vulkan | 1.08 s | 2.13 s | 3.3 |
 
 The official runtime runs `irodori-tts-large` in FP32 in 36 GB on the M5, at an RTFx of 0.31, and on the RTX 2080 only
 in BF16, at an RTFx of 0.03.
