@@ -104,7 +104,7 @@ source](docs/install.md#build-from-source). For web pages, each release also has
 | Task | Model | Names | Languages | Good at |
 |---|---|---|---|---|
 | Synthesis | [Qwen3-TTS](docs/models/qwen3-tts.md) | `qwen3-tts-0.6b`, `qwen3-tts-1.7b` | de en es fr it ja ko pt ru zh | nine named speakers, audio from its first 0.08 s; the 1.7B model follows instructions on how to speak |
-| Synthesis | [Irodori-TTS](docs/models/irodori-tts.md) | `irodori-tts-mf`, `irodori-tts`, `irodori-tts-large` | ja | Japanese in the voice of a recording, or of a voice described in words |
+| Synthesis | [Irodori-TTS](docs/models/irodori-tts.md) | `irodori-tts-mf`, `irodori-tts`, `irodori-tts-large`, `irodori-tts-v5` | ja | Japanese in the voice of a recording, or of a voice described in words; `irodori-tts-v5` also takes tags in the text and continues a recording |
 | Synthesis | [Drama 3](docs/models/drama3.md) | `drama-3` | 83 languages | scenes of up to 16 speakers with cues such as laughter; 20.8 GB. Built with Fish Audio |
 | Recognition | [Qwen3-ASR](docs/models/qwen3-asr.md) | `qwen3-asr-0.6b`, `qwen3-asr-1.7b` | 30 languages | finds the language, takes a prompt of names and terms, up to 20 minutes at once |
 | Recognition | [ReazonSpeech](docs/models/reazonspeech.md) | `reazonspeech-v2` | ja | Japanese with punctuation and times, recordings of many minutes whole |

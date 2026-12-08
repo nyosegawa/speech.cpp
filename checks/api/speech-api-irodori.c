@@ -334,8 +334,11 @@ static int check_irodori_instructions(speech_model * model, const speech_model_i
     ok &= expect(speak(r, &blank, NULL, NULL), SPEECH_ERROR_OUT_OF_RANGE, "instructions", "instructions past the longest");
     free(long_caption);
     if (speech_model_info_takes(info, SPEECH_OPT_CFG_SCALE_INSTRUCTIONS)) {
+        // A scale other than the file's default, which a request without instructions may restate.
+        double scale = 0;
+        speech_model_info_option_default_float(info, SPEECH_OPT_CFG_SCALE_INSTRUCTIONS, &scale);
         r = new_request(model, "はい。", voice, 4);
-        speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_INSTRUCTIONS, 5);
+        speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_INSTRUCTIONS, scale + 1);
         ok &= expect(speak(r, &blank, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "cfg_scale_instructions", "a caption scale without instructions");
     }
     Progress progress;
@@ -556,7 +559,6 @@ static int check_irodori_v5(speech_model * model, const speech_model_info * info
     r = new_request(model, "明日は雨になりそうです。", voice, 5);
     ok &= expect(speech_request_set_audio(r, first.samples, first.n, rate), SPEECH_OK, NULL, "the audio a request continues") &&
           expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "original_text", "audio without its text");
-    speech_request_free(r);
     r = new_request(model, "明日は雨になりそうです。", voice, 5);
     speech_request_set_string(r, SPEECH_OPT_ORIGINAL_TEXT, "今日の東京は晴れでした。");
     ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "audio", "original_text without its audio");

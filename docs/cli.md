@@ -108,6 +108,7 @@ speech info irodori-tts-mf
 ```
 speech tts MODEL -o FILE|- [options] [TEXT]
   --add-voice NAME=FILE    add a voice from a voice file or a WAVE file before speaking; repeatable
+  --original-audio FILE    a WAVE file of the speech each text continues, whose text --original-text gives
   --device NAME --threads N
   -v                       also report the model, and each request's seed and stop reason
   --voice NAME --language TAG --seed N ... every request option
@@ -117,9 +118,12 @@ speech tts MODEL -o FILE|- [options] [TEXT]
   the model's rate. `-o -` writes it to stdout.
 - `--voice` is required. Qwen3-TTS has named speakers; Irodori-TTS and Drama 3 take voices added with `--add-voice`
   ([models.md](models.md#voices)).
-- Irodori-TTS speaks at most 30 s in one request, so a text of several sentences is spoken one sentence at a time, with
-  a pause of 0.9 s between them. A sentence too long for one request is cut at its commas, or at its spaces; a run of
-  text with neither that is still too long fails. Qwen3-TTS speaks a text whole, up to 24565 tokens.
+- Irodori-TTS v4 speaks at most 30 s in one request, so a text of several sentences is spoken one sentence at a time,
+  with a pause of 0.9 s between them. A sentence too long for one request is cut at its commas, or at its spaces; a run
+  of text with neither that is still too long fails. `irodori-tts-v5` speaks a text whole, its first sentence alone and
+  the rest continuing it. Qwen3-TTS speaks a text whole, up to 24565 tokens.
+- `--original-audio` and `--original-text` give the speech a text continues and its words, for a model that takes
+  `original_text` (`irodori-tts-v5`), so that the text keeps that speech's voice and way of speaking.
 - `--seed` applies to every text and every sentence. Without it, each text draws its own seed, which `-v` reports. The
   same seed gives the same audio on the same device.
 - A request that stops at `--max-seconds`, or at the longest speech the model makes (655 s for Qwen3-TTS), is reported

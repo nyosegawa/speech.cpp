@@ -176,7 +176,7 @@ Command tts_command() {
     c.description =
         "Speaks TEXT, or without it each non-empty line of stdin as a text of its own, into one 16-bit mono WAVE at\n"
         "the model's rate, written as the audio comes; -o - writes it to stdout. A model whose request speaks less than\n"
-        "a minute, such as Irodori-TTS, speaks a text of several sentences a sentence at a time, and a sentence it\n"
+        "a minute, such as Irodori-TTS v4, speaks a text of several sentences a sentence at a time, and a sentence it\n"
         "cannot speak at once at its commas or spaces. A seed applies to every text, and without one each text draws\n"
         "its own. A text that begins with - follows --. Exits with 3 when a text stopped at the longest speech the\n"
         "model makes.";

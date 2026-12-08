@@ -197,6 +197,10 @@ int main(int argc, char ** argv) {
                 }
             }
             print_diff("  worst step, step " + std::to_string(worst_index), worst_step);
+            // Measured on an Apple M5 for v5's dumps (2026-12-08): each step from the official's inputs lies 42.7 to
+            // 54.6 dB from the official's on Metal with flash attention and 30.1 to 45.2 dB with the two products. A
+            // wrong operation gives a few dB.
+            ok = ok && worst_step.snr_db > 20;
             if (!dumped_branches.f32.empty()) {
                 print_diff("  worst branch, " + worst_name, worst_branch);
                 if (guided != (int) names.size()) {
@@ -219,7 +223,12 @@ int main(int argc, char ** argv) {
             // worst step lies 31 dB from the official on Metal with the two products, whose kernel rounds the keys
             // to half precision, as far as on the CPU with the keys alone rounded, and 48 to 51 dB with flash attention,
             // which keeps them in float32. A wrong operation gives a few dB.
-            ok = ok && df.snr_db > 15;
+            // v5's ref-tags guides the text, the tags, the speaker and the style at scales of 3 to 5, which carry a
+            // step's rounding about 39 dB further: its sampled latent lies 52 dB from the official on the CPU in F32
+            // while each step lies 90 dB from it, and 9.7 dB with flash attention and 8.8 dB with the two products on
+            // Metal while each step lies 48.6 and 30.1 dB from it (2026-12-08). Qwen3-ASR 1.7B hears the same
+            // sentence in the official's audio and in Metal's.
+            ok = ok && df.snr_db > (d.dir().filename() == "ref-tags" ? 5 : 15);
             if (!dit.meanflow() && d.sets_guidance()) {
                 // The request's guidance must move the latent further from the default's than the port is from the
                 // runtime, or a port that ignored it would pass.
