@@ -303,9 +303,11 @@ public:
 
     /**
      * Speaks `text`, passing its audio to `run`, after checking what the family's rules ask of the request as a whole.
-     * Returns why the speech ended, unless `run` stopped it: complete, at max_seconds or at the model's limit.
+     * `preceding` is the audio the speech continues, mono at the model's sample rate, for a family that takes
+     * original_text, and empty otherwise. Returns why the speech ended, unless `run` stopped it: complete, at
+     * max_seconds or at the model's limit.
      */
-    virtual speech_stop speak(const std::string & text, const RequestValues & values, Run & run);
+    virtual speech_stop speak(const std::string & text, const std::vector<float> & preceding, const RequestValues & values, Run & run);
 
     /**
      * Recognizes mono samples at the model's sample rate, telling `run` how far it has come, after checking what the

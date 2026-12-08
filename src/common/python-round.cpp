@@ -1,6 +1,8 @@
 #include "python-round.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <stdexcept>
 
@@ -28,4 +30,12 @@ double python_round(double x, int digits) {
     }
     const double r = (double) q / (double) scale;
     return x < 0 ? -r : r;
+}
+
+double shortest_decimal(float v) {
+    char text[32];
+    for (int digits = 1;; digits++) {
+        std::snprintf(text, sizeof text, "%.*g", digits, (double) v);
+        if ((float) std::strtod(text, nullptr) == v) return std::strtod(text, nullptr);
+    }
 }

@@ -83,6 +83,30 @@ void send_error(httplib::Response & res, const ApiError & e) {
     res.set_content(error_json(e), "application/json");
 }
 
+namespace {
+
+/** The WAV file that "original_audio" gives as base64; anything else throws an ApiError naming the member. */
+Wav original_wav(const std::string & text) {
+    std::string bytes;
+    try {
+        bytes = base64_decode(text);
+    } catch (const std::invalid_argument & e) {
+        throw ApiError{400, std::string("\"original_audio\" is not base64: ") + e.what() + ". Give a WAV file as base64.", "original_audio",
+                       "invalid_value"};
+    }
+    if (bytes.size() < 12 || bytes.compare(0, 4, "RIFF") != 0 || bytes.compare(8, 4, "WAVE") != 0) {
+        throw ApiError{400, "\"original_audio\" is not a WAV file. speech.cpp reads WAV alone (16-, 24- or 32-bit PCM or 32-bit float) as base64.",
+                       "original_audio", "unsupported_value"};
+    }
+    try {
+        return parse_wav(bytes, "original_audio");
+    } catch (const Error & e) {
+        throw ApiError{400, std::string("\"original_audio\" cannot be read: ") + e.what() + ".", "original_audio", "invalid_value"};
+    }
+}
+
+}  // namespace
+
 SpeechRequest read_speech_request(const std::string & body, const std::string & model_name) {
     JsonValue json;
     try {
@@ -91,7 +115,7 @@ SpeechRequest read_speech_request(const std::string & body, const std::string & 
         throw ApiError{400, std::string("The body cannot be read as JSON: ") + e.what() + ". Send one JSON object.", "", ""};
     }
     if (json.kind != JsonValue::Kind::Object) throw ApiError{400, "The body is not a JSON object. Send one JSON object.", "", ""};
-    const std::vector<std::string> own = {"model", "input", "response_format", "stream_format"};
+    const std::vector<std::string> own = {"model", "input", "response_format", "stream_format", "original_audio"};
     SpeechRequest r;
     std::vector<std::pair<std::string, const JsonValue *>> text;
     for (const auto & [name, value] : json.members) {
@@ -109,7 +133,7 @@ SpeechRequest read_speech_request(const std::string & body, const std::string & 
                 throw ApiError{400, std::string(e.what()) + ".", name, "invalid_type"};
             }
         } else {
-            throw unknown_member(name, "model, input, response_format, stream_format and the options " + option_names());
+            throw unknown_member(name, "model, input, response_format, stream_format, original_audio and the options " + option_names());
         }
     }
     const auto member = [&](const std::string & name) -> const std::string * {
@@ -133,6 +157,11 @@ SpeechRequest read_speech_request(const std::string & body, const std::string & 
                        "unsupported_value"};
     }
     r.sse = stream_format == "sse";
+    if (const std::string * audio = member("original_audio")) {
+        const Wav wav = original_wav(*audio);
+        r.original_audio = wav.mono();
+        r.original_sample_rate = wav.sample_rate;
+    }
     if (r.sse && r.format != "pcm") {
         throw ApiError{400, "stream_format \"sse\" carries \"pcm\" audio; give \"response_format\": \"pcm\" with it.", "response_format",
                        "unsupported_value"};

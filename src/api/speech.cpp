@@ -169,6 +169,13 @@ const OptionName vocabulary[] = {
     {"speak_first", SPEECH_TYPE_BOOL},
     {"chunk_size_ms", SPEECH_TYPE_INT},
     {"transcript_mode", SPEECH_TYPE_STRING},
+    {"voice_caption", SPEECH_TYPE_STRING},
+    {"cfg_scale_voice_caption", SPEECH_TYPE_FLOAT},
+    {"cfg_min_t_voice_caption", SPEECH_TYPE_FLOAT},
+    {"cfg_min_t_instructions", SPEECH_TYPE_FLOAT},
+    {"cfg_scale_tag", SPEECH_TYPE_FLOAT},
+    {"cfg_min_t_tag", SPEECH_TYPE_FLOAT},
+    {"original_text", SPEECH_TYPE_STRING},
 };
 constexpr size_t kOptions = sizeof vocabulary / sizeof vocabulary[0];
 
@@ -203,7 +210,7 @@ ggml_backend_dev_t device_at(size_t index) {
 
 }  // namespace
 
-speech_stop Engine::speak(const std::string &, const RequestValues &, Run &) {
+speech_stop Engine::speak(const std::string &, const std::vector<float> &, const RequestValues &, Run &) {
     throw std::logic_error("the family's engine does not speak, though the table of families says it does");
 }
 

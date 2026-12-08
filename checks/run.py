@@ -92,6 +92,7 @@ class Model:
         # general.source.url names the revision, as https://huggingface.co/<repository>/tree/<revision>.
         self.revision = keys.get("general.source.url", "").rstrip("/").rsplit("/", 1)[-1]
         self.captions = bool(keys.get("irodori-tts.caption_condition"))
+        self.normalizer = keys.get("irodori-tts.text.normalizer")
 
     def label(self):
         return f"{self.name} {self.type}"
@@ -244,7 +245,9 @@ def decoder_text(dumps, ctx):
 
 
 def irodori_tts(model, devices, ctx):
-    out = os.path.join(ctx.reference, "irodori-tts", "out")
+    # v5's official code reads no checkpoint of v4, so its dumps are in a folder of their own.
+    folder = "irodori-tts-v5" if model.normalizer == "v5" else "irodori-tts"
+    out = os.path.join(ctx.reference, folder, "out")
     if not os.path.isdir(out):
         return [missing("irodori-tts", model.label(), out)]
     runs = [Run("irodori-window-check", [], None, "")] if model is ctx.first.get("irodori-tts") else []

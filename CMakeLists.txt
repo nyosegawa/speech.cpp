@@ -77,6 +77,7 @@ add_library(speechcommon STATIC
     src/common/expert-placement.cpp
     src/common/sampling.cpp
     src/common/sentence-segments.cpp
+    src/common/text-cuts.cpp
     src/common/python-round.cpp
     src/common/log.cpp
     src/common/qwen3-decoder.cpp
@@ -147,7 +148,7 @@ speech_family(irodori-tts
     src/families/irodori-tts/loudness.cpp
     src/families/irodori-tts/codec.cpp
     src/families/irodori-tts/reference.cpp
-    src/families/irodori-tts/speaker-encoder.cpp
+    src/families/irodori-tts/latent-encoder.cpp
     src/families/irodori-tts/duration.cpp
     src/families/irodori-tts/dit.cpp
     src/families/irodori-tts/sampler.cpp

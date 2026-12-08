@@ -1,9 +1,12 @@
 // Checks the whole synthesis of Irodori-TTS against the official runtime: for every dump of
-// reference/irodori-tts/dump.py made with the same model, the dump's text spoken in the voice of the dump's
-// reference latent, of its embedding, or without a reference, from the dump's noise and with its request's length,
-// steps, guidance and cut at the tail, against the audio the official synthesize() returned, the cut at the tail
-// included. The DiT attends as it chooses on the device, or as the last argument forces it, so that both attentions are
-// checked on a GPU.
+// reference/irodori-tts/dump.py or reference/irodori-tts-v5/dump.py made with the same model, the dump's text spoken in
+// the voice of the dump's reference latent, of its embedding, or without a reference, with its captions, from the
+// dump's noise and with its request's length, steps, guidance and cut at the tail, against the audio the official
+// synthesize() returned, the cut at the tail included. A continuation goes on from the latent of the audio it follows,
+// and its length is the official's in fixed seconds: the port predicts a continuation's length from the original text
+// and the text together, where the runtime reads the text alone, and irodori-condition-check checks the predictor on
+// the runtime's tokens. The DiT attends as it chooses on the device, or as the last argument forces it, so that both
+// attentions are checked on a GPU.
 //
 // usage: irodori-synthesis-check <model.gguf> <reference out dir> [gpu|cpu|device name] [flash|products]
 
@@ -83,10 +86,18 @@ int main(int argc, char ** argv) {
             const Npy official = read_npy(d.file("audio.npy").u8string());
             Request r;
             r.text = d.text();
-            r.caption = d.instructions();
+            const bool v5 = synth.has_style();
+            r.caption = v5 ? d.voice_caption() : d.instructions();
+            if (v5) r.style = d.instructions();
             r.steps = (int) d.number("steps", 0);
             r.length = d.length();
-            if (!meanflow) r.guidance = d.guidance(synth.default_guidance());
+            r.original_text = d.original_text();
+            if (!r.original_text.empty()) {
+                r.history = read_npy(d.file("continuation_latent.npy").u8string()).f32;
+                const Codec & codec = synth.codec();
+                r.length.seconds = d.number("latent_frames", 0) * codec.hop() / codec.sample_rate();
+            }
+            if (!meanflow) r.guidance = d.guidance(synth.default_guidance(), v5);
             r.tail = d.tail(synth.default_tail());
             r.noise = read_npy(d.file("noise.npy").u8string()).f32;
             if (d.has("speaker_noise.npy")) r.speaker_noise = read_npy(d.file("speaker_noise.npy").u8string()).f32;
