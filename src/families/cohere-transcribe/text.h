@@ -24,15 +24,18 @@ public:
     std::string decode(const std::vector<int32_t> & ids) const;
 
     /**
-     * The texts of the chunks of one audio joined: the empty ones left out, without a separator for a language of
-     * output.unspaced_languages, or for an undetected language (`language` none) whose joined text is written mostly in
-     * the characters of output.unspaced_ranges, and with a space otherwise. `language` is a code of general.languages.
+     * The texts of the chunks of one audio joined: the empty ones left out, without a separator where the joined text is
+     * unspaced(), and with a space otherwise. `language` is a code of general.languages.
      */
     std::string join(const std::vector<std::string> & texts, const std::optional<std::string> & language) const;
 
+    /**
+     * Whether `text` is written without spaces: in a language of output.unspaced_languages, or, for an undetected
+     * language (`language` none), with most of its letters in output.unspaced_ranges (_is_chinese_or_japanese_script()).
+     */
+    bool unspaced(const std::string & text, const std::optional<std::string> & language) const;
+
 private:
-    /** Whether most of the letters of `text` lie in output.unspaced_ranges (_is_chinese_or_japanese_script()). */
-    bool unspaced_script(const std::string & text) const;
 
     std::vector<std::string> tokens_;
     std::vector<bool> special_;

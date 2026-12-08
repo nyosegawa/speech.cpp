@@ -182,6 +182,8 @@ speech_family(cohere-transcribe
     src/families/cohere-transcribe/encoder.cpp
     src/families/cohere-transcribe/decoder.cpp
     src/families/cohere-transcribe/text.cpp
+    src/families/cohere-transcribe/tokenizer.cpp
+    src/families/cohere-transcribe/words.cpp
     src/families/cohere-transcribe/split.cpp
     src/families/cohere-transcribe/recognizer.cpp
 )
@@ -580,7 +582,7 @@ foreach(stage vocabulary words streaming)
 endforeach()
 
 # The checks of Cohere Transcribe's stages, which read each dump's meta.json with the JSON reader of `speech`.
-foreach(stage frontend encoder decoder)
+foreach(stage frontend encoder decoder text)
     add_executable(cohere-transcribe-${stage}-check checks/cohere-transcribe/cohere-transcribe-${stage}-check.cpp tools/common/json-reader.cpp)
     target_include_directories(cohere-transcribe-${stage}-check PRIVATE checks checks/cohere-transcribe tools/common)
     target_link_libraries(cohere-transcribe-${stage}-check PRIVATE coheretranscribe)

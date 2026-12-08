@@ -88,7 +88,8 @@ std::string Text::decode(const std::vector<int32_t> & ids) const {
     return python_strip(text);
 }
 
-bool Text::unspaced_script(const std::string & text) const {
+bool Text::unspaced(const std::string & text, const std::optional<std::string> & language) const {
+    if (language) return std::find(unspaced_languages_.begin(), unspaced_languages_.end(), *language) != unspaced_languages_.end();
     size_t letters = 0, unspaced = 0;
     for (uint32_t cp : decode_utf8(text).value_or(std::vector<uint32_t>{})) {
         if (!unicode_letter(cp)) continue;
@@ -113,10 +114,8 @@ std::string Text::join(const std::vector<std::string> & texts, const std::option
         for (size_t i = 0; i < parts.size(); i++) out += (i ? separator : "") + parts[i];
         return out;
     };
-    const std::string unspaced = joined("");
-    const bool no_space = language ? std::find(unspaced_languages_.begin(), unspaced_languages_.end(), *language) != unspaced_languages_.end()
-                                   : unspaced_script(unspaced);
-    return no_space ? unspaced : joined(" ");
+    const std::string together = joined("");
+    return unspaced(together, language) ? together : joined(" ");
 }
 
 }  // namespace cohere_transcribe

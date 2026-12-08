@@ -345,6 +345,10 @@ void ModelFile::upgrade_str(const std::string & key, const std::string & value) 
     gguf_set_val_str(gguf_.get(), key.c_str(), value.c_str());
 }
 
+void ModelFile::upgrade_u8_array(const std::string & key, const std::vector<uint8_t> & values) {
+    gguf_set_arr_data(gguf_.get(), key.c_str(), GGUF_TYPE_UINT8, values.data(), values.size());
+}
+
 void ModelFile::upgrade_i32_array(const std::string & key, const std::vector<int32_t> & values) {
     gguf_set_arr_data(gguf_.get(), key.c_str(), GGUF_TYPE_INT32, values.data(), values.size());
 }
