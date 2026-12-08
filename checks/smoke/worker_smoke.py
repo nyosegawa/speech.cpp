@@ -197,9 +197,15 @@ if irodori:
     expect_error({"type": "synthesize", "id": "e15", "text": "あ。", "voice": voice, "keep_tail": True, "tail_window_size": 5},
                  "invalid_argument", "tail_window_size")
     if "cfg_scale_text" in takes:
-        speak("g", text="はい。", steps=4, cfg_guidance_mode="joint", cfg_scale_text=4, cfg_scale_speaker=4, speaker_kv_scale=1.5)
-        expect_error({"type": "synthesize", "id": "e16", "text": "あ。", "voice": voice, "cfg_guidance_mode": "joint", "cfg_scale_text": 3,
-                      "cfg_scale_speaker": 5}, "invalid_argument", "cfg_guidance_mode")
+        modes = next(o["choices"] for o in info["options"] if o["name"] == "cfg_guidance_mode")
+        if "joint" in modes:
+            speak("g", text="はい。", steps=4, cfg_guidance_mode="joint", cfg_scale_text=4, cfg_scale_speaker=4, speaker_kv_scale=1.5)
+            expect_error({"type": "synthesize", "id": "e16", "text": "あ。", "voice": voice, "cfg_guidance_mode": "joint", "cfg_scale_text": 3,
+                          "cfg_scale_speaker": 5}, "invalid_argument", "cfg_guidance_mode")
+        else:
+            speak("g", text="はい。", steps=4, cfg_guidance_mode="alternating", cfg_scale_text=4, cfg_scale_speaker=4, speaker_kv_scale=1.5)
+            expect_error({"type": "synthesize", "id": "e16", "text": "あ。", "voice": voice, "cfg_guidance_mode": "joint"}, "out_of_range",
+                         "cfg_guidance_mode")
         # The largest scale the range takes, whose guidance overflows the float32, gives speech that is not finite, refused
         # naming no option.
         largest = next(o["maximum"] for o in info["options"] if o["name"] == "cfg_scale_text")
