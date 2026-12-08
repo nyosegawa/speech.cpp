@@ -85,16 +85,16 @@ RTFx the seconds of audio over the seconds they took, on FLEURS' Japanese test s
 
 | Model | Type | File | CER | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|
-| `cohere-transcribe-2.0` | F16 | 4.30 GB | 5.75% / 3.51% | 4.20 GiB | 4.15 GiB | 30.5 / 19.1 |
-| `cohere-transcribe-2.0` | Q8_0 | 2.29 GB | 5.73% / 3.50% | 2.33 GiB | 2.28 GiB | 37.4 / 18.8 |
-| `cohere-transcribe-2.0` | Q6_K | 1.78 GB | 5.77% / 3.51% | 1.85 GiB | 1.80 GiB | 36.9 / 12.6 |
-| `cohere-transcribe-2.0` | Q5_K | 1.49 GB | 5.75% / 3.52% | 1.59 GiB | 1.54 GiB | 37.1 / 16.0 |
-| `cohere-transcribe-2.0` | Q4_K | 1.22 GB | 5.77% / 3.54% | 1.33 GiB | 1.28 GiB | 40.5 / 14.7 |
-| `cohere-transcribe-2.0-nano` | F16 | 0.92 GB | 8.01% / 5.02% | 1.02 GiB | 0.98 GiB | 66.1 / 27.6 |
-| `cohere-transcribe-2.0-nano` | Q8_0 | 0.49 GB | 8.02% / 5.02% | 0.63 GiB | 0.59 GiB | 77.6 / 37.4 |
-| `cohere-transcribe-2.0-nano` | Q6_K | 0.38 GB | 7.75% / 4.75% | 0.52 GiB | 0.50 GiB | 76.9 / 28.3 |
-| `cohere-transcribe-2.0-nano` | Q5_K | 0.32 GB | 7.70% / 4.84% | 0.46 GiB | 0.44 GiB | 89.7 / 31.3 |
-| `cohere-transcribe-2.0-nano` | Q4_K | 0.27 GB | 8.76% / 5.72% | 0.41 GiB | 0.38 GiB | 95.7 / 23.4 |
+| `cohere-transcribe-2.0` | F16 | 4.30 GB | 5.75% / 3.51% | 4.21 GiB | 4.16 GiB | 37.5 / 13.1 |
+| `cohere-transcribe-2.0` | Q8_0 | 2.29 GB | 5.73% / 3.50% | 2.33 GiB | 2.29 GiB | 45.7 / 13.2 |
+| `cohere-transcribe-2.0` | Q6_K | 1.78 GB | 5.77% / 3.51% | 1.85 GiB | 1.81 GiB | 46.0 / 14.5 |
+| `cohere-transcribe-2.0` | Q5_K | 1.49 GB | 5.75% / 3.52% | 1.58 GiB | 1.54 GiB | 47.5 / 13.9 |
+| `cohere-transcribe-2.0` | Q4_K | 1.22 GB | 5.77% / 3.54% | 1.33 GiB | 1.29 GiB | 52.5 / 15.0 |
+| `cohere-transcribe-2.0-nano` | F16 | 0.92 GB | 8.01% / 5.02% | 1.02 GiB | 1.00 GiB | 79.9 / 35.9 |
+| `cohere-transcribe-2.0-nano` | Q8_0 | 0.49 GB | 8.02% / 5.02% | 0.63 GiB | 0.61 GiB | 104.0 / 37.2 |
+| `cohere-transcribe-2.0-nano` | Q6_K | 0.38 GB | 7.75% / 4.75% | 0.52 GiB | 0.50 GiB | 107.2 / 27.8 |
+| `cohere-transcribe-2.0-nano` | Q5_K | 0.32 GB | 7.70% / 4.84% | 0.46 GiB | 0.45 GiB | 112.4 / 37.0 |
+| `cohere-transcribe-2.0-nano` | Q4_K | 0.27 GB | 8.76% / 5.72% | 0.40 GiB | 0.40 GiB | 120.8 / 37.9 |
 
 ## Speed
 
@@ -102,10 +102,10 @@ speech-bench, on the 650 utterances of FLEURS' Japanese test split, one at a tim
 
 | Model | Device | p50 latency | p90 latency | RTFx |
 |---|---|---|---|---|
-| `cohere-transcribe-2.0` | Apple M5 | 0.233 s | 0.346 s | 37.4 |
-| `cohere-transcribe-2.0` | RTX 2080 | 0.344 s | 0.408 s | 18.8 |
-| `cohere-transcribe-2.0-nano` | Apple M5 | 0.117 s | 0.167 s | 77.6 |
-| `cohere-transcribe-2.0-nano` | RTX 2080 | 0.169 s | 0.221 s | 37.4 |
+| `cohere-transcribe-2.0` | Apple M5 | 0.187 s | 0.284 s | 45.7 |
+| `cohere-transcribe-2.0` | RTX 2080 | 0.325 s | 0.389 s | 13.2 |
+| `cohere-transcribe-2.0-nano` | Apple M5 | 0.085 s | 0.123 s | 104.0 |
+| `cohere-transcribe-2.0-nano` | RTX 2080 | 0.159 s | 0.215 s | 37.2 |
 
 On the same utterances, transformers' implementation on the M5's GPU in bfloat16 takes 0.493 s and 0.281 s at the p50,
 with RTFx 18.0 and 30.7, and a peak of 12.9 GiB and 8.6 GiB of memory.
