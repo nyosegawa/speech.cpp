@@ -12,7 +12,15 @@ chunks the feature extractor cut and the text, and for the audio and each chunk 
   (after the final norm) and chunk<k>.bridged.npy (projected to the decoder's width): the encoder's stages, its
   padding frames dropped;
 - chunk<k>.ids.npy: the decoder's prompt and the ids generate() wrote after it, the end token included;
-- chunk<k>.logits.npy [steps, vocab]: the logits of each id written, teacher-forced on the prompt and the ids before it.
+- chunk<k>.logits.npy [steps, vocab]: the logits of each id written, teacher-forced on the prompt and the ids before it;
+- chunk<k>.ctc_logits.npy [frames', classes] and chunk<k>.boundary_logits.npy [frames, 2]: the logits of the word
+  timestamp (CTC) head and of the word boundary head on the chunk's frames, which generate() returns with
+  return_alignment_logits=True.
+
+meta.json also holds, for each chunk, what align_word_timestamps() computes from its text: the words with their CTC
+labels, the label of each frame that torchaudio's forced_align() chose and the spans merge_tokens() made of them, each
+word's span on the spectrogram frames and its times from the CTC head alone, and its times with the word boundary head;
+and the timestamps align_word_timestamps() returns for the whole audio, with the chunks' times shifted as it shifts them.
 
 The official entry point runs once, processor.apply_transcription_request() and model.generate() as the model card
 calls them, with the stages captured by hooks; the logits are computed again from the captured encoder output and
@@ -26,6 +34,7 @@ import sys
 import numpy as np
 import soundfile as sf
 import torch
+from torchaudio.functional import forced_align, merge_tokens
 from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
 from pins import MODELS, snapshot
@@ -59,13 +68,52 @@ processor = AutoProcessor.from_pretrained(folder)
 model = AutoModelForSpeechSeq2Seq.from_pretrained(folder, dtype=torch.float32, attn_implementation="sdpa").eval()
 encoder = model.model.encoder
 layers = encoder.config.num_hidden_layers
-LAYERS = [0, layers // 2 - 1, layers - 1]
+heads = model.config.alignment_head_config
+LAYERS = sorted({0, layers // 2 - 1, layers - 1, heads.word_timestamp_layer, heads.word_boundary_layer})
 
 
 def clip(key):
     samples, rate = sf.read(os.path.join(folder, "tests", "audio", CLIP[key]), dtype="float32")
     assert rate == 16000 and samples.ndim == 1
     return samples
+
+
+def align(text, language, row, alignment_logits, attention_mask):
+    """
+    What CohereAsrV2Processor._align_row() computes for one chunk, step by step, checked to give what it gives: the
+    words with their labels, the path of forced_align(), the label spans, and the words' times from the CTC head and
+    with the word boundary head, in seconds from the chunk's start.
+    """
+    blank = processor.alignment_tokenizer.convert_tokens_to_ids(processor.word_start_token)
+    frames = -(-int(attention_mask[row].sum()) // processor.subsampling_factor)
+    words, labels, repeats = processor._alignment_targets(text, language)
+    out = {"words": [[w, l] for w, l in words], "split": None, "path": [], "spans": [], "ctc": [], "timed": [], "error": None}
+    expected = processor._align_row(text, language, row, alignment_logits, attention_mask)
+    if not labels:
+        assert expected == ([], [], None)
+        return out
+    split = next((parts for parts in (1, 2) if frames * parts >= len(labels) + repeats), None)
+    out["split"] = split
+    if split is None:
+        out["error"] = expected[2]
+        return out
+    log_probs = alignment_logits.word_timestamp_logits[row, :frames].detach().float().log_softmax(-1).cpu()
+    if split > 1:
+        log_probs = log_probs.repeat_interleave(split, dim=0)
+    path, scores = forced_align(log_probs[None], torch.tensor([labels]), blank=blank)
+    step = processor.subsampling_factor // split
+    spans = [(s.start * step, s.end * step) for s in merge_tokens(path[0], scores[0], blank=blank)]
+    hop = processor.feature_extractor.hop_length / processor.feature_extractor.sampling_rate
+    length = int(attention_mask[row].sum())
+    it = iter(spans)
+    for word, word_labels in words:
+        word_spans = [next(it) for _ in word_labels]
+        if word_spans:
+            out["ctc"].append([word, word_spans[0][0] * hop, min(word_spans[-1][1], length) * hop])
+    timed, error = processor._time_words(words, spans, [row], alignment_logits, attention_mask)
+    assert (timed, [], error) == expected, "the steps give other times than _align_row()"
+    out.update(path=path[0].tolist(), spans=spans, timed=[list(t) for t in timed], error=error)
+    return out
 
 
 captured = {}
@@ -91,7 +139,8 @@ for case in sys.argv[2:] or CASES:
     inputs = processor.apply_transcription_request(samples, language=spec["language"], transcript_mode=spec["transcript_mode"])
     chunk_index = inputs["audio_chunk_index"]
     captured.clear()
-    generated = model.generate(**inputs)
+    outputs = model.generate(**inputs, return_alignment_logits=True)
+    generated, alignment_logits = outputs.sequences, outputs.alignment_logits
     text = processor.decode(generated, skip_special_tokens=True, audio_chunk_index=chunk_index)[0]
     chunk_texts = processor.decode(generated, skip_special_tokens=True)
     np.save(os.path.join(out, "audio.npy"), samples)
@@ -128,8 +177,15 @@ for case in sys.argv[2:] or CASES:
         ).logits[0, n_prompt - 1:]
         assert logits.argmax(-1).tolist() == ids[n_prompt:], f"{case} chunk {k}: the teacher-forced logits give other ids"
         np.save(os.path.join(out, f"chunk{k}.logits.npy"), logits.numpy())
+        np.save(os.path.join(out, f"chunk{k}.ctc_logits.npy"), alignment_logits.word_timestamp_logits[k, :e].numpy())
+        np.save(os.path.join(out, f"chunk{k}.boundary_logits.npy"), alignment_logits.word_boundary_logits[k, :f].numpy())
         chunks.append({"feature_frames": f, "encoded_frames": e, "prompt": prompt[k].tolist(), "text": chunk_texts[k],
-                       "samples": None})
+                       "samples": None, "alignment": align(chunk_texts[k], spec["language"], k, alignment_logits, inputs["attention_mask"])})
+    timestamps = processor.align_word_timestamps(chunk_texts, alignment_logits, inputs["attention_mask"], language=spec["language"],
+                                                 audio_chunk_index=chunk_index)[0]
+    shifted = [w for c in chunks for w in c["alignment"]["timed"]]
+    assert len(shifted) == len(timestamps["chunks"]) and all(
+        w["text"] == t[0] for w, t in zip(timestamps["chunks"], shifted)), f"{case}: the words differ from align_word_timestamps()'s"
     # The feature extractor's chunks as sample ranges, computed as it computes them.
     extractor = processor.feature_extractor
     if len(chunk_index) > 1:
@@ -141,7 +197,9 @@ for case in sys.argv[2:] or CASES:
         chunks[0]["samples"] = [0, len(samples)]
     meta = {"model": name, "repository": pin["repository"], "revision": pin["revision"], "case": case,
             "language": spec["language"], "transcript_mode": spec["transcript_mode"], "clips": [CLIP[k] for k in spec["clips"]],
-            "sample_rate": 16000, "samples": len(samples), "layers": LAYERS, "chunks": chunks, "text": text}
+            "sample_rate": 16000, "samples": len(samples), "layers": LAYERS, "chunks": chunks, "text": text,
+            "timestamps": {"words": [[w["text"], *w["timestamp"]] for w in timestamps["chunks"]],
+                           "unaligned_words": timestamps["unaligned_words"], "alignment_error": timestamps["alignment_error"]}}
     with open(os.path.join(out, "meta.json"), "w") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
     print(case, len(samples) / 16000, "s,", len(chunks), "chunks:", text)
