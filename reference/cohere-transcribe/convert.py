@@ -2,13 +2,14 @@
 
 usage: uv run python convert.py <cohere-transcribe-2.0|cohere-transcribe-2.0-nano> <out dir>
 
-Writes cohere-transcribe-<size>-v2.0-F32.gguf, named under GGUF's naming convention, in layout 1: the feature
+Writes cohere-transcribe-<size>-v2.0-F32.gguf, named under GGUF's naming convention, in layout 2: the feature
 extractor's window and mel filterbank, the encoder's subsampling and conformer layers, the bridge to the decoder, the
-decoder with its tokenizer, the prompt's tokens and the decoding's limits, and the alignment heads with their
-tokenizer, with every constant the C++ reads and the model's identity in the GGUF specification's general keys. The
-constants come from the checkpoint's config.json, processor_config.json, generation_config.json and tokenizer files,
-and where it has none from transformers' cohere_asr_v2 (the feature extractor's guards, the languages written without
-spaces and the script test of an undetected language), pinned by uv.lock.
+decoder with its tokenizer, the prompt's tokens and the decoding's limits, the alignment heads with their tokenizer,
+each tokenizer's merges and character map, and the marks that end a segment of a timed transcript, with every
+constant the C++ reads and the model's identity in the GGUF specification's general keys. The constants come from the
+checkpoint's config.json, processor_config.json, generation_config.json and tokenizer files, and where it has none
+from transformers' cohere_asr_v2 (the feature extractor's guards, the languages written without spaces and the script
+test of an undetected language), pinned by uv.lock.
 
 The weights are read from transformers' model, which maps the checkpoint's names to its own, rather than from the
 checkpoint. The window and the filterbank are the feature extractor's, which transformers computes in float32 and uses
@@ -22,6 +23,7 @@ as the width and time as the height.
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -38,11 +40,26 @@ from pins import MODELS, snapshot
 ARCH = "cohere-transcribe"
 # Each layout this converter has written, with the first release of speech.cpp whose reader takes it; it writes the
 # last.
-RELEASES = {1: "0.13.0"}
+RELEASES = {1: "0.13.0", 2: "0.14.0"}
 LAYOUT = max(RELEASES)
 BASENAME = "cohere-transcribe"
 VERSION = "v2.0"
 LICENSE = "Apache-2.0"
+# speech.cpp's segments of a timed transcript, as reference/fastconformer's files cut them: NeMo's default segment
+# separators, which end a segment at the end of a word, and the marks that end one wherever they stand in the languages
+# the model writes without spaces.
+SEGMENT_SEPARATORS = [".", "?", "!"]
+SEGMENT_BREAKS = ["\u3002", "\uff1f", "\uff01"]
+# The alignment tokenizer's normalizer but for its character map, which tokenizer.cpp's normalize_alignment() runs.
+ALIGNMENT_NORMALIZERS = [
+    {"type": "Replace", "pattern": {"Regex": "[\\s\\x{1C}-\\x{1F}]+"}, "content": " "},
+    {"type": "Replace", "pattern": {"Regex": "(?<=[\\p{Nd}\\p{No}])\\x{066B}(?=[\\p{Nd}\\p{No}])"}, "content": "."},
+    {"type": "Replace", "pattern": {"Regex": "[[\\p{C}\\p{P}\\p{S}]&&[^.]]|\\.(?![\\p{Nd}\\p{No}])|(?<![\\p{Nd}\\p{No}])\\."}, "content": ""},
+    {"type": "Strip", "strip_left": True, "strip_right": True},
+    {"type": "Precompiled"},
+    {"type": "Prepend", "prepend": "\u2581"},
+    {"type": "Replace", "pattern": {"String": " "}, "content": "\u2581"},
+]
 
 parser = argparse.ArgumentParser()
 parser.add_argument("model", choices=sorted(MODELS))
@@ -74,6 +91,7 @@ assert not dec.attention_bias and not dec.mlp_bias and getattr(dec, "sliding_win
 assert enc.subsampling_conv_kernel_size == 3 and enc.subsampling_conv_stride == 2
 assert enc.feed_forward_residual_scale == 0.5 and model.config.tie_word_embeddings
 assert enc.hidden_size % enc.num_attention_heads == 0 and enc.num_mel_bins == extractor.feature_size
+assert head.hidden_act == "gelu" and processor.word_start_token == "\u2581"
 assert dec.num_attention_heads * dec.head_dim == dec.hidden_size
 assert generation.get("num_beams", 1) == 1 and not generation.get("do_sample", False)
 assert extractor.sampling_rate == 16000 and extractor.padding_value == 0.0
@@ -111,6 +129,19 @@ tokenizer_json = read_json("tokenizer.json")
 assert tokenizer_json["model"]["type"] == "BPE" and tokenizer_json["model"]["byte_fallback"]
 assert [d["type"] for d in tokenizer_json["decoder"]["decoders"]] == ["Replace", "ByteFallback", "Fuse", "Strip"]
 assert tokenizer_json["decoder"]["decoders"][3] == {"type": "Strip", "content": " ", "start": 1, "stop": 0}
+# words.cpp's tokenize(): the text split at the added tokens, all of them special, and each run between them normalized
+# by the character map, a "\u2581" before it and one for each space, then BPE with byte fallback.
+assert all(a["special"] for a in tokenizer_json["added_tokens"]) and sorted(a["id"] for a in tokenizer_json["added_tokens"]) == special_ids
+assert tokenizer_json["pre_tokenizer"] is None
+normalizers = tokenizer_json["normalizer"]["normalizers"]
+assert tokenizer_json["normalizer"]["type"] == "Sequence" and [n["type"] for n in normalizers] == ["Precompiled", "Prepend", "Replace"]
+assert normalizers[1:] == ALIGNMENT_NORMALIZERS[5:]
+charsmap = base64.b64decode(normalizers[0]["precompiled_charsmap"])
+assert all(f"<0x{b:02X}>" in vocab for b in range(256))
+merges = [m if isinstance(m, str) else " ".join(m) for m in tokenizer_json["model"]["merges"]]
+# The merges are the pairs of each token's two pieces, in the order of the token's id and then of the left piece's
+# length, from which the reader makes them for a file of layout 1.
+assert merges == [f"{t[:i]} {t[i:]}" for t in tokens for i in range(1, len(t)) if t[:i] in vocab and t[i:] in vocab]
 
 # The text of chunks is joined without spaces for these languages, and for an undetected language when most of its
 # letters lie in these ranges of code points, both inclusive (_is_chinese_or_japanese_char()).
@@ -120,9 +151,15 @@ body = source[source.index("def _is_chinese_or_japanese_char"):source.index("def
 ranges = [int(x, 16) for pair in re.findall(r"\(0x([0-9A-F]+) <= codepoint <= 0x([0-9A-F]+)\)", body) for x in pair]
 assert len(ranges) == 2 * 11 and all(processing_cohere_asr_v2._is_chinese_or_japanese_char(chr(c)) for c in ranges)
 
-# The alignment heads' tokenizer, which a timing of words would encode a text with, kept with the heads.
+# The alignment heads' tokenizer, which encodes the words to time.
 alignment = read_json("alignment_tokenizer/tokenizer.json")
 assert alignment["model"]["type"] == "BPE" and alignment["pre_tokenizer"] is None
+# The alignment tokenizer encodes the text of its special tokens as any other.
+assert processor.alignment_tokenizer.split_special_tokens
+alignment_normalizers = alignment["normalizer"]["normalizers"]
+assert alignment["normalizer"]["type"] == "Sequence" and [
+    {k: v for k, v in n.items() if k != "precompiled_charsmap"} for n in alignment_normalizers] == ALIGNMENT_NORMALIZERS
+alignment_charsmap = base64.b64decode(alignment_normalizers[4]["precompiled_charsmap"])
 alignment_vocab = alignment["model"]["vocab"]
 # The head's classes are its ids, some of which no piece has: those are written as empty pieces.
 alignment_tokens = [""] * head.vocab_size
@@ -202,6 +239,8 @@ w.add_int32(p + "generation.eos_id", generation["eos_token_id"])
 w.add_uint32(p + "generation.max_length", generation["max_length"])
 add_array(p + "tokenizer.tokens", tokens, GGUFValueType.STRING)
 add_array(p + "tokenizer.special_ids", special_ids, GGUFValueType.INT32)
+add_array(p + "tokenizer.merges", merges, GGUFValueType.STRING)
+add_array(p + "tokenizer.charsmap", charsmap, GGUFValueType.UINT8)
 add_array(p + "output.unspaced_languages", unspaced, GGUFValueType.STRING)
 add_array(p + "output.unspaced_ranges", ranges, GGUFValueType.INT32)
 w.add_uint32(p + "alignment.word_timestamp_layer", head.word_timestamp_layer)
@@ -209,11 +248,18 @@ w.add_uint32(p + "alignment.word_boundary_layer", head.word_boundary_layer)
 w.add_uint32(p + "alignment.kernel_size", head.kernel_size)
 add_array(p + "alignment.dilations", head.word_boundary_dilations, GGUFValueType.INT32)
 w.add_uint32(p + "alignment.window_frames", processor_config["word_boundary_window_frames"])
-w.add_float32(p + "alignment.penalty", processor_config["word_boundary_penalty"])
+# The official code computes with the penalty in float64.
+w.add_float64(p + "alignment.penalty", processor_config["word_boundary_penalty"])
 w.add_uint32(p + "alignment.min_duration_frames", processor_config["word_boundary_min_duration_frames"])
+# torch's GroupNorm, whose eps the head's config does not set.
+eps = {block.norm.eps for block in model.alignment_head.word_boundary_head.blocks}
+assert len(eps) == 1
+w.add_float32(p + "alignment.norm_eps", eps.pop())
 add_array(p + "alignment.tokenizer.tokens", alignment_tokens, GGUFValueType.STRING)
 add_array(p + "alignment.tokenizer.merges", alignment_merges, GGUFValueType.STRING)
-w.add_string(p + "alignment.tokenizer.normalizer", json.dumps(alignment["normalizer"], ensure_ascii=False))
+add_array(p + "alignment.tokenizer.charsmap", alignment_charsmap, GGUFValueType.UINT8)
+add_array(p + "segment.separators", SEGMENT_SEPARATORS, GGUFValueType.STRING)
+add_array(p + "segment.breaks", SEGMENT_BREAKS, GGUFValueType.STRING)
 
 
 def add(name, data):

@@ -351,9 +351,13 @@ def cohere_transcribe(model, devices, ctx):
         return [absent]
     # The cut of long audio and the features run on the host.
     runs = [Run("cohere-transcribe-frontend-check", [model.path, out], None, model.label())]
+    # The words and labels of texts run on the host.
+    texts = os.path.join(out, "texts.json")
+    runs += reading([texts], [Run("cohere-transcribe-text-check", [model.path, texts], None, model.label())])
     for device in devices:
         runs.append(runs_on(device, "cohere-transcribe-encoder-check", model, [out]))
         runs.append(runs_on(device, "cohere-transcribe-decoder-check", model, [out]))
+        runs.append(runs_on(device, "cohere-transcribe-alignment-check", model, [out]))
     return runs
 
 

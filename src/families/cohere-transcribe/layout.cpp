@@ -104,9 +104,11 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     const int timestamp_layer = m.size(p + "alignment.word_timestamp_layer"), boundary_layer = m.size(p + "alignment.word_boundary_layer");
     require(timestamp_layer < layers && boundary_layer < layers, m, "an alignment head reads a layer the encoder does not have");
     const int align_kernel = m.size(p + "alignment.kernel_size");
+    require(align_kernel % 2 == 1, m, "cohere-transcribe.alignment.kernel_size is not odd");
+    m.f32(p + "alignment.norm_eps");
     const size_t blocks = m.i32_array(p + "alignment.dilations").size();
     m.size(p + "alignment.window_frames");
-    m.f32(p + "alignment.penalty");
+    m.f64(p + "alignment.penalty");
     m.size(p + "alignment.min_duration_frames");
     const std::vector<std::string> align_tokens = m.str_array(p + "alignment.tokenizer.tokens");
     m.str_array(p + "alignment.tokenizer.merges");
@@ -201,11 +203,12 @@ std::vector<uint8_t> base64(const std::string & text, const ModelFile & m) {
 
 /**
  * Brings layout 1, the one before, up: layout 2 adds the main tokenizer's merges and character map, holds the alignment
- * tokenizer's character map in place of the JSON of its normalizer, and adds the marks that end a segment. Layout 1's
- * converter took the two checkpoints of Cohere Transcribe 2.0, whose values these are: the merges of each token's two
- * pieces, in the order of the token's id and then of the left piece's length in code points; one character map for both
- * tokenizers, in the normalizer whose JSON layout 1 holds; and NeMo's default segment separators and the breaks of
- * languages written without spaces.
+ * tokenizer's character map in place of the JSON of its normalizer, holds the word boundary penalty in float64, as the
+ * official code computes with it, and adds the eps of the word boundary head's GroupNorms and the marks that end a
+ * segment. Layout 1's converter took the two checkpoints of Cohere Transcribe 2.0, whose values these are: the merges
+ * of each token's two pieces, in the order of the token's id and then of the left piece's length in code points; one
+ * character map for both tokenizers, in the normalizer whose JSON layout 1 holds; the penalty of 0.05; the default eps
+ * of torch's GroupNorm; and NeMo's default segment separators and the breaks of languages written without spaces.
  */
 void upgrade(ModelFile & m) {
     const std::string p = "cohere-transcribe.";
@@ -235,6 +238,10 @@ void upgrade(ModelFile & m) {
         }
     }
     m.upgrade_str_array(p + "tokenizer.merges", merges);
+
+    require(m.f32(p + "alignment.penalty") == 0.05f, m, "cohere-transcribe.alignment.penalty is not the 0.05 of Cohere Transcribe 2.0");
+    m.upgrade_f64(p + "alignment.penalty", 0.05);
+    m.upgrade_f32(p + "alignment.norm_eps", 1e-5f);
 
     m.upgrade_str_array(p + "segment.separators", {".", "?", "!"});
     m.upgrade_str_array(p + "segment.breaks", {"\u3002", "\uFF1F", "\uFF01"});

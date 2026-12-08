@@ -77,6 +77,7 @@ add_library(speechcommon STATIC
     src/common/expert-placement.cpp
     src/common/sampling.cpp
     src/common/sentence-segments.cpp
+    src/common/python-round.cpp
     src/common/log.cpp
     src/common/qwen3-decoder.cpp
     src/common/qwen35-decoder.cpp
@@ -182,11 +183,17 @@ speech_family(cohere-transcribe
     src/families/cohere-transcribe/encoder.cpp
     src/families/cohere-transcribe/decoder.cpp
     src/families/cohere-transcribe/text.cpp
+    src/families/cohere-transcribe/heads.cpp
+    src/families/cohere-transcribe/alignment.cpp
     src/families/cohere-transcribe/tokenizer.cpp
     src/families/cohere-transcribe/words.cpp
     src/families/cohere-transcribe/split.cpp
     src/families/cohere-transcribe/recognizer.cpp
 )
+# The alignment computes as PyTorch and NumPy do, every product and sum rounded on its own.
+if(NOT MSVC)
+    set_source_files_properties(src/families/cohere-transcribe/alignment.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
 
 # Qwen3-ASR speech recognition (Qwen): the family.
 speech_family(qwen3-asr
@@ -582,7 +589,7 @@ foreach(stage vocabulary words streaming)
 endforeach()
 
 # The checks of Cohere Transcribe's stages, which read each dump's meta.json with the JSON reader of `speech`.
-foreach(stage frontend encoder decoder text)
+foreach(stage frontend encoder decoder text alignment)
     add_executable(cohere-transcribe-${stage}-check checks/cohere-transcribe/cohere-transcribe-${stage}-check.cpp tools/common/json-reader.cpp)
     target_include_directories(cohere-transcribe-${stage}-check PRIVATE checks checks/cohere-transcribe tools/common)
     target_link_libraries(cohere-transcribe-${stage}-check PRIVATE coheretranscribe)

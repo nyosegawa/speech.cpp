@@ -101,17 +101,26 @@ bool Text::unspaced(const std::string & text, const std::optional<std::string> &
     return 2 * unspaced > letters;
 }
 
-std::string Text::join(const std::vector<std::string> & texts, const std::optional<std::string> & language) const {
+std::string Text::join(const std::vector<std::string> & texts, const std::optional<std::string> & language, std::vector<size_t> * starts) const {
+    if (starts) starts->assign(texts.size(), 0);
     if (texts.size() == 1) return texts[0];
     // _reassemble_chunk_texts(): the texts that are not blank, the first stripped on the right and the others on both sides.
     std::vector<std::string> parts;
-    for (const std::string & t : texts) {
+    std::vector<size_t> owners, stripped;
+    for (size_t k = 0; k < texts.size(); k++) {
+        const std::string & t = texts[k];
         if (python_strip(t).empty()) continue;
         parts.push_back(parts.empty() ? python_rstrip(t) : python_strip(t));
+        owners.push_back(k);
+        stripped.push_back(parts.size() == 1 ? 0 : python_rstrip(t).size() - parts.back().size());
     }
     const auto joined = [&](const std::string & separator) {
         std::string out;
-        for (size_t i = 0; i < parts.size(); i++) out += (i ? separator : "") + parts[i];
+        for (size_t i = 0; i < parts.size(); i++) {
+            out += i ? separator : "";
+            if (starts) (*starts)[owners[i]] = out.size() - stripped[i];
+            out += parts[i];
+        }
         return out;
     };
     const std::string together = joined("");

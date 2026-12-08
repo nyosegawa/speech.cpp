@@ -28,11 +28,16 @@ struct CohereDump {
     Npy npy(const std::string & name) const { return read_npy((dir / (name + ".npy")).u8string()); }
 };
 
-inline CohereDump read_cohere_dump(const std::filesystem::path & dir) {
+/** The meta.json of the dump in `dir`. */
+inline JsonValue read_cohere_meta(const std::filesystem::path & dir) {
     std::ifstream f(dir / "meta.json", std::ios::binary);
     std::stringstream text;
     text << f.rdbuf();
-    const JsonValue meta = parse_json(text.str());
+    return parse_json(text.str());
+}
+
+inline CohereDump read_cohere_dump(const std::filesystem::path & dir) {
+    const JsonValue meta = read_cohere_meta(dir);
     CohereDump d;
     d.dir = dir;
     if (meta.member("language")->kind == JsonValue::Kind::String) d.language = meta.member("language")->text;

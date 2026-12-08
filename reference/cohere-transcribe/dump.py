@@ -177,8 +177,8 @@ for case in sys.argv[2:] or CASES:
         ).logits[0, n_prompt - 1:]
         assert logits.argmax(-1).tolist() == ids[n_prompt:], f"{case} chunk {k}: the teacher-forced logits give other ids"
         np.save(os.path.join(out, f"chunk{k}.logits.npy"), logits.numpy())
-        np.save(os.path.join(out, f"chunk{k}.ctc_logits.npy"), alignment_logits.word_timestamp_logits[k, :e].numpy())
-        np.save(os.path.join(out, f"chunk{k}.boundary_logits.npy"), alignment_logits.word_boundary_logits[k, :f].numpy())
+        np.save(os.path.join(out, f"chunk{k}.ctc_logits.npy"), np.ascontiguousarray(alignment_logits.word_timestamp_logits[k, :e].numpy()))
+        np.save(os.path.join(out, f"chunk{k}.boundary_logits.npy"), np.ascontiguousarray(alignment_logits.word_boundary_logits[k, :f].numpy()))
         chunks.append({"feature_frames": f, "encoded_frames": e, "prompt": prompt[k].tolist(), "text": chunk_texts[k],
                        "samples": None, "alignment": align(chunk_texts[k], spec["language"], k, alignment_logits, inputs["attention_mask"])})
     timestamps = processor.align_word_timestamps(chunk_texts, alignment_logits, inputs["attention_mask"], language=spec["language"],

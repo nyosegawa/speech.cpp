@@ -25,9 +25,11 @@ public:
 
     /**
      * The texts of the chunks of one audio joined: the empty ones left out, without a separator where the joined text is
-     * unspaced(), and with a space otherwise. `language` is a code of general.languages.
+     * unspaced(), and with a space otherwise. `language` is a code of general.languages. `starts`, when given, gets the byte
+     * of the joined text at which each text would start, its stripped spaces before it, for one that is not left out.
      */
-    std::string join(const std::vector<std::string> & texts, const std::optional<std::string> & language) const;
+    std::string join(const std::vector<std::string> & texts, const std::optional<std::string> & language,
+                     std::vector<size_t> * starts = nullptr) const;
 
     /**
      * Whether `text` is written without spaces: in a language of output.unspaced_languages, or, for an undetected
