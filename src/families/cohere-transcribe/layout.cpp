@@ -105,10 +105,12 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     require(timestamp_layer < layers && boundary_layer < layers, m, "an alignment head reads a layer the encoder does not have");
     const int align_kernel = m.size(p + "alignment.kernel_size");
     require(align_kernel % 2 == 1, m, "cohere-transcribe.alignment.kernel_size is not odd");
-    m.f32(p + "alignment.norm_eps");
+    const float align_eps = m.f32(p + "alignment.norm_eps");
+    require(align_eps >= 0 && std::isfinite(align_eps), m, "cohere-transcribe.alignment.norm_eps is out of range");
     const size_t blocks = m.i32_array(p + "alignment.dilations").size();
     m.size(p + "alignment.window_frames");
-    m.f64(p + "alignment.penalty");
+    const double penalty = m.f64(p + "alignment.penalty");
+    require(penalty >= 0 && std::isfinite(penalty), m, "cohere-transcribe.alignment.penalty is out of range");
     m.size(p + "alignment.min_duration_frames");
     const std::vector<std::string> align_tokens = m.str_array(p + "alignment.tokenizer.tokens");
     m.str_array(p + "alignment.tokenizer.merges");
