@@ -7,7 +7,7 @@ Aratako's Irodori-TTS models speak Japanese in the voice of a reference recordin
 | `irodori-tts-mf` | [Aratako/Irodori-TTS-v4.1-Small-MF](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-MF) | Japanese | `Irodori-TTS-866M-MF-v4.1-F16.gguf`, 1.92 GB |
 | `irodori-tts` | [Aratako/Irodori-TTS-v4.1-Small](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small) | Japanese | `Irodori-TTS-859M-v4.1-F16.gguf`, 1.91 GB |
 | `irodori-tts-large` | [Aratako/Irodori-TTS-v4-Large](https://huggingface.co/Aratako/Irodori-TTS-v4-Large) | Japanese | `Irodori-TTS-3.4B-v4-Q8_0.gguf`, 3.88 GB |
-| `irodori-tts-v5` | [Aratako/Irodori-TTS-v5-Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) | Japanese | `Irodori-TTS-1.3B-v5-F16.gguf`, 2.75 GB |
+| `irodori-tts-v5` | [Aratako/Irodori-TTS-v5-Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) | Japanese | `Irodori-TTS-1.3B-v5-Q8_0.gguf`, 1.66 GB |
 
 `irodori-tts-large`, whose text encoder is Google's T5Gemma 2, is under the
 [Gemma Terms of Use](https://ai.google.dev/gemma/terms); the others are under the MIT License.
@@ -175,7 +175,8 @@ model's default type, with seeds 1 and 2 (seed 1 for `irodori-tts-large`), as `q
 
 Each model comes in five types, and `NAME:TYPE` fetches one (`speech tts irodori-tts:q8_0`). The codec stays F32 in
 every type, so the files shrink less than other models'. `irodori-tts-large` fetches Q8_0, which sounds as F16 does in
-half the memory and leaves room on a GPU of 8 GB.
+half the memory and leaves room on a GPU of 8 GB, and `irodori-tts-v5` fetches Q8_0, which is heard as accurately as F16
+in two thirds of its memory.
 
 speech-bench's 20 Japanese sentences in a voice file of one reference with seed 1, `irodori-tts` and
 `irodori-tts-large` at 16 steps, on an Apple M5 with Metal and an RTX 2080 with Vulkan: the CER is of the speech as
