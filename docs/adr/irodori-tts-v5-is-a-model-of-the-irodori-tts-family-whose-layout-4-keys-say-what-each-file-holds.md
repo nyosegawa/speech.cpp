@@ -21,8 +21,9 @@ which the model card does not evaluate.
   follow from the keys.
 - **The upgrade gives a file of layouts 1 to 3 the keys of v4**, so v4's files are read as they are, and v4's converter
   writes layout 4 with the same keys.
-- **The options follow the file**: a v5 file declares `voice_caption`, `original_text`, the tags' scale and start, and
-  the guidance modes it has, and refuses `joint` as a mode it lacks. A v4 file declares none of these.
+- **The options follow the file**: a v5 file declares `voice_caption` where it holds the voice caption, and
+  `original_text`; an RF one, the tags' scale and start and the guidance modes it has, refusing `joint` as a mode it
+  lacks. A v4 file declares none of these.
 - **The tags' options are taken on a text without tags**, since a caller sets them once for every text, but they count
   as guidance only when the text the model reads has tags, as in the runtime.
 - **Voice files are shared** by v4 and v5, whose codec is the same.
