@@ -90,9 +90,9 @@ speech info irodori-tts-mf
   lines come without color or spinner.
 - Speed is given as RTFx: the seconds of audio over the seconds they took, so larger is faster.
 - On Windows the command line is read as UTF-8, and stdin and stdout are binary.
-- `speech --version` prints the release and the C API's version: `speech.cpp 0.15.0, C API 4.6`.
+- `speech --version` prints the release and the C API's version: `speech.cpp 0.16.0, C API 4.6`.
 - On a terminal, a subcommand says on stderr when a later release is out, once it ends (`speech serve` as it starts):
-  `speech: speech.cpp 0.15.1 is out (this is 0.15.0); run speech update to install it`. It asks github.com at most once a
+  `speech: speech.cpp 0.16.1 is out (this is 0.16.0); run speech update to install it`. It asks github.com at most once a
   day, and only when stderr is a terminal, so scripts and programs that start `speech` never make the request. The
   worker never asks. `SPEECH_NO_UPDATE_CHECK=1` turns it off.
 
@@ -520,8 +520,8 @@ exits with the installer's status. `--check` only says whether a later release i
 
 ```
 $ speech update
-speech.cpp 0.15.1 is out (this is 0.15.0); running the installer
-Downloading https://github.com/nyosegawa/speech.cpp/releases/download/v0.15.1/speech-0.15.1-macos-arm64-metal.zip
+speech.cpp 0.16.1 is out (this is 0.16.0); running the installer
+Downloading https://github.com/nyosegawa/speech.cpp/releases/download/v0.16.1/speech-0.16.1-macos-arm64-metal.zip
 ...
 ```
 
