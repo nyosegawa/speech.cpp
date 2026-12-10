@@ -25,7 +25,8 @@ TextEncoder::TextEncoder(const ModelFile & m) : m_(m) {
     layers_ = (int) m.u32("irodori-tts.text.num_layers");
     dim_ = (int) m.u32("irodori-tts.text.dim");
     max_tokens_ = (int) m.u32("irodori-tts.text.max_tokens");
-    own_caption_backbone_ = m.boolean("irodori-tts.caption_condition") && m.str("irodori-tts.caption.backbone") == "own";
+    own_caption_backbone_ = (m.boolean("irodori-tts.caption_condition") || m.boolean("irodori-tts.style_condition")) &&
+                            m.str("irodori-tts.caption.backbone") == "own";
     eps_ = m.f32("irodori-tts.text.norm_eps");
     norm_eps_ = m.f32("irodori-tts.norm_eps");
     theta_global_ = m.f32("irodori-tts.text.rope_theta_global");

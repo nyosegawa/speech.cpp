@@ -28,7 +28,7 @@ ARCH = "irodori-tts"
 P = f"{ARCH}."
 # Each layout the converters of Irodori-TTS have written, with the first release of speech.cpp whose reader takes it;
 # they write the last.
-RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.8.7", 4: "0.15.0"}
+RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.8.7", 4: "0.15.0", 5: "0.16.0"}
 LAYOUT = max(RELEASES)
 # The SPDX identifier of each license a model card names.
 LICENSES = {"mit": "MIT", "gemma": "gemma"}
@@ -53,6 +53,11 @@ class Writer:
 
     def add(self, out_name, data):
         self.w.add_tensor(out_name, np.ascontiguousarray(data, dtype=np.float32))
+
+    def leave_out(self, key):
+        """Counts the checkpoint's tensor `key` as converted without writing it, for weights the model never computes."""
+        assert key in self.checkpoint.keys(), key
+        self.converted.add(key)
 
     def check_converted(self):
         assert self.converted == set(self.checkpoint.keys()), sorted(set(self.checkpoint.keys()) - self.converted)

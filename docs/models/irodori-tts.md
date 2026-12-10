@@ -8,6 +8,7 @@ Aratako's Irodori-TTS models speak Japanese in the voice of a reference recordin
 | `irodori-tts` | [Aratako/Irodori-TTS-v4.1-Small](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small) | Japanese | `Irodori-TTS-859M-v4.1-F16.gguf`, 1.91 GB |
 | `irodori-tts-large` | [Aratako/Irodori-TTS-v4-Large](https://huggingface.co/Aratako/Irodori-TTS-v4-Large) | Japanese | `Irodori-TTS-3.4B-v4-Q8_0.gguf`, 3.88 GB |
 | `irodori-tts-v5` | [Aratako/Irodori-TTS-v5-Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) | Japanese | `Irodori-TTS-1.3B-v5-Q8_0.gguf`, 1.66 GB |
+| `irodori-tts-v5-mf` | [Aratako/Irodori-TTS-v5-Small-MF](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF) | Japanese | `Irodori-TTS-1.3B-MF-v5-Q8_0.gguf`, 1.65 GB |
 
 `irodori-tts-large`, whose text encoder is Google's T5Gemma 2, is under the
 [Gemma Terms of Use](https://ai.google.dev/gemma/terms); the others are under the MIT License.
@@ -22,6 +23,9 @@ speech tts irodori-tts-v5 --voice none --voice-caption "落ち着いた低い声
     "[calm, measured narration]明日の東京は晴れです。<whisper>ここだけの話ですが、</whisper>午後は少し暑くなりそうです。"
 # irodori-tts-v5: speech that continues out.wav, in its voice
 speech tts irodori-tts-v5 --voice none --original-audio out.wav --original-text "明日の東京は晴れです。" -o next.wav "夜には雨が降るでしょう。"
+# irodori-tts-v5-mf: v5 in 4 steps, in the voice of a recording
+speech tts irodori-tts-v5-mf --add-voice me=me.voice.gguf --voice me --instructions "明るく元気な話し方" -o out.wav \
+    "[cheerful, animated]おはようございます！今日も一日、よろしくお願いします。"
 ```
 
 ## What it does
@@ -33,6 +37,9 @@ speech tts irodori-tts-v5 --voice none --original-audio out.wav --original-text 
 - `irodori-tts-v5` samples as `irodori-tts` does, and adds tags written in the text, a voice described in words apart
   from the way of speaking, up to 60 s in one pass, and speech that continues a recording
   ([below](#irodori-tts-v5)). The first three models are v4.
+- `irodori-tts-v5-mf` is `irodori-tts-v5` sampled in 4 steps as `irodori-tts-mf` samples v4, with the guidance learned
+  into the model: it takes the tags, the way of speaking, a paragraph in one request and continuations as
+  `irodori-tts-v5` does, and neither a voice described in words (`voice_caption`) nor the guidance's settings.
 - It makes a whole sentence's speech at 48 kHz, its length predicted beforehand, and ends it where the model goes
   silent rather than at the predicted length.
 - Audio comes after the whole sentence is made, in windows: the first 0.48 s, then windows sized to stay ahead of
@@ -74,10 +81,12 @@ speech voice Irodori-TTS-859M-v4.1-F16.gguf my-speaker.speaker.safetensors my-sp
   words they apply to: `<whisper>`, `<emphasis>`, `<soft>`, `<fast>`, `<slow>`, `<stress>` and `<forceful>`, each closed
   as `</whisper>`. A text without tags tends to be read flatly, since most of the model's training text is tagged; one
   tag at the start already changes it. The model follows a tag more in some takes than in others: a seed may leave a
-  `<whisper>` half voiced, and a larger `cfg_scale_tag`, such as 8, makes the tags stronger.
+  `<whisper>` half voiced, and on `irodori-tts-v5` a larger `cfg_scale_tag`, such as 8, makes the tags stronger.
 - **Two descriptions in words.** `voice_caption` describes the voice of `voice none`, such as
   「落ち着いた低い声の中年男性」; a request with a reference takes its voice from the reference and refuses
   `voice_caption`. `instructions` describes the way of speaking, with any voice, such as 「明るく元気な話し方」.
+  `irodori-tts-v5-mf` takes `instructions` alone and refuses `voice_caption` with `unsupported`, since it was not
+  trained with voice captions: give it a reference, or make one with `irodori-tts-v5` and its `voice_caption`.
 - **A paragraph is one request.** Its first sentence is spoken alone, so that its audio comes after one sentence's
   sampling, and the rest is spoken as speech that continues it, in one pass up to 59 s and in pieces of at most
   30 s past that. A text is never cut inside a scoped tag. The text, with any `original_text`, may be up to 1024
@@ -85,8 +94,8 @@ speech voice Irodori-TTS-859M-v4.1-F16.gguf my-speaker.speaker.safetensors my-sp
 
 ### Continuing speech
 
-`irodori-tts-v5` continues a recording: given its audio and its words, it speaks the text in the same voice and way of
-speaking, as if the recording went on. A caller that speaks a conversation or a long document a part at a time gives
+`irodori-tts-v5` and `irodori-tts-v5-mf` continue a recording: given its audio and its words, they speak the text in the
+same voice and way of speaking, as if the recording went on. A caller that speaks a conversation or a long document a part at a time gives
 each request the speech before it.
 
 | Entry point | The recording | Its words |
@@ -121,13 +130,13 @@ and one without the other is refused.
 | `voice` | required | `none`, or a voice added since loading |
 | `language` | `auto` | `ja`; checked, not used |
 | `seed` | drawn | 0 to 2^53 - 1 |
-| `steps` | 4 (`irodori-tts-mf`), 40 (the others) | 1 or more |
-| `seconds` | none | 0.5 to 30 (60 for `irodori-tts-v5`): fixes the length instead of predicting it, and speaks the text in one pass |
+| `steps` | 4 (`irodori-tts-mf`, `irodori-tts-v5-mf`), 40 (the others) | 1 or more |
+| `seconds` | none | 0.5 to 30 (60 for `irodori-tts-v5` and `irodori-tts-v5-mf`): fixes the length instead of predicting it, and speaks the text in one pass |
 | `duration_scale` | 1 | above 0: multiplies the predicted length |
 | `speed` | 1 | 0.25 to 4: divides the length |
-| `instructions` | `""` | v4: the voice and the way of speaking in words, at most 512 tokens; `irodori-tts-v5`: the way of speaking, at most 256 tokens |
+| `instructions` | `""` | v4: the voice and the way of speaking in words, at most 512 tokens; v5: the way of speaking, at most 256 tokens |
 | `voice_caption` | `""` | `irodori-tts-v5`: the voice of `voice none` in words, at most 256 tokens |
-| `original_text` | `""` | `irodori-tts-v5`: the words of the recording the speech continues ([Continuing speech](#continuing-speech)) |
+| `original_text` | `""` | v5: the words of the recording the speech continues ([Continuing speech](#continuing-speech)) |
 | `keep_tail` | false | keep the whole length, rather than end where the speech goes silent |
 | `tail_window_size`, `tail_std_threshold`, `tail_mean_threshold` | 20, 0.05, 0.1 | how silence is found: this many frames with a spread and a mean under these |
 | `cfg_scale_text`, `cfg_scale_speaker`, `cfg_scale_instructions` | 3, 5, 3 (5 for `irodori-tts-v5`) | the guidance's scales; 0 turns that condition's guidance off |
@@ -142,8 +151,9 @@ and one without the other is refused.
 | `speaker_kv_scale` | 1 | above 1, the speech follows the voice more closely |
 | `speaker_kv_min_t`, `speaker_kv_max_layers` | 0.9, 12 (24 for `irodori-tts-large`) | the steps and layers that `speaker_kv_scale` applies to |
 
-`irodori-tts-mf` takes the options down to `tail_mean_threshold`; the options from `cfg_scale_text` on are the
-runtime's sampling settings, which only `irodori-tts`, `irodori-tts-large` and `irodori-tts-v5` take. `speech info` shows each option's
+`irodori-tts-mf` and `irodori-tts-v5-mf` take the options down to `tail_mean_threshold`; the options from
+`cfg_scale_text` on are the runtime's sampling settings, which only `irodori-tts`, `irodori-tts-large` and
+`irodori-tts-v5` take. `speech info` shows each option's
 range. A request whose options contradict each other, or set one that another leaves without effect, is refused before
 any work, naming the option: `seconds` with `duration_scale`, for example, or the guidance's settings with both scales
 at 0.

@@ -120,10 +120,10 @@ speech tts MODEL -o FILE|- [options] [TEXT]
   ([models.md](models.md#voices)).
 - Irodori-TTS v4 speaks at most 30 s in one request, so a text of several sentences is spoken one sentence at a time,
   with a pause of 0.9 s between them. A sentence too long for one request is cut at its commas, or at its spaces; a run
-  of text with neither that is still too long fails. `irodori-tts-v5` speaks a text whole, its first sentence alone and
+  of text with neither that is still too long fails. Irodori-TTS v5 speaks a text whole, its first sentence alone and
   the rest continuing it. Qwen3-TTS speaks a text whole, up to 24565 tokens.
 - `--original-audio` and `--original-text` give the speech a text continues and its words, for a model that takes
-  `original_text` (`irodori-tts-v5`), so that the text keeps that speech's voice and way of speaking.
+  `original_text` (`irodori-tts-v5`, `irodori-tts-v5-mf`), so that the text keeps that speech's voice and way of speaking.
 - `--seed` applies to every text and every sentence. Without it, each text draws its own seed, which `-v` reports. The
   same seed gives the same audio on the same device.
 - A request that stops at `--max-seconds`, or at the longest speech the model makes (655 s for Qwen3-TTS), is reported
@@ -505,7 +505,7 @@ speech quantize MODEL OUT --type f16|q8_0|q6_k|q5_k|q4_k|iq4_nl
   ```
 
   The other converters are `reference/qwen3-tts/convert.py 0.6b|1.7b`, `reference/irodori-tts/convert.py mf|rf`,
-  `reference/fastconformer/convert.py <model name>` and `reference/nemotron-transcribe/convert.py`.
+  `reference/irodori-tts-v5/convert.py small|small-mf`, `reference/fastconformer/convert.py <model name>` and `reference/nemotron-transcribe/convert.py`.
 
 ## speech update
 

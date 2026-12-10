@@ -517,9 +517,10 @@ static int check_irodori_longest(speech_model * model, const speech_model_info *
 
 /**
  * v5's voice caption, tags and continuations: a voice caption gives the voice none another voice and is refused beside
- * a reference, a scale of what a request lacks is refused while the tags' scale is taken for a text without them, and a
- * request continues the audio it is given with its text, both or neither, at any rate. A file that continues no audio
- * refuses audio on a synthesis request.
+ * a reference, or is refused by what the file lacks where it holds no voice caption's encoder, as v5-Small-MF; an RF
+ * file refuses a scale of what a request lacks while it takes the tags' scale for a text without them; a text with tags
+ * speaks, and a request continues the audio it is given with its text, both or neither, at any rate. A file that
+ * continues no audio refuses audio on a synthesis request.
  */
 static int check_irodori_v5(speech_model * model, const speech_model_info * info, const char * voice) {
     int ok = 1;
@@ -534,34 +535,47 @@ static int check_irodori_v5(speech_model * model, const speech_model_info * info
         return ok ? 0 : 1;
     }
     const char * caption = "落ち着いた低い声の中年男性";
-    ok &= expect(speak(new_request(model, "はい、そうです。", "none", 3), &first, NULL, NULL), SPEECH_OK, NULL, "the voice none");
-    speech_request * r = new_request(model, "はい、そうです。", "none", 3);
-    speech_request_set_string(r, SPEECH_OPT_VOICE_CAPTION, caption);
-    ok &= expect(speak(r, &next, NULL, NULL), SPEECH_OK, NULL, "the voice none with a voice caption") && !same_audio(&first, &next);
-    r = new_request(model, "はい。", voice, 3);
-    speech_request_set_string(r, SPEECH_OPT_VOICE_CAPTION, caption);
-    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "voice_caption", "a voice caption with a reference");
-    r = new_request(model, "はい。", "none", 3);
-    speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_VOICE_CAPTION, 4);
-    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "cfg_scale_voice_caption", "a voice caption's scale without one");
-    r = new_request(model, "はい。", "none", 3);
-    speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_TAG, 3);
-    none.n = 0;
-    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "the tags' scale on a text without tags") && none.n > 0;
-    // The captions' and the tags' ranges start at 0.7 by default, past this cfg_max_t, and guide nothing here.
-    r = new_request(model, "はい。", "none", 3);
-    speech_request_set_float(r, SPEECH_OPT_CFG_MAX_T, 0.6);
-    none.n = 0;
-    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "a cfg_max_t before the ranges of conditions the request lacks") && none.n > 0;
-    r = new_request(model, "はい。", "none", 3);
-    speech_request_set_string(r, SPEECH_OPT_INSTRUCTIONS, "穏やかに");
-    speech_request_set_float(r, SPEECH_OPT_CFG_MAX_T, 0.6);
-    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "cfg_min_t_instructions",
-                 "a cfg_max_t before the range of instructions the request has");
+    speech_request * r = NULL;
+    if (speech_model_info_takes(info, SPEECH_OPT_VOICE_CAPTION)) {
+        ok &= expect(speak(new_request(model, "はい、そうです。", "none", 3), &first, NULL, NULL), SPEECH_OK, NULL, "the voice none");
+        r = new_request(model, "はい、そうです。", "none", 3);
+        speech_request_set_string(r, SPEECH_OPT_VOICE_CAPTION, caption);
+        ok &= expect(speak(r, &next, NULL, NULL), SPEECH_OK, NULL, "the voice none with a voice caption") && !same_audio(&first, &next);
+        r = new_request(model, "はい。", voice, 3);
+        speech_request_set_string(r, SPEECH_OPT_VOICE_CAPTION, caption);
+        ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "voice_caption", "a voice caption with a reference");
+    } else {
+        // A file without the voice caption's encoder refuses a caption naming what it lacks.
+        r = new_request(model, "はい。", "none", 3);
+        ok &= expect(speech_request_set_string(r, SPEECH_OPT_VOICE_CAPTION, caption), SPEECH_ERROR_UNSUPPORTED, "voice_caption",
+                     "a voice caption without its encoder") &&
+              strstr(speech_last_error(), "voice caption") != NULL;
+        speech_request_free(r);
+        if (ok) printf("a file without the voice caption's encoder refuses a voice caption: %s\n", speech_last_error());
+    }
+    if (speech_model_info_takes(info, SPEECH_OPT_CFG_SCALE_TAG)) {
+        r = new_request(model, "はい。", "none", 3);
+        speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_VOICE_CAPTION, 4);
+        ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "cfg_scale_voice_caption", "a voice caption's scale without one");
+        r = new_request(model, "はい。", "none", 3);
+        speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_TAG, 3);
+        none.n = 0;
+        ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "the tags' scale on a text without tags") && none.n > 0;
+        // The captions' and the tags' ranges start at 0.7 by default, past this cfg_max_t, and guide nothing here.
+        r = new_request(model, "はい。", "none", 3);
+        speech_request_set_float(r, SPEECH_OPT_CFG_MAX_T, 0.6);
+        none.n = 0;
+        ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "a cfg_max_t before the ranges of conditions the request lacks") && none.n > 0;
+        r = new_request(model, "はい。", "none", 3);
+        speech_request_set_string(r, SPEECH_OPT_INSTRUCTIONS, "穏やかに");
+        speech_request_set_float(r, SPEECH_OPT_CFG_MAX_T, 0.6);
+        ok &= expect(speak(r, &none, NULL, NULL), SPEECH_ERROR_INVALID_ARGUMENT, "cfg_min_t_instructions",
+                     "a cfg_max_t before the range of instructions the request has");
+    }
     r = new_request(model, "えっと、[laughs] <whisper>内緒の話</whisper>なんだけどね。", "none", 3);
-    speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_TAG, 3);
+    if (speech_model_info_takes(info, SPEECH_OPT_CFG_SCALE_TAG)) speech_request_set_float(r, SPEECH_OPT_CFG_SCALE_TAG, 3);
     none.n = 0;
-    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "a text with tags and their scale") && none.n > 0;
+    ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "a text with tags") && none.n > 0;
 
     // A continuation of the first request's audio, given at the model's rate and at 24 kHz.
     first.n = 0;

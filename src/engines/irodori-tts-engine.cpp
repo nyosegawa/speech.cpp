@@ -157,8 +157,9 @@ struct TokenCounter {
  * predicted length rather than max_seconds. An RF model takes the official runtime's guidance, schedule and scaling of
  * the speaker, which a MeanFlow model folded into its training or ignores and does not take. A v4 file with the caption's
  * encoder takes instructions, the runtime's caption, and an RF one the caption's scale. v5 takes a voice caption for the
- * voice none and instructions as its style caption, each with its scale and the start of its range, the scale and range
- * of the guidance by the tags, and the original text of the audio a request continues.
+ * voice none where its file holds the voice caption's encoder, and instructions as its style caption, each with its
+ * scale and the start of its range, the scale and range of the guidance by the tags, and the original text of the audio
+ * a request continues.
  */
 FamilyInfo describe_irodori_tts(const std::shared_ptr<const ModelFile> & file) {
     const ModelFile & m = *file;
@@ -182,8 +183,8 @@ FamilyInfo describe_irodori_tts(const std::shared_ptr<const ModelFile> & file) {
         {SPEECH_OPT_DURATION_SCALE, false, true, 1.0, 0, INFINITY, true},
         {SPEECH_OPT_STEPS, false, true, (int64_t) m.u32("irodori-tts.sampler.default_steps"), 1, (double) INT_MAX},
     };
-    const bool caption = m.boolean("irodori-tts.caption_condition");
-    if (caption) {
+    const bool caption = m.boolean("irodori-tts.caption_condition"), style = m.boolean("irodori-tts.style_condition");
+    if (caption || style) {
         info.options.push_back({SPEECH_OPT_INSTRUCTIONS, false, true, std::string()});
     } else {
         info.lacks.push_back({SPEECH_OPT_INSTRUCTIONS, "",
@@ -225,21 +226,24 @@ FamilyInfo describe_irodori_tts(const std::shared_ptr<const ModelFile> & file) {
             {SPEECH_OPT_SPEAKER_KV_MAX_LAYERS, false, true, layers, 1, (double) layers},
         });
     }
-    const bool style = m.boolean("irodori-tts.style_condition");
-    if (rf && caption) {
+    if (rf && (caption || style)) {
         info.options.push_back(
             float32({SPEECH_OPT_CFG_SCALE_INSTRUCTIONS, false, true, (double) m.f32(s + (style ? "cfg_style" : "cfg_caption")), 0, INFINITY}));
     }
-    if (style) {
+    if (style && caption) {
         info.options.push_back({SPEECH_OPT_VOICE_CAPTION, false, true, std::string()});
         if (rf) {
             info.options.insert(info.options.end(), {
                 float32({SPEECH_OPT_CFG_SCALE_VOICE_CAPTION, false, true, (double) m.f32(s + "cfg_caption"), 0, INFINITY}),
                 float32({SPEECH_OPT_CFG_MIN_T_VOICE_CAPTION, false, true, shortest_decimal(m.f32(s + "cfg_min_t_caption")), 0, 1}),
-                float32({SPEECH_OPT_CFG_MIN_T_INSTRUCTIONS, false, true, shortest_decimal(m.f32(s + "cfg_min_t_style")), 0, 1}),
             });
         }
+    } else if (style) {
+        info.lacks.push_back({SPEECH_OPT_VOICE_CAPTION, "",
+                              m.path() + " holds no encoder of the voice caption, which " + m.str("general.name") +
+                                  " was not trained with; choose the voice with a reference, or leave out voice_caption"});
     }
+    if (rf && style) info.options.push_back(float32({SPEECH_OPT_CFG_MIN_T_INSTRUCTIONS, false, true, shortest_decimal(m.f32(s + "cfg_min_t_style")), 0, 1}));
     if (rf && m.boolean("irodori-tts.text.tags")) {
         info.options.insert(info.options.end(), {
             float32({SPEECH_OPT_CFG_SCALE_TAG, false, true, (double) m.f32(s + "cfg_tag"), 0, INFINITY}),

@@ -162,7 +162,7 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
   [models/drama3.md](models/drama3.md#voices)).
 - **Requests.** `speech_request_new()` makes a request for one model. It takes a text (`speech_request_set_text()`) or
   audio (`speech_request_set_audio()`), and options through the setter of each option's type. A synthesis model that
-  continues speech, `irodori-tts-v5`, takes both: the audio it continues, with that audio's text as the option
+  continues speech, `irodori-tts-v5` or `irodori-tts-v5-mf`, takes both: the audio it continues, with that audio's text as the option
   `original_text` ([models/irodori-tts.md](models/irodori-tts.md#continuing-speech)). `speech_synthesize()`
   passes the audio to its callback as it is made, `speech_transcribe()` recognizes the whole audio at once,
   `speech_detect()` finds where someone speaks in it, `speech_diarize()` who speaks where, and `speech_enhance()` passes
@@ -421,7 +421,8 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | `language` | string | `auto` | every model but Silero VAD, Nemotron 3 Diarization and RE-USE, which take `auto` alone |
 | `seed` | int | none | Qwen3-TTS, Irodori-TTS, Drama 3, Haru |
 | `speed`, `seconds`, `duration_scale`, `steps` | float, float, float, int | 1, none, 1, none | Irodori-TTS |
-| `voice_caption`, `original_text` | string | `""` | `irodori-tts-v5` |
+| `voice_caption` | string | `""` | `irodori-tts-v5` |
+| `original_text` | string | `""` | `irodori-tts-v5`, `irodori-tts-v5-mf` |
 | `max_seconds` | float | none | Qwen3-TTS, Drama 3 (each chunk of a long text), Haru (a conversation) |
 | `timestamps` | bool | false | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options), [Cohere Transcribe](models/cohere-transcribe.md#options) |
 | `prompt` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options) |

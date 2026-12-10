@@ -104,7 +104,7 @@ A speech request is a JSON object:
 | `response_format` | `wav` (the default) or `pcm`. `mp3` (OpenAI's default), `opus`, `aac` and `flac` are refused |
 | `stream_format` | `audio` (the default) or `sse`, which needs `pcm` |
 | `speed`, `instructions` | OpenAI's members, as the options of the same names |
-| `original_audio` | a WAV file as base64: the speech that this speech continues, whose text `original_text` gives, for a model that takes `original_text` (`irodori-tts-v5`) |
+| `original_audio` | a WAV file as base64: the speech that this speech continues, whose text `original_text` gives, for a model that takes `original_text` (`irodori-tts-v5`, `irodori-tts-v5-mf`) |
 | any other option | every option of the vocabulary by its name ([c-api.md](c-api.md#options)), such as `language`, `seed`, `steps` or `temperature`, which the model checks |
 
 - A member speech.cpp does not take is refused rather than ignored, and so is `instructions` for a model that takes
@@ -115,7 +115,7 @@ A speech request is a JSON object:
   `speech tts` does ([cli.md](cli.md#speech-tts)), with the same voice, options and seed and a pause of 0.9 s between
   them. A `pcm` stream sends the first sentence's audio as soon as it is made. A run of text too long for one request,
   with no comma or space to cut it at, is refused (400, `param` `input`).
-- `irodori-tts-v5` speaks `input` whole: its first sentence alone, so that a `pcm` stream starts after it, and the rest as
+- Irodori-TTS v5 speaks `input` whole: its first sentence alone, so that a `pcm` stream starts after it, and the rest as
   speech that continues it.
 - Qwen3-TTS speaks `input` whole, up to 24565 tokens.
 

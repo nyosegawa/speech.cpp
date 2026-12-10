@@ -155,11 +155,16 @@ std::vector<float> decode_whole(Codec & codec, ggml_backend_t backend, const std
 }
 
 bool check_decoder(Codec & codec, ggml_backend_t backend, const std::string & model_path, const std::string & dir) {
-    const Npy xs = read_npy(dir + "/dit_x.npy");
-    const int frames = meta_int(dir, "latent_frames");
-    const size_t n = (size_t) frames * codec.latent_dim();
-    const std::vector<float> latent(xs.f32.end() - (ptrdiff_t) (xs.shape[1] * xs.shape[2]),
-                                    xs.f32.end() - (ptrdiff_t) (xs.shape[1] * xs.shape[2]) + (ptrdiff_t) n);
+    // v5's dumps save what the codec decodes, a continuation's last second of history before the new frames; v4's
+    // decode the last step's latent alone.
+    std::vector<float> latent;
+    if (std::filesystem::exists(std::filesystem::u8path(dir + "/decode_latent.npy"))) {
+        latent = read_npy(dir + "/decode_latent.npy").f32;
+    } else {
+        const Npy xs = read_npy(dir + "/dit_x.npy");
+        const size_t n = (size_t) meta_int(dir, "latent_frames") * codec.latent_dim();
+        latent.assign(xs.f32.end() - (ptrdiff_t) (xs.shape[1] * xs.shape[2]), xs.f32.end() - (ptrdiff_t) (xs.shape[1] * xs.shape[2]) + (ptrdiff_t) n);
+    }
     const Npy official = read_npy(dir + "/wav.npy");
     bool ok = true;
 

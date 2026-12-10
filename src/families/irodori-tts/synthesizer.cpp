@@ -186,7 +186,7 @@ Synthesizer::Checked Synthesizer::check(const Request & r, const Voice & voice) 
     // v4's caption is the request's instructions; v5's is its voice caption, and its style the instructions.
     const bool v5 = has_style();
     k.caption_option = v5 ? "voice_caption" : "instructions";
-    k.caption = caption_text(r.caption, normalizer_, v5 ? model_->str("irodori-tts.caption.prefix") : "", k.caption_option);
+    k.caption = caption_text(r.caption, normalizer_, v5 && has_caption() ? model_->str("irodori-tts.caption.prefix") : "", k.caption_option);
     if (!k.caption.empty() && !has_caption()) throw std::logic_error("a caption reached a file without the caption's encoder");
     if (!k.caption.empty() && v5 && k.reference) {
         throw Error(Fault::InvalidArgument, "a voice caption describes the voice of a request without a reference; give voice none or leave out voice_caption",

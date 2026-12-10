@@ -1,6 +1,7 @@
-"""Converts the pinned official Irodori-TTS v5-Small with its codec to the one GGUF file the C++ port reads.
+"""Converts the pinned official Irodori-TTS v5-Small or v5-Small-MF with its codec to the one GGUF file the C++ port
+reads.
 
-usage: uv run python convert.py small <out dir>
+usage: uv run python convert.py (small | small-mf) <out dir>
 
 Writes the model's file, named under GGUF's naming convention from its identity and the parameters of its tensors, in
 the layout of reference/irodori-tts/parts.py, which v4's converter shares: the tokenizer with v5's control tokens,
@@ -10,7 +11,9 @@ its tags, the DiT with the keys and values of every condition, and Semantic-DACV
 constant the C++ reads.
 
 The voice caption keeps the names of v4's caption (caption.*, the DiT's attn_k_caption), as the official model keeps
-caption_encoder and caption_norm for it, so that one reader serves both.
+caption_encoder and caption_norm for it, so that one reader serves both. v5-Small-MF was distilled without voice
+captions, which the official runtime refuses for it: its voice caption's projector, norm and DiT keys and values are
+the teacher's, never trained, and are left out with caption_condition false.
 """
 
 import argparse
@@ -26,7 +29,8 @@ from gguf import GGUFValueType
 from irodori_tts import codec as official_codec
 from irodori_tts import duration_predictor, generation, inference_runtime, request
 from irodori_tts import reference as official_reference
-from irodori_tts.checkpoint import InferenceDefaults
+from irodori_tts.checkpoint import (InferenceDefaults, meanflow_supports_voice_caption, read_export_header, read_inference_config,
+                                    read_v5_model_config, split_export_config)
 from irodori_tts.duration_units import bracket_code, scope_token_pairs
 from irodori_tts.guidance import CfgGuidance
 from irodori_tts.layers import precompute_freqs_cis
@@ -38,7 +42,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import parts  # noqa: E402
 from parts import LAYOUT, P, RELEASES  # noqa: E402
 
-NAMES = {"small": {"basename": "Irodori-TTS", "finetune": None, "version": "v5"}}
+# The finetune names the distillation, as v4.1-Small-MF's file does.
+NAMES = {"small": {"basename": "Irodori-TTS", "finetune": None, "version": "v5"},
+         "small-mf": {"basename": "Irodori-TTS", "finetune": "MF", "version": "v5"}}
 # The bounds of OpenAI's speed, as for v4 (reference/irodori-tts/convert.py says where they come from).
 MIN_SPEED, MAX_SPEED = 0.25, 4.0
 
@@ -52,6 +58,9 @@ pin = MODELS[args.model]
 model_dir = model_files(args.model)
 checkpoint = safe_open(os.path.join(model_dir, "model.safetensors"), "np")
 config = json.loads(checkpoint.metadata()["config_json"])
+# Whether the runtime takes a voice caption, decided as load_exported_checkpoint() reads the file's header.
+model_config, inference_config = split_export_config(read_export_header(os.path.join(model_dir, "model.safetensors"))[1])
+voice_caption = meanflow_supports_voice_caption(read_v5_model_config(model_config), read_inference_config(inference_config) or None)
 text_config = json.loads(checkpoint.metadata()["text_encoder_config_json"])
 assert text_config["model_type"] == "modernbert"
 assert config.get("text_encoder_type", "pretrained") == "pretrained" and config.get("pretrained_projector_type", "residual_mlp") == "residual_mlp"
@@ -136,10 +145,11 @@ w.add_bool(P + "duration.bracket_units", True)
 # writes it.
 caption_dim = int(config["caption_dim"])
 w.add_uint32(P + "caption.dim", caption_dim)
-w.add_bool(P + "caption_condition", True)
-w.add_uint32(P + "caption.max_tokens", int(limits.max_voice_len))
+w.add_bool(P + "caption_condition", voice_caption)
 w.add_string(P + "caption.backbone", "own")
-w.add_string(P + "caption.prefix", "Voice: ")
+if voice_caption:
+    w.add_uint32(P + "caption.max_tokens", int(limits.max_voice_len))
+    w.add_string(P + "caption.prefix", "Voice: ")
 assert 'name.title() + ": " + caption' in inspect.getsource(sys.modules["irodori_tts.tokenizer"].encode_text_conditions)
 w.add_bool(P + "style_condition", True)
 w.add_uint32(P + "style.max_tokens", int(limits.max_style_len))
@@ -205,8 +215,13 @@ parts.write_modernbert(out, "pretrained_text_backbone.backbone.", "text.", text_
 parts.write_modernbert(out, "pretrained_caption_backbone.backbone.", "caption.", text_config)
 parts.write_projector(out, "text_encoder.", "text.proj")
 out.add("text.norm", out.tensor("text_norm.weight"))
-parts.write_projector(out, "caption_encoder.", "caption.proj")
-out.add("caption.norm", out.tensor("caption_norm.weight"))
+if voice_caption:
+    parts.write_projector(out, "caption_encoder.", "caption.proj")
+    out.add("caption.norm", out.tensor("caption_norm.weight"))
+else:
+    for key in checkpoint.keys():
+        if key.startswith(("caption_encoder.", "caption_norm.")):
+            out.leave_out(key)
 parts.write_projector(out, "style_encoder.", "style.proj")
 out.add("style.norm", out.tensor("style_norm.weight"))
 
@@ -249,6 +264,9 @@ for i in range(int(config["num_layers"])):
     out.add(o + "attn_gate", out.tensor(a + "attention.gate.weight"))
     for x in ("k", "v"):
         for source, name in (("text", "text"), ("speaker", "speaker"), ("voice", "caption"), ("style", "style"), ("latent", "prefix")):
+            if source == "voice" and not voice_caption:
+                out.leave_out(a + f"attention.w{x}_{source}.weight")
+                continue
             out.add(o + f"attn_{x}_{name}", out.tensor(a + f"attention.w{x}_{source}.weight"))
     out.add(o + "q_norm", out.tensor(a + "attention.q_norm.weight"))
     out.add(o + "k_norm", out.tensor(a + "attention.k_norm.weight"))

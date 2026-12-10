@@ -56,7 +56,7 @@ run. A detection or diarization model is `unsupported`. A request option flag th
 | `type` | Members | Task | Answer |
 |---|---|---|---|
 | `synthesize` | `id`, `text`, option members | synthesis | `progress` and `chunk`s, then one terminal message |
-| `chunk` | `id`, `seq`, `pcm` | recognition, enhancement, dialogue, `irodori-tts-v5` | none of its own; it adds audio to request `id` |
+| `chunk` | `id`, `seq`, `pcm` | recognition, enhancement, dialogue, `irodori-tts-v5`, `irodori-tts-v5-mf` | none of its own; it adds audio to request `id` |
 | `transcribe` | `id`, `sample_rate`, option members | recognition | `progress`, then one terminal message |
 | `enhance` | `id`, `sample_rate`, option members | enhancement | `progress` and `chunk`s, then one terminal message |
 | `dialogue` | `id`, `sample_rate`, option members | dialogue | a `chunk` for each frame, then one terminal message |
@@ -160,7 +160,7 @@ out {"type":"cancelled","id":"a"}
   cut after its sentences, or after its commas, or at its spaces, and spoken in pieces as `speech tts` speaks it, with
   0.9 s of silence after each sentence. A text with no place to cut is refused, naming it. A cancel takes effect at the
   next sampler step or piece of audio.
-- **Irodori-TTS v5** (`irodori-tts-v5`) makes a text's first sentence before it passes any audio, then the rest as
+- **Irodori-TTS v5** (`irodori-tts-v5`, `irodori-tts-v5-mf`) makes a text's first sentence before it passes any audio, then the rest as
   speech that continues it, so a request may be a paragraph. It continues the speech of chunks sent before the
   `synthesize`. A cancel takes effect at the next sampler step or piece of audio.
 - **ReazonSpeech**, **Parakeet**, **Haas** and **Nemotron 3.5 ASR Streaming** recognize a request's audio at once. A

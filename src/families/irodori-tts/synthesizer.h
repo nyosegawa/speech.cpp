@@ -144,7 +144,7 @@ public:
     bool has_null_speaker() const { return model_->boolean("irodori-tts.duration.null_speaker"); }
     /** Whether the file holds the caption's encoder, which a request with a caption needs. */
     bool has_caption() const { return model_->boolean("irodori-tts.caption_condition"); }
-    /** Whether the file holds v5's style caption beside a voice caption. */
+    /** Whether the file holds v5's style caption, which v5-Small holds beside a voice caption and v5-Small-MF alone. */
     bool has_style() const { return model_->boolean("irodori-tts.style_condition"); }
     /** Whether the file holds the prefix encoder, which a continuation needs. */
     bool has_prefix() const { return model_->boolean("irodori-tts.prefix_condition"); }

@@ -1,12 +1,13 @@
 """Runs the official Irodori-TTS v5 on the CPU in float32 and saves the tensors the C++ port is checked against.
 
-usage: uv run python dump.py small <out dir> <text> (<reference.wav>... | --no-ref) [--seed n] [--steps n]
+usage: uv run python dump.py (small | small-mf) <out dir> <text> (<reference.wav>... | --no-ref) [--seed n] [--steps n]
                              [--seconds s | --duration-scale x] [--speed x]
                              [--original-text t (--continuation-wav f | --continuation-latent f.npy)] [request options]
 
-The model runs 40 Euler steps unless --steps says otherwise, with the runtime's default guidance (text 3, speaker 5,
+small runs 40 Euler steps unless --steps says otherwise, with the runtime's default guidance (text 3, speaker 5,
 voice 3, style 5 and tags 5, the first two while t >= 0.5 and the others while t >= 0.7), independent unless
---cfg-guidance-mode alternating.
+--cfg-guidance-mode alternating. small-mf runs 4 MeanFlow steps unless --steps says otherwise, without guidance, and
+takes none of the RF options or a voice caption, which the runtime would ignore or refuse.
 
 --seconds fixes the length and --duration-scale scales the predicted one; --speed is OpenAI's speed, which
 Irodori-TTS-Server divides both by. --no-ref speaks without a reference (speech.cpp's voice none). Several references
@@ -55,13 +56,14 @@ then recomputed from those inputs and asserted to give the same. Writes <out dir
   speaker_noise, speaker_uncond
                          with speaker_uncond_mode noise: the draw after it, and the branch without the speaker
   dit_t                  each step's time, [steps]
+  dit_delta              small-mf: each step's interval, [steps]
   dit_branches           the DiT output of each branch of the guided steps, one step after another, the branch with
                          every condition first, [rows, S, 32]; meta.json's "branches" names, step by step, the condition
                          each other branch leaves out (text, speaker, voice, style, or tag for the text without its tags)
   dit_velocity           the velocity of each step after guidance and rescaling, [steps, S, 32]
   dit_x                  the latent after each step, [steps, S, 32]
   dit_step0_blocks       each DiT block's output in the first step, [12, branches, S, 1280]
-  dit_cond               the timestep condition of each step, [steps, 3840]
+  dit_cond               the timestep condition of each step, its interval's added for small-mf, [steps, 3840]
   decode_latent          what the codec decodes: a continuation's last second of history, then the latent, [D, 32]
   codec_in, codec_conv_in, codec_block{0..3}
                          the decoder's stages on it
@@ -136,6 +138,8 @@ runtime = ir.InferenceRuntime.from_key(
 )
 model, codec = runtime.model, runtime.codec
 assert not runtime.watermarker.ready
+meanflow = runtime.is_meanflow
+assert not (meanflow and set(options) & set(RF_OPTIONS)), "a MeanFlow model takes no RF option, which the runtime ignores"
 saved = {}
 
 
@@ -346,7 +350,7 @@ if str(request.speaker_uncond_mode).strip().lower() == "noise" and bool(full.spe
     save("speaker_noise", speaker_noise[0])
     save("speaker_uncond", uncond[0])
 
-plan_guidance, _, _ = ir.resolve_guidance(request, is_meanflow=False, uses_speaker=bool(args.references), num_steps=len(steps))
+plan_guidance, _, _ = ir.resolve_guidance(request, is_meanflow=meanflow, uses_speaker=bool(args.references), num_steps=len(steps))
 times = [float(group[0][0][1][0]) for group in steps]
 scales = {name: float(getattr(plan_guidance, "scale_" + name)) for name in ("text", "speaker", "voice", "style")}
 tag_coefs = rf._tag_coefficients(plan_guidance, scales["text"] if scales["text"] > 0 else 0.0, times)
@@ -378,7 +382,12 @@ if branches:
     save("dit_branches", torch.cat(branches))
 save("dit_velocity", torch.cat(velocities))
 save("dit_x", torch.stack(xs))
-save("dit_cond", torch.stack([model._timestep_condition(torch.tensor([t]), None, torch.float32)[0, 0] for t in times]))
+deltas = [group[0][1].get("delta_t") for group in steps]
+assert all((delta is not None) == meanflow for delta in deltas)
+if meanflow:
+    save("dit_delta", torch.stack([delta[0] for delta in deltas]))
+save("dit_cond", torch.stack([model._timestep_condition(torch.tensor([t]), None if delta is None else delta[0:1], torch.float32)[0, 0]
+                              for t, delta in zip(times, deltas)]))
 blocks = []
 hooks = [b.register_forward_hook(lambda m, a, out: blocks.append(out)) for b in model.blocks]
 (a0, k0, out0) = steps[0][0]

@@ -10,6 +10,7 @@ _installed = json.loads(importlib.metadata.distribution("irodori-tts").read_text
 CODE = {"repository": _installed["url"], "commit": _installed["vcs_info"]["commit_id"]}
 MODELS = {
     "small": {"repository": "Aratako/Irodori-TTS-v5-Small", "revision": "c3d7e80b0a139367c55c366b1b66106fed10ba06"},
+    "small-mf": {"repository": "Aratako/Irodori-TTS-v5-Small-MF", "revision": "add78d8687cf8b99808ca79adf2212e1c3ee2aa6"},
 }
 CODEC = {"repository": "Aratako/Semantic-DACVAE-Japanese-32dim", "revision": "47376ee24834d7a05a48ebabfe3cde29b3c5e214"}
 

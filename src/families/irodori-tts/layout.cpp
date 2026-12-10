@@ -172,17 +172,17 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
         require(rate > 0 && std::isfinite(rate), m, "irodori-tts.duration.max_log_rate is not finite and above 0");
     }
     const int caption_dim = m.size(p + "caption.dim");
-    const bool caption = m.boolean(p + "caption_condition");
+    const bool caption = m.boolean(p + "caption_condition"), style = m.boolean(p + "style_condition");
     bool own_backbone = false;
-    if (caption) {
-        m.size(p + "caption.max_tokens");
+    if (caption || style) {
         own_backbone = m.one_of(p + "caption.backbone", {"text", "own"}) == "own";
         require(!own_backbone || !gemma, m, "irodori-tts.caption.backbone is own, which is ModernBERT-ja's, and the text's backbone is T5Gemma 2");
+    }
+    if (caption) {
+        m.size(p + "caption.max_tokens");
         m.str(p + "caption.prefix");
     }
-    const bool style = m.boolean(p + "style_condition");
     if (style) {
-        require(caption, m, "irodori-tts.style_condition is true without the caption condition, whose backbone the style shares");
         m.size(p + "style.max_tokens");
         m.str(p + "style.prefix");
     }
@@ -420,6 +420,9 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
  * of a latent left out, v4's normalization of the text without tags, the caption's modulation of the duration
  * predictor with its bias and null caption, no scopes or bracket units, a caption on the text's backbone without a
  * prefix, no style or preceding audio, and RF's guidance with the joint mode and one range for every condition.
+ *
+ * Layout 5 lets the style caption stand without the voice caption, which a layout 4 file holds whenever it holds the
+ * style, so a layout 4 file is read as it is.
  */
 void upgrade(ModelFile & m) {
     const std::string p = "irodori-tts.";
@@ -466,7 +469,7 @@ void voice_upgrade(ModelFile & m) {
 
 }  // namespace
 
-const Layout model_layout = {"irodori-tts", 4,
+const Layout model_layout = {"irodori-tts", 5,
                              "convert it again with reference/irodori-tts/convert.py, or reference/irodori-tts-v5/convert.py for v5, "
                              "or download it again from its Hugging Face repository",
                              model_tensors, upgrade};
