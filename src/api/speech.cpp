@@ -17,6 +17,7 @@
 #include "error.h"
 #include "fastconformer/layout.h"
 #include "haru/layout.h"
+#include "kanaria/layout.h"
 #include "irodori-tts/layout.h"
 #include "log.h"
 #include "quantize.h"
@@ -51,6 +52,9 @@ const Family families[] = {
 #endif
 #ifdef SPEECH_FAMILY_FASTCONFORMER
     {SPEECH_TASK_RECOGNITION, fastconformer::layout, describe_fastconformer, load_fastconformer, nullptr},
+#endif
+#ifdef SPEECH_FAMILY_KANARIA
+    {SPEECH_TASK_RECOGNITION, kanaria::layout, describe_kanaria, load_kanaria, nullptr},
 #endif
 #ifdef SPEECH_FAMILY_QWEN3_ASR
     {SPEECH_TASK_RECOGNITION, qwen3_asr::layout, describe_qwen3_asr, load_qwen3_asr, nullptr},

@@ -3,7 +3,8 @@ saves the tensors the C++ port is checked against.
 
 usage: uv run python dump.py <out dir> <audio.wav>...
 
-Each WAVE file, mono at 16 kHz and of 0.09 to 60 s, as the example takes it, goes to <out dir>/<file name without .wav>/.
+Each WAVE file, mono at 16 kHz and of 0.09 to 60 s, as the example takes it, goes to
+<out dir>/Kanaria-v1.0/<file name without .wav>/, the model's general.name.
 The features are the example's audio_features(), and the encoder's stages its graph's own values, which the dump adds
 to the graph's outputs; the encoder's output of that graph is asserted to be within rounding of the unmodified graph's,
 which encoded.npy holds. The greedy
@@ -12,13 +13,16 @@ recorded:
 
   audio            the samples as read, [N]
   features         the Kaldi filterbank features, [frames, 80]
+  convs            the frontend's convolutions with their SiLU, [channels, T50, mel bins]
+  convnext         the frontend's ConvNeXt block's output, [channels, T50, mel bins]
   frontend         the frontend's output after its norm, at 50 Hz, [T50, 192]
   stack<s>         the output of stack s after its norm, at its own rate, [Ts, width of s]
   stream<s>        the full-rate stream after stack s is combined into it, [T50, width of s]
   layers<s>        the stream inside stack s after each of its layers, before the stack's norm, [layers, Ts, width]
   downsampled      the stacks' output joined to full width and downsampled to 25 Hz, [T25, 768]
   lm_input         the language model branch's input, pooled to 12.5 Hz and projected, [T12, 384]
-  lm_layers        the branch's stream after its embedding norm and after each of its layers, [layers + 1, T12, 384]
+  lm_layers        the branch's stream after its embedding norm and after each of its layers, the last after the
+                   branch's final norm, [layers + 1, T12, 384]
   lm_output        the branch's output after its final norm and projection, [T12, 768]
   encoded          the encoder's output, [T25, 512]
   decoder_contexts the two tokens of each evaluation of the decoder, -1 for none, [n, 2]
@@ -100,7 +104,12 @@ while f"lm_branch.model.layers.{lm_layers}.mlp_norm.weight" in initializers:
 
 # The values each stage is, by the norms and projections around it. A SkipLayerNormalization's fourth output is the sum
 # of its input and skip, the stream after the layer whose output it adds.
-stages = {"frontend": [norm_output("encoder.frontend.norm.weight", 0)]}
+# The ConvNeXt block's depthwise convolution reads the masked output of the convolutions, and its residual adds the
+# second pointwise convolution to them.
+depthwise = [n for n in nodes if n.op_type == "Conv" and n.input[1] == "encoder.frontend.convnext_depthwise.weight"][0]
+pointwise = [n for n in nodes if n.op_type == "Conv" and n.input[1] == "encoder.frontend.convnext_pointwise2.weight"][0]
+stages = {"convs": [depthwise.input[0]], "convnext": [consumer_output(pointwise.output[0], "Add")],
+          "frontend": [norm_output("encoder.frontend.norm.weight", 0)]}
 for s, layers in enumerate(stacks):
     stages[f"stack{s}"] = [norm_output(f"encoder.stacks.{s}.norm.weight", 0)]
     after = [f"encoder.stacks.{s}.layers.{l + 1}.norm_ffn_pre.weight" for l in range(layers - 1)] + [f"encoder.stacks.{s}.norm.weight"]
@@ -113,9 +122,10 @@ for s, layers in enumerate(stacks):
 stages["lm_input"] = [producer(norm_output("lm_branch.model.embeddings.norm.weight", 0)).input[0]]
 stages["lm_layers"] = [norm_output("lm_branch.model.embeddings.norm.weight", 0)]
 for l in range(lm_layers):
-    # Each layer ends adding its feed-forward output to the stream that its mlp_norm read.
+    # Each layer ends adding its feed-forward output to the stream that its mlp_norm read; the last is taken after the
+    # final norm.
     stream_in = producer(norm_output(f"lm_branch.model.layers.{l}.mlp_norm.weight", 0)).input[0]
-    stages["lm_layers"].append(consumer_output(stream_in, "Add") if l + 1 < lm_layers else producer(norm_output("lm_branch.model.final_norm.weight", 0)).input[0])
+    stages["lm_layers"].append(consumer_output(stream_in, "Add") if l + 1 < lm_layers else norm_output("lm_branch.model.final_norm.weight", 0))
 output_proj = [n for n in nodes if n.op_type == "Add" and "lm_branch.output_proj.bias" in n.input]
 stages["lm_output"] = [output_proj[0].output[0]]
 # The encoder's projection reads the downsampled stacks' output plus the branch's output repeated to their rate.
@@ -187,7 +197,7 @@ for path in args.audio:
     samples, rate = soundfile.read(path, dtype="float32")
     assert rate == 16000 and samples.ndim == 1, f"{path} is not mono at 16 kHz"
     name = os.path.splitext(os.path.basename(path))[0]
-    out = os.path.join(args.out_dir, name)
+    out = os.path.join(args.out_dir, "Kanaria-v1.0", name)
     os.makedirs(out, exist_ok=True)
     features = example.audio_features(path)
     feeds = {"x": features[None], "x_lens": np.array([len(features)], dtype=np.int64)}

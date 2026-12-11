@@ -1,0 +1,82 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "encoder.h"
+#include "frontend.h"
+#include "model-file.h"
+#include "transducer.h"
+
+namespace kanaria {
+
+/** The decodings a request chooses from by the option decoding, the model card's first. */
+enum class DecodingKind { Greedy, Beam };
+
+/** What recognize() found: the decoding's tokens and their text. */
+struct Transcript {
+    Decoding decoding;
+    std::string text;
+};
+
+/** Kanaria v1.0 from audio to text on one backend. */
+class Recognizer {
+public:
+    Recognizer(const std::string & path, ggml_backend_t backend);
+    ~Recognizer();
+    Recognizer(const Recognizer &) = delete;
+    Recognizer & operator=(const Recognizer &) = delete;
+
+    /** The encoder's output for `samples`, mono at sample_rate(), [T, joint width] row-major. */
+    std::vector<float> encode(const std::vector<float> & samples);
+
+    /** The tokens of encode()'s output by `kind`, telling `progress` how far it has come. */
+    Decoding decode(const std::vector<float> & encoded, DecodingKind kind, const DecodingProgress & progress = {});
+
+    /** The text of `samples` by `kind`. */
+    Transcript recognize(const std::vector<float> & samples, DecodingKind kind = DecodingKind::Greedy);
+
+    /**
+     * The text of tokens as the model card's example writes it: the pieces joined, each "▁" a space, and the whitespace
+     * at either end removed as Python's str.strip() removes it.
+     */
+    std::string text(const std::vector<int32_t> & ids) const;
+
+    /** Each token's piece with each "▁" a space, which together are text() before its ends are stripped. */
+    std::vector<std::string> pieces(const std::vector<int32_t> & ids) const;
+
+    /** The text of each token as it stands in text(ids), which they make when joined. */
+    std::vector<std::string> token_texts(const std::vector<int32_t> & ids) const;
+
+    /** Where the segments of tokens end (segment_ends()), after a token whose text ends in kanaria.segment.breaks. */
+    std::vector<size_t> segment_ends(const std::vector<int32_t> & ids) const;
+
+    /** The seconds of encoder frame `frame`: the frame times kanaria.decoder.frame_ms. */
+    double seconds(int64_t frame) const;
+
+    /** The fewest and most samples a request takes: the example's limits on its feature frames. */
+    size_t min_samples() const;
+    size_t max_samples() const;
+
+    int sample_rate() const { return frontend_.sample_rate(); }
+    const ModelFile & model() const { return model_; }
+    const Frontend & frontend() const { return frontend_; }
+    const Encoder & encoder() const { return encoder_; }
+    const Transducer & transducer() const { return transducer_; }
+    ggml_backend_t backend() const { return backend_; }
+
+private:
+    ggml_backend_t backend_;
+    ModelFile model_;
+    Frontend frontend_;
+    Encoder encoder_;
+    Transducer transducer_;
+    std::unique_ptr<Decoder> decoder_;
+    std::vector<std::string> pieces_;
+    int frame_ms_;
+    ggml_gallocr_t allocr_;
+};
+
+}  // namespace kanaria

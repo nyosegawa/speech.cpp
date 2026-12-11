@@ -88,10 +88,9 @@ def linear(onnx_name, gguf_name):
     add(gguf_name + ".bias", constant(onnx_name + ".bias"))
 
 
-def norm(onnx_name, gguf_name, bias=True):
+def norm(onnx_name, gguf_name):
     add(gguf_name + ".weight", constant(onnx_name + ".weight"))
-    if bias:
-        add(gguf_name + ".bias", constant(onnx_name + ".bias"))
+    add(gguf_name + ".bias", constant(onnx_name + ".bias"))
 
 
 def norm_node(gamma):
@@ -175,7 +174,7 @@ w.add_float32("kanaria.frontend.energy_floor", float(np.finfo(np.float32).eps))
 w.add_uint32("kanaria.frontend.min_frames", 9)
 w.add_uint32("kanaria.frontend.max_frames", 6000)
 add("fe.window", window)
-add("fe.filterbank", filters.T)
+add("fe.filterbank", filters)
 
 # The frontend: three convolutions with SiLU, the second halving both axes and the third the mel axis alone, a ConvNeXt
 # block, and a linear layer over each frame's channels and mel bins, then a layer norm.
@@ -276,8 +275,9 @@ lm_layers = 0
 while f"lm_branch.model.layers.{lm_layers}.mlp_norm.weight" in constants:
     lm_layers += 1
 linear("lm_branch.input_proj", "lm.in")
-norm("lm_branch.model.embeddings.norm", "lm.embd_norm", bias=False)
-# The branch's MatMuls in the order of the graph, four to a layer: the attention's input and output, and the
+add("lm.embd_norm", constant("lm_branch.model.embeddings.norm.weight"))
+# The branch is ModernBERT-Ja-70M after its embeddings, under the names of src/common/modernbert.h. Its MatMuls, in the
+# order of the graph, four to a layer: the attention's input and output, and the
 # feed-forward layer's input and output.
 first = nodes.index(norm_node("lm_branch.model.embeddings.norm.weight"))
 last = nodes.index(norm_node("lm_branch.model.final_norm.weight"))
@@ -294,19 +294,19 @@ layer_global = [int(lm_rotary[2 * l].input[2] == "lm_branch.model.global_cos") f
 for l in range(lm_layers):
     a, o = f"lm_branch.model.layers.{l}.", f"lm.blk.{l}."
     if l > 0:
-        norm(a + "attn_norm", o + "attn_norm", bias=False)
+        add(o + "attn_norm", constant(a + "attn_norm.weight"))
     qkv, out, up, down = matrices[4 * l: 4 * l + 4]
     assert qkv.shape == (3 * lm_hidden, lm_hidden) and out.shape == (lm_hidden, lm_hidden) and down.shape[0] == lm_hidden
     for i, part in enumerate("qkv"):
         add(o + f"attn_{part}", qkv[i * lm_hidden:(i + 1) * lm_hidden])
     add(o + "attn_out", out)
-    norm(a + "mlp_norm", o + "ffn_norm", bias=False)
+    add(o + "ffn_norm", constant(a + "mlp_norm.weight"))
     # GeGLU: the GELU of the first half of the input projection, gating the second.
     half = up.shape[0] // 2
     add(o + "ffn_act", up[:half])
     add(o + "ffn_gate", up[half:])
     add(o + "ffn_down", down)
-norm("lm_branch.model.final_norm", "lm.final_norm", bias=False)
+add("lm.final_norm", constant("lm_branch.model.final_norm.weight"))
 linear("lm_branch.output_proj", "lm.out")
 linear("encoder.encoder_proj", "enc.proj")
 lm_theta_global = rope_theta(constant("lm_branch.model.global_cos"), constant("lm_branch.model.global_sin"), lm_head_width)
@@ -366,6 +366,9 @@ for line in open(pins.path("tokens"), encoding="utf-8").read().splitlines():
     pieces[int(index)] = piece
 assert sorted(pieces) == list(range(description["vocab_size"])) == list(range(join["output_linear.weight"].shape[0]))
 add_array("kanaria.tokenizer.tokens", [pieces[i] for i in range(len(pieces))], GGUFValueType.STRING)
+# speech.cpp's own segments of a recognition with times: they end after a token whose text ends in a mark that ends a
+# sentence, as those of FastConformer's Japanese models do; the model and its example give none.
+add_array("kanaria.segment.breaks", ["。", "？", "！", "?", "!"], GGUFValueType.STRING)
 
 # Every constant of the encoder's graph is written above, or is one the C++ computes: a scalar or shape of the graph's
 # arithmetic, the relative positions of the local attention, or one of the small index constants.
