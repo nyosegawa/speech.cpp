@@ -190,6 +190,7 @@ speech_synthesize(request, on_audio, NULL);   /* on_audio receives the samples a
 | `cohere-transcribe-2.0`, Q8_0 | 5.7% (3.5%) | 0.187 s / 0.325 s |
 | `cohere-transcribe-2.0-nano`, Q8_0 | 8.0% (5.0%) | 0.085 s / 0.159 s |
 | `klab-asr-v1.0`, Q8_0 | 6.1% (3.8%) | 0.035 s / 0.058 s |
+| `kanaria-v1.0`, Q8_0 | 6.4% (4.2%) | 0.051 s / 0.099 s |
 
 ## ドキュメント
 

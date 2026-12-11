@@ -373,7 +373,7 @@
       "repository": "sakasegawa/kanaria-GGUF",
       "type": "q8_0",
       "start": [],
-      "revision": "45114f2b6b350fb24e693a432085affdac7cf249",
+      "revision": "103355b7c8da4458d02a8df3b3bfd100b29196bf",
       "task": "recognition",
       "languages": ["ja"],
       "voice_files": false,
