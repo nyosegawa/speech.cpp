@@ -38,8 +38,13 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     require(frame <= n_fft && n_fft % 2 == 0, m, "kanaria.frontend.n_fft is odd or shorter than kanaria.frontend.frame_samples");
     m.f32(p + "frontend.preemphasis");
     m.f32(p + "frontend.energy_floor");
-    require(m.size(p + "frontend.min_frames") <= m.size(p + "frontend.max_frames"), m,
-            "kanaria.frontend.min_frames is more than kanaria.frontend.max_frames");
+    const int min_frames = m.size(p + "frontend.min_frames"), max_frames = m.size(p + "frontend.max_frames");
+    require(min_frames <= max_frames, m, "kanaria.frontend.min_frames is more than kanaria.frontend.max_frames");
+    const int chunk = m.size(p + "audio.chunk_samples"), search = m.size(p + "audio.split_search_samples");
+    m.size(p + "audio.split_window_samples");
+    // A chunk and the short last piece it may take must stay within the frames the example takes.
+    require(search <= chunk && (int64_t) chunk + (int64_t) min_frames * m.size(p + "frontend.hop_samples") <= (int64_t) max_frames * m.size(p + "frontend.hop_samples"),
+            m, "kanaria.audio.split_search_samples exceeds kanaria.audio.chunk_samples, or a chunk is longer than kanaria.frontend.max_frames");
 
     const int stacks = m.count(p + "encoder.num_stacks");
     const std::vector<int32_t> layers = m.i32_array(p + "encoder.stack_layers"), heads = m.i32_array(p + "encoder.stack_heads");

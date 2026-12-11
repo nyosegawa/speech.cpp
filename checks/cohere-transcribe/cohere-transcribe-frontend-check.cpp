@@ -13,7 +13,7 @@
 #include "ggml-cpu.h"
 #include "cohere-transcribe/frontend.h"
 #include "cohere-transcribe/layout.h"
-#include "cohere-transcribe/split.h"
+#include "energy-split.h"
 #include "compare.h"
 #include "dumps.h"
 
@@ -32,7 +32,7 @@ int main(int argc, char ** argv) {
         {
             const ModelFile model(args[1], backend, layout, [](const std::string & name) { return name.rfind("frontend.", 0) == 0; });
             const Frontend frontend(model);
-            const Splitter splitter(model);
+            const EnergySplitter splitter(model, "cohere-transcribe.");
             for (const auto & dir : cohere_dumps(args[2], model)) {
                 const CohereDump d = read_cohere_dump(dir);
                 const Npy samples = d.npy("audio");

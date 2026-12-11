@@ -81,6 +81,7 @@ add_library(speechcommon STATIC
     src/common/python-round.cpp
     src/common/log.cpp
     src/common/modernbert.cpp
+    src/common/energy-split.cpp
     src/common/qwen3-decoder.cpp
     src/common/qwen35-decoder.cpp
     src/common/qwen2-tokenizer.cpp
@@ -199,7 +200,6 @@ speech_family(cohere-transcribe
     src/families/cohere-transcribe/alignment.cpp
     src/families/cohere-transcribe/tokenizer.cpp
     src/families/cohere-transcribe/words.cpp
-    src/families/cohere-transcribe/split.cpp
     src/families/cohere-transcribe/recognizer.cpp
 )
 # The alignment computes as PyTorch and NumPy do, every product and sum rounded on its own.

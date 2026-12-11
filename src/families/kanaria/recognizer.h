@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "encoder.h"
+#include "energy-split.h"
 #include "frontend.h"
 #include "model-file.h"
 #include "transducer.h"
@@ -19,6 +20,16 @@ enum class DecodingKind { Greedy, Beam };
 struct Transcript {
     Decoding decoding;
     std::string text;
+};
+
+/** What transcribe() found: the text, and each token's text and the seconds of the frame it was emitted on. */
+struct Recognition {
+    std::string text;
+    std::vector<int32_t> ids;
+    std::vector<std::string> token_texts;
+    std::vector<double> starts;
+    /** The pieces the audio was cut into. */
+    size_t pieces = 0;
 };
 
 /** Kanaria v1.0 from audio to text on one backend. */
@@ -35,8 +46,20 @@ public:
     /** The tokens of encode()'s output by `kind`, telling `progress` how far it has come. */
     Decoding decode(const std::vector<float> & encoded, DecodingKind kind, const DecodingProgress & progress = {});
 
-    /** The text of `samples` by `kind`. */
+    /** The text of `samples`, at most a chunk long, by `kind`. */
     Transcript recognize(const std::vector<float> & samples, DecodingKind kind = DecodingKind::Greedy);
+
+    /**
+     * The bounds of the pieces `samples` is recognized in: the chunks of the file's EnergySplitter, a last chunk too
+     * short for the frontend joined to the one before it, so that no sample is left out.
+     */
+    std::vector<int64_t> pieces_of(const std::vector<float> & samples) const;
+
+    /**
+     * The text of `samples` of any length, each piece of pieces_of() recognized alone by `kind` and the texts joined
+     * without a space, as the model writes Japanese, telling `progress` how far it has come.
+     */
+    Recognition transcribe(const std::vector<float> & samples, DecodingKind kind, const DecodingProgress & progress = {});
 
     /**
      * The text of tokens as the model card's example writes it: the pieces joined, each "▁" a space, and the whitespace
@@ -50,8 +73,11 @@ public:
     /** The text of each token as it stands in text(ids), which they make when joined. */
     std::vector<std::string> token_texts(const std::vector<int32_t> & ids) const;
 
-    /** Where the segments of tokens end (segment_ends()), after a token whose text ends in kanaria.segment.breaks. */
-    std::vector<size_t> segment_ends(const std::vector<int32_t> & ids) const;
+    /**
+     * Where the segments of tokens `ids` with the texts `texts` end (segment_ends()), after a token whose text ends in
+     * kanaria.segment.breaks.
+     */
+    std::vector<size_t> segment_ends(const std::vector<int32_t> & ids, const std::vector<std::string> & texts) const;
 
     /** The seconds of encoder frame `frame`: the frame times kanaria.decoder.frame_ms. */
     double seconds(int64_t frame) const;
@@ -74,6 +100,7 @@ private:
     Encoder encoder_;
     Transducer transducer_;
     std::unique_ptr<Decoder> decoder_;
+    EnergySplitter splitter_;
     std::vector<std::string> pieces_;
     int frame_ms_;
     ggml_gallocr_t allocr_;

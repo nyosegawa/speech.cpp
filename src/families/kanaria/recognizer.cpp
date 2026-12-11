@@ -33,6 +33,7 @@ Recognizer::Recognizer(const std::string & path, ggml_backend_t backend)
       encoder_(model_),
       transducer_(model_),
       decoder_(std::make_unique<Decoder>(transducer_, backend)),
+      splitter_(model_, "kanaria."),
       pieces_(model_.str_array("kanaria.tokenizer.tokens")),
       frame_ms_((int) model_.u32("kanaria.decoder.frame_ms")),
       allocr_(ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend))) {
@@ -73,6 +74,39 @@ Transcript Recognizer::recognize(const std::vector<float> & samples, DecodingKin
     t.decoding = decode(encode(samples), kind);
     t.text = text(t.decoding.ids);
     return t;
+}
+
+std::vector<int64_t> Recognizer::pieces_of(const std::vector<float> & samples) const {
+    std::vector<int64_t> bounds = splitter_.bounds(samples);
+    if (bounds.size() > 2 && (size_t) (bounds.back() - bounds[bounds.size() - 2]) < min_samples()) bounds.erase(bounds.end() - 2);
+    return bounds;
+}
+
+Recognition Recognizer::transcribe(const std::vector<float> & samples, DecodingKind kind, const DecodingProgress & progress) {
+    const std::vector<int64_t> bounds = pieces_of(samples);
+    Recognition out;
+    out.pieces = bounds.size() - 1;
+    const double total = (double) samples.size();
+    for (size_t p = 0; p + 1 < bounds.size(); p++) {
+        const std::vector<float> piece(samples.begin() + (ptrdiff_t) bounds[p], samples.begin() + (ptrdiff_t) bounds[p + 1]);
+        const double first = (double) bounds[p] / total, share = (double) piece.size() / total;
+        // The encoder takes half of a piece's share of the progress, its decoding the other half.
+        if (progress && !progress(first)) break;
+        const std::vector<float> encoded = encode(piece);
+        if (progress && !progress(first + share / 2)) break;
+        bool stopped = false;
+        const Decoding d = decode(encoded, kind, [&](double done) { return !progress || (stopped = !progress(first + share * (0.5 + done / 2)), !stopped); });
+        if (stopped) break;
+        const std::vector<std::string> texts = token_texts(d.ids);
+        const double offset = (double) bounds[p] / sample_rate();
+        for (size_t i = 0; i < d.ids.size(); i++) {
+            out.ids.push_back(d.ids[i]);
+            out.token_texts.push_back(texts[i]);
+            out.starts.push_back(offset + seconds(d.frames[i]));
+        }
+        out.text += text(d.ids);
+    }
+    return out;
 }
 
 std::vector<std::string> Recognizer::pieces(const std::vector<int32_t> & ids) const {
@@ -117,8 +151,7 @@ std::vector<std::string> Recognizer::token_texts(const std::vector<int32_t> & id
     return out;
 }
 
-std::vector<size_t> Recognizer::segment_ends(const std::vector<int32_t> & ids) const {
-    const std::vector<std::string> texts = token_texts(ids);
+std::vector<size_t> Recognizer::segment_ends(const std::vector<int32_t> & ids, const std::vector<std::string> & texts) const {
     std::vector<bool> starts;
     for (size_t i = 0; i < ids.size(); i++) starts.push_back(i == 0 || pieces_.at((size_t) ids[i]).rfind(kSpaceSymbol, 0) == 0);
     return ::segment_ends(texts, starts, {}, model_.str_array("kanaria.segment.breaks"));

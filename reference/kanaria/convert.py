@@ -173,6 +173,15 @@ w.add_float32("kanaria.frontend.energy_floor", float(np.finfo(np.float32).eps))
 # The utterances the example takes, in feature frames: (samples + 80) // 160 from 9 to 6000, about 0.09 to 60 s.
 w.add_uint32("kanaria.frontend.min_frames", 9)
 w.add_uint32("kanaria.frontend.max_frames", 6000)
+# speech.cpp's cut of longer audio, which neither the example nor Parapper makes: chunks of at most 30 s, the longest
+# Parapper's offline transcription takes (MAX_OFFLINE_DURATION_SECONDS in crates/parapper-stt-engine/src/offline.rs),
+# each ending at the quietest 0.1 s, by its RMS, of its last 5 s, as Cohere Transcribe's processor cuts its audio. On
+# eight joined TEDxJP-10K talks of 3 minutes, chunks of at most 30 s gave a CER of 6.82% (6.77% by beam search), 60 s
+# 7.02% (6.79%), 20 s 7.47% (7.42%) and Silero VAD's regions 6.89% (6.70%), with the Q8_0 file on an Apple M5
+# (2026-12-11).
+w.add_uint32("kanaria.audio.chunk_samples", 30 * rate)
+w.add_uint32("kanaria.audio.split_search_samples", 5 * rate)
+w.add_uint32("kanaria.audio.split_window_samples", rate // 10)
 add("fe.window", window)
 add("fe.filterbank", filters)
 

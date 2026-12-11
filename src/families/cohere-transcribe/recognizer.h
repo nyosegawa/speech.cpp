@@ -13,7 +13,7 @@
 #include "frontend.h"
 #include "heads.h"
 #include "model-file.h"
-#include "split.h"
+#include "energy-split.h"
 #include "text.h"
 #include "words.h"
 
@@ -111,7 +111,7 @@ public:
     const AlignmentHeads & heads() const { return heads_; }
     const Words & words() const { return words_; }
     const Aligner & aligner() const { return aligner_; }
-    const Splitter & splitter() const { return splitter_; }
+    const EnergySplitter & splitter() const { return splitter_; }
     ggml_backend_t backend() const { return backend_; }
 
 private:
@@ -127,7 +127,7 @@ private:
     Encoder encoder_;
     Decoder decoder_;
     Text text_;
-    Splitter splitter_;
+    EnergySplitter splitter_;
     AlignmentHeads heads_;
     Words words_;
     Aligner aligner_;
