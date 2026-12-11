@@ -1,12 +1,15 @@
 // Checks Kanaria's encoder against ONNX Runtime on each dump of reference/kanaria/dump.py, from the dump's features,
 // stage by stage in the order data flows: the frontend, each stack's layers, output and the stream it leaves, the
 // downsampled output of the stacks, the ModernBERT branch's input, layers and output, and the encoder's output. The
+// stacks attend as the device chooses; a last argument forces their attention, so that both are checked on a GPU. The
 // dumps are those of the model, in <reference out dir>/<its general.name>/.
 //
-// usage: kanaria-encoder-check <model.gguf> <reference out dir> [gpu|cpu|device name]
+// usage: kanaria-encoder-check <model.gguf> <reference out dir> [gpu|cpu|device name] [flash|products]
 
 #include <chrono>
 #include <cstdio>
+#include <optional>
+#include <stdexcept>
 #include <string>
 
 #include "args.h"
@@ -22,6 +25,14 @@ using namespace kanaria;
 
 namespace {
 
+/** The attention the check's fifth argument forces, or none. */
+std::optional<Attention> forced_attention(const std::vector<std::string> & args) {
+    if (args.size() <= 4) return std::nullopt;
+    if (args[4] == "flash") return Attention::Flash;
+    if (args[4] == "products") return Attention::Products;
+    throw std::runtime_error("the attention is flash or products, not " + args[4]);
+}
+
 /** The rows of a [n, ...] array of the dump from row `first`, `count` of them. */
 std::vector<float> rows(const Npy & a, size_t first, size_t count) {
     const size_t width = a.f32.size() / (size_t) a.shape[0];
@@ -33,7 +44,7 @@ std::vector<float> rows(const Npy & a, size_t first, size_t count) {
 int main(int argc, char ** argv) {
     const std::vector<std::string> args = utf8_args(argc, argv);
     if (args.size() < 3) {
-        std::fprintf(stderr, "usage: %s <model.gguf> <reference out dir> [gpu|cpu|device name]\n", args[0].c_str());
+        std::fprintf(stderr, "usage: %s <model.gguf> <reference out dir> [gpu|cpu|device name] [flash|products]\n", args[0].c_str());
         return 2;
     }
     try {
@@ -43,7 +54,8 @@ int main(int argc, char ** argv) {
         bool ok = true;
         {
             const ModelFile model(args[1], backend, layout);
-            const Encoder encoder(model);
+            const Encoder encoder(model, backend, forced_attention(args));
+            std::printf("encoder: %s\n", attention_name(encoder.attention()));
             ggml_gallocr_t allocr = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
             for (const auto & d : reference_dumps(args[2], model)) {
                 const Npy features = read_npy((d / "features.npy").u8string());

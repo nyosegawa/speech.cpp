@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
+
+#include "error.h"
+#include "log.h"
 
 namespace kanaria {
 
@@ -26,6 +30,18 @@ ggml_tensor * depthwise(ggml_context * ctx, ggml_tensor * x, ggml_tensor * kerne
     return ggml_permute(ctx, y, 1, 2, 0, 3);
 }
 
+/** Whether `backend` computes flash attention of float32 heads of `width` without a mask. */
+bool computes_flash_attention(ggml_backend_t backend, int64_t width) {
+    ggml_init_params params = {ggml_tensor_overhead() * 8, nullptr, true};
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
+    ggml_tensor * q = ggml_new_tensor_4d(ctx.get(), GGML_TYPE_F32, width, 2, 1, 1);
+    ggml_tensor * k = ggml_new_tensor_4d(ctx.get(), GGML_TYPE_F32, width, 3, 1, 1);
+    ggml_tensor * v = ggml_new_tensor_4d(ctx.get(), GGML_TYPE_F32, width, 3, 1, 1);
+    ggml_tensor * attention = ggml_flash_attn_ext(ctx.get(), q, k, v, nullptr, 1.0f, 0.0f, 0.0f);
+    ggml_prec_set_acc(attention, GGML_PREC_F32);
+    return ggml_backend_supports_op(backend, attention);
+}
+
 ggml_tensor * positions(Graph & g, int64_t n) {
     std::vector<int32_t> p((size_t) n);
     for (int64_t i = 0; i < n; i++) p[(size_t) i] = (int32_t) i;
@@ -34,7 +50,11 @@ ggml_tensor * positions(Graph & g, int64_t n) {
 
 }  // namespace
 
-Encoder::Encoder(const ModelFile & m)
+const char * attention_name(Attention attention) {
+    return attention == Attention::Flash ? "flash attention" : "two matrix products";
+}
+
+Encoder::Encoder(const ModelFile & m, ggml_backend_t backend, std::optional<Attention> attention)
     : m_(m),
       layers_(m.i32_array("kanaria.encoder.stack_layers")),
       heads_(m.i32_array("kanaria.encoder.stack_heads")),
@@ -46,6 +66,14 @@ Encoder::Encoder(const ModelFile & m)
       lm_pool_((int) m.u32("kanaria.lm.pool")),
       theta_(m.f32("kanaria.encoder.rope_theta")),
       eps_(m.f32("kanaria.encoder.norm_eps")) {
+    const bool metal = std::strcmp(ggml_backend_reg_name(ggml_backend_dev_backend_reg(ggml_backend_get_device(backend))), "MTL") == 0;
+    const bool computes = computes_flash_attention(backend, head_width_);
+    flash_ = attention ? *attention == Attention::Flash : metal && computes;
+    if (flash_ && !computes) {
+        throw Error(Fault::Device, std::string("the device ") + ggml_backend_name(backend) + " cannot compute flash attention over heads of " +
+                                       std::to_string(head_width_));
+    }
+    log_message(LogLevel::Info, std::string("Kanaria's encoder attends with ") + attention_name(this->attention()) + " on " + ggml_backend_name(backend));
     for (size_t s = 0; s < layers_.size(); s++) {
         const std::string k = "stk." + std::to_string(s) + ".";
         widths_.push_back(m.tensor(k + "norm.weight")->ne[0]);
@@ -126,12 +154,23 @@ ggml_tensor * Encoder::layer(ggml_context * ctx, ggml_tensor * x, ggml_tensor * 
     ggml_tensor * v = ggml_reshape_3d(ctx, linear(ctx, h, name + "attn_v"), value_width_, heads, t);
     q = ggml_rope_ext(ctx, q, pos, nullptr, head_width_, GGML_ROPE_TYPE_NEOX, 0, theta_, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f);
     k = ggml_rope_ext(ctx, k, pos, nullptr, head_width_, GGML_ROPE_TYPE_NEOX, 0, theta_, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f);
-    ggml_tensor * qh = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3));
-    ggml_tensor * kh = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
-    ggml_tensor * vt = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3));
-    ggml_tensor * kq = ggml_soft_max_ext(ctx, mul_mat(ctx, kh, qh), nullptr, 1.0f / std::sqrt((float) head_width_), 0.0f);
-    ggml_tensor * o = mul_mat(ctx, vt, kq);
-    o = ggml_reshape_2d(ctx, ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3)), (int64_t) value_width_ * heads, t);
+    const float scale = 1.0f / std::sqrt((float) head_width_);
+    ggml_tensor * o;
+    if (flash_) {
+        // The values padded with zeros to the keys' width, whose extra channels the output leaves out.
+        ggml_tensor * padded = ggml_pad(ctx, v, head_width_ - value_width_, 0, 0, 0);
+        ggml_tensor * a = ggml_flash_attn_ext(ctx, ggml_permute(ctx, q, 0, 2, 1, 3), ggml_permute(ctx, k, 0, 2, 1, 3),
+                                              ggml_permute(ctx, padded, 0, 2, 1, 3), nullptr, scale, 0.0f, 0.0f);
+        ggml_prec_set_acc(a, GGML_PREC_F32);
+        o = ggml_cont(ctx, ggml_view_3d(ctx, a, value_width_, heads, t, a->nb[1], a->nb[2], 0));
+    } else {
+        ggml_tensor * qh = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3));
+        ggml_tensor * kh = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
+        ggml_tensor * vt = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3));
+        o = mul_mat(ctx, vt, ggml_soft_max_ext(ctx, mul_mat(ctx, kh, qh), nullptr, scale, 0.0f));
+        o = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));
+    }
+    o = ggml_reshape_2d(ctx, o, (int64_t) value_width_ * heads, t);
     x = ggml_add(ctx, x, linear(ctx, o, name + "attn_out"));
 
     h = layer_norm(ctx, x, name + "conv_norm");

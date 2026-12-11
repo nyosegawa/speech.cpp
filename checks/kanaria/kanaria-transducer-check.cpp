@@ -1,14 +1,17 @@
 // Checks Kanaria's decoder, joiner and decodings against the model card's example and Parapper's beam search on each
 // dump of reference/kanaria/dump.py, in the order data flows: the decoder on the dump's contexts, the joiner on the
 // dump's encoder frames and decoder outputs, the greedy decoding and the beam search from the dump's encoder output
-// against the dump's tokens, frames and texts and those of its beam/, then the whole path from the dump's audio to
-// the text with each, which it also times. The dumps are those of the model, in <reference out dir>/<its
-// general.name>/.
+// against the dump's tokens, frames and texts and those of its beam/, on the CPU's copy of the decoding's tensors and
+// on a GPU on the GPU too, then the whole path from the dump's audio to
+// the text with each, which it also times. The encoder attends as the device chooses; a last argument forces its
+// attention. The dumps are those of the model, in <reference out dir>/<its general.name>/.
 //
-// usage: kanaria-transducer-check <model.gguf> <reference out dir> [gpu|cpu|device name]
+// usage: kanaria-transducer-check <model.gguf> <reference out dir> [gpu|cpu|device name] [flash|products]
 
 #include <chrono>
 #include <cstdio>
+#include <optional>
+#include <stdexcept>
 #include <string>
 
 #include "args.h"
@@ -23,6 +26,14 @@
 using namespace kanaria;
 
 namespace {
+
+/** The attention the check's fifth argument forces, or none. */
+std::optional<Attention> forced_attention(const std::vector<std::string> & args) {
+    if (args.size() <= 4) return std::nullopt;
+    if (args[4] == "flash") return Attention::Flash;
+    if (args[4] == "products") return Attention::Products;
+    throw std::runtime_error("the attention is flash or products, not " + args[4]);
+}
 
 using Clock = std::chrono::steady_clock;
 
@@ -72,7 +83,7 @@ bool same_decoding(const char * what, const Recognizer & recognizer, const Decod
 int main(int argc, char ** argv) {
     const std::vector<std::string> args = utf8_args(argc, argv);
     if (args.size() < 3) {
-        std::fprintf(stderr, "usage: %s <model.gguf> <reference out dir> [gpu|cpu|device name]\n", args[0].c_str());
+        std::fprintf(stderr, "usage: %s <model.gguf> <reference out dir> [gpu|cpu|device name] [flash|products]\n", args[0].c_str());
         return 2;
     }
     try {
@@ -84,7 +95,8 @@ int main(int argc, char ** argv) {
         std::printf("backend: %s\n", ggml_backend_name(backend));
         bool ok = true;
         {
-            Recognizer recognizer(args[1], backend);
+            Recognizer recognizer(args[1], backend, default_threads(), forced_attention(args));
+            std::printf("encoder: %s\n", attention_name(recognizer.encoder().attention()));
             const Transducer & t = recognizer.transducer();
             const int width = t.width(), vocab = t.vocab();
             ggml_gallocr_t allocr = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
@@ -130,19 +142,25 @@ int main(int argc, char ** argv) {
                 const std::vector<int32_t> beam_ids = read_npy((d / "beam" / "ids.npy").u8string()).i32;
                 const std::vector<int32_t> beam_frames = read_npy((d / "beam" / "frames.npy").u8string()).i32;
                 const std::string text = dump_text(d / "text.txt"), beam_text = dump_text(d / "beam" / "text.txt");
-                ok = same_decoding("greedy decoding", recognizer, recognizer.decode(encoded.f32, DecodingKind::Greedy), ids, frames, text) && ok;
-                const Decoding beam = recognizer.decode(encoded.f32, DecodingKind::Beam);
-                ok = same_decoding("beam search", recognizer, beam, beam_ids, beam_frames, beam_text) && ok;
-                std::printf("    score %.6f\n", beam.score);
+                std::vector<DecodeOn> places{DecodeOn::Cpu};
+                if (!recognizer.on_cpu()) places.push_back(DecodeOn::Device);
+                for (const DecodeOn on : places) {
+                    const std::string where = on == DecodeOn::Cpu ? " on the cpu" : " on the device";
+                    ok = same_decoding(("greedy decoding" + where).c_str(), recognizer, recognizer.decode(encoded.f32, DecodingKind::Greedy, on), ids,
+                                       frames, text) && ok;
+                    const Decoding beam = recognizer.decode(encoded.f32, DecodingKind::Beam, on);
+                    ok = same_decoding(("beam search" + where).c_str(), recognizer, beam, beam_ids, beam_frames, beam_text) && ok;
+                    std::printf("    score %.6f\n", beam.score);
+                }
 
                 // The whole path with each decoding, timed after a first run that builds Metal's pipelines.
                 recognizer.recognize(audio.f32);
                 const auto t0 = Clock::now();
                 const std::vector<float> path = recognizer.encode(audio.f32);
                 const auto t1 = Clock::now();
-                const Decoding greedy = recognizer.decode(path, DecodingKind::Greedy);
+                const Decoding greedy = recognizer.decode(path, DecodingKind::Greedy, DecodeOn::Cpu);
                 const auto t2 = Clock::now();
-                const Decoding searched = recognizer.decode(path, DecodingKind::Beam);
+                const Decoding searched = recognizer.decode(path, DecodingKind::Beam, DecodeOn::Cpu);
                 const auto t3 = Clock::now();
                 const bool same = recognizer.text(greedy.ids) == text && recognizer.text(searched.ids) == beam_text;
                 std::printf("  audio to text: frontend and encoder %.1f ms, greedy %.1f ms (%zu graphs), beam %.1f ms (%zu graphs); texts %s\n",

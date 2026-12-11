@@ -374,8 +374,8 @@ def kanaria(model, devices, ctx):
     # The features run on the host.
     runs = [Run("kanaria-frontend-check", [model.path, out], None, model.label())]
     for device in devices:
-        runs.append(runs_on(device, "kanaria-encoder-check", model, [out]))
-        runs.append(runs_on(device, "kanaria-transducer-check", model, [out]))
+        runs += attentions(device, "kanaria-encoder-check", model, [out])
+        runs += attentions(device, "kanaria-transducer-check", model, [out])
     return runs
 
 

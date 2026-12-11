@@ -12,6 +12,9 @@
 
 namespace kanaria {
 
+/** Whether the matrices a decoding multiplies by, the decoder's projection and the joiner's, are quantized in `m`. */
+bool quantized_decoding(const ModelFile & m);
+
 /** The last two tokens a stateless decoder hears, the older first; -1 stands for none. */
 using Context = std::array<int32_t, 2>;
 

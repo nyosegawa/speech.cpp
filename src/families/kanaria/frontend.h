@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "fft.h"
@@ -35,6 +36,8 @@ private:
     int sample_rate_, frame_, hop_, n_fft_, mels_;
     float preemphasis_, floor_;
     std::vector<float> window_, filterbank_;
+    /** The first and past the last bin of each filter's nonzero weights. */
+    std::vector<std::pair<int64_t, int64_t>> spans_;
     RealFft fft_;
 };
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "graph.h"
@@ -9,6 +10,11 @@
 #include "modernbert.h"
 
 namespace kanaria {
+
+/** How the stacks attend: ggml_flash_attn_ext(), or two matrix products and a softmax. */
+enum class Attention { Flash, Products };
+
+const char * attention_name(Attention attention);
 
 /** Intermediate results of the encoder, for the checks; each [width, frames]. */
 struct EncoderStages {
@@ -46,10 +52,19 @@ struct EncoderStages {
  *
  * The export masks the frames past each utterance's length in a batch; every frame of one utterance is within it, so
  * this computes the frames of one utterance without the masks.
+ *
+ * The stacks attend with flash attention on Metal, where it computes heads of the keys' width, the values padded with
+ * zeros to it, and with two products on any other backend. On an Apple M5 with the Q8_0 file, flash attention took the
+ * encoder from 57.4 to 54.7 ms on 25.5 s of audio and from 120.6 to 113.3 ms on 45 s, and left 10.5 s at 27.5 to 28.0
+ * ms (medians of 5 rounds, 2026-12-11); Metal's matrix kernel rounds the keys and values to half precision, which put
+ * the last stack's output 47 dB from the export with the products and 58 to 65 dB with flash attention.
  */
 class Encoder {
 public:
-    explicit Encoder(const ModelFile & m);
+    /** The encoder of `m` on `backend`, attending as `attention` forces or as the backend chooses. */
+    Encoder(const ModelFile & m, ggml_backend_t backend, std::optional<Attention> attention = std::nullopt);
+
+    Attention attention() const { return flash_ ? Attention::Flash : Attention::Products; }
 
     /** The encoder's output for `features` ([frames, mels] row-major), [joint width, output_frames(frames)]. */
     ggml_tensor * build(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages = nullptr) const;
@@ -81,6 +96,7 @@ private:
     std::vector<std::vector<float>> downsample_;
     std::vector<float> output_downsample_;
     int head_width_, value_width_, joint_, lm_pool_;
+    bool flash_;
     float theta_, eps_;
     std::unique_ptr<ModernBert> lm_;
 };

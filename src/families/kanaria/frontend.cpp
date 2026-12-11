@@ -29,7 +29,16 @@ Frontend::Frontend(const ModelFile & m)
       floor_(m.f32("kanaria.frontend.energy_floor")),
       window_(read_tensor(m, "fe.window")),
       filterbank_(read_tensor(m, "fe.filterbank")),
-      fft_(n_fft_) {}
+      fft_(n_fft_) {
+    const int64_t bins = n_fft_ / 2 + 1;
+    for (int b = 0; b < mels_; b++) {
+        const float * w = &filterbank_[(size_t) b * (size_t) bins];
+        int64_t first = 0, last = bins;
+        while (first < bins && w[first] == 0) first++;
+        while (last > first && w[last - 1] == 0) last--;
+        spans_.push_back({first, last});
+    }
+}
 
 int64_t Frontend::frames(size_t samples) const {
     return ((int64_t) samples + hop_ / 2) / hop_;
@@ -62,10 +71,9 @@ std::vector<float> Frontend::features(const std::vector<float> & samples) const 
         for (int64_t k = 0; k < bins; k++) power[(size_t) k] = (float) std::norm(spectrum[(size_t) k]);
         for (int b = 0; b < mels_; b++) {
             const float * weights = &filterbank_[(size_t) b * (size_t) bins];
+            // MelBanks::Compute() sums each filter's products from its first nonzero weight to its last.
             float energy = 0;
-            for (int64_t k = 0; k < bins; k++) {
-                if (weights[k] != 0) energy += weights[k] * power[(size_t) k];
-            }
+            for (int64_t k = spans_[(size_t) b].first; k < spans_[(size_t) b].second; k++) energy += weights[k] * power[(size_t) k];
             out[(size_t) (f * mels_ + b)] = std::log(std::max(energy, floor_));
         }
     }

@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "backend.h"
 #include "error.h"
 #include "layout.h"
 #include "sentence-segments.h"
@@ -26,11 +27,25 @@ bool whitespace(uint32_t c) {
 
 }  // namespace
 
-Recognizer::Recognizer(const std::string & path, ggml_backend_t backend)
+Recognizer::OnCpu::OnCpu(const ModelFile & device, int threads)
+    : pool(nullptr, ggml_threadpool_free),
+      backend(start_device(find_device("cpu"), threads), ggml_backend_free),
+      model(device, backend.get(), [](const std::string & name) { return name.rfind("dec.", 0) == 0 || name.rfind("joint.", 0) == 0; }),
+      transducer(model),
+      decoder(transducer, backend.get()) {
+    ggml_threadpool_params params = ggml_threadpool_params_default(threads);
+    pool.reset(ggml_threadpool_new(&params));
+    if (!pool) throw Error(Fault::OutOfMemory, "cannot start the CPU's threads for the decoding");
+    ggml_backend_cpu_set_threadpool(backend.get(), pool.get());
+}
+
+Recognizer::Recognizer(const std::string & path, ggml_backend_t backend, int threads, std::optional<Attention> attention)
     : backend_(backend),
+      on_cpu_(ggml_backend_dev_type(ggml_backend_get_device(backend)) == GGML_BACKEND_DEVICE_TYPE_CPU),
+      threads_(threads),
       model_(path, backend, layout),
       frontend_(model_),
-      encoder_(model_),
+      encoder_(model_, backend, attention),
       transducer_(model_),
       decoder_(std::make_unique<Decoder>(transducer_, backend)),
       splitter_(model_, "kanaria."),
@@ -65,8 +80,13 @@ std::vector<float> Recognizer::encode(const std::vector<float> & samples) {
     return Graph::read(out);
 }
 
-Decoding Recognizer::decode(const std::vector<float> & encoded, DecodingKind kind, const DecodingProgress & progress) {
-    return kind == DecodingKind::Beam ? decoder_->beam(encoded, progress) : decoder_->greedy(encoded, progress);
+Decoding Recognizer::decode(const std::vector<float> & encoded, DecodingKind kind, DecodeOn on, const DecodingProgress & progress) {
+    Decoder * d = decoder_.get();
+    if (on == DecodeOn::Cpu && !on_cpu_) {
+        if (!cpu_) cpu_ = std::make_unique<OnCpu>(model_, threads_);
+        d = &cpu_->decoder;
+    }
+    return kind == DecodingKind::Beam ? d->beam(encoded, progress) : d->greedy(encoded, progress);
 }
 
 Transcript Recognizer::recognize(const std::vector<float> & samples, DecodingKind kind) {
@@ -82,7 +102,7 @@ std::vector<int64_t> Recognizer::pieces_of(const std::vector<float> & samples) c
     return bounds;
 }
 
-Recognition Recognizer::transcribe(const std::vector<float> & samples, DecodingKind kind, const DecodingProgress & progress) {
+Recognition Recognizer::transcribe(const std::vector<float> & samples, DecodingKind kind, DecodeOn on, const DecodingProgress & progress) {
     const std::vector<int64_t> bounds = pieces_of(samples);
     Recognition out;
     out.pieces = bounds.size() - 1;
@@ -95,7 +115,7 @@ Recognition Recognizer::transcribe(const std::vector<float> & samples, DecodingK
         const std::vector<float> encoded = encode(piece);
         if (progress && !progress(first + share / 2)) break;
         bool stopped = false;
-        const Decoding d = decode(encoded, kind, [&](double done) { return !progress || (stopped = !progress(first + share * (0.5 + done / 2)), !stopped); });
+        const Decoding d = decode(encoded, kind, on, [&](double done) { return !progress || (stopped = !progress(first + share * (0.5 + done / 2)), !stopped); });
         if (stopped) break;
         const std::vector<std::string> texts = token_texts(d.ids);
         const double offset = (double) bounds[p] / sample_rate();

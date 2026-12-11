@@ -9,6 +9,10 @@
 
 namespace kanaria {
 
+bool quantized_decoding(const ModelFile & m) {
+    return ggml_is_quantized(m.stored_type("dec.proj.weight")) && ggml_is_quantized(m.stored_type("joint.out.weight"));
+}
+
 Transducer::Transducer(const ModelFile & m)
     : m_(m),
       blank_((int) m.u32("kanaria.decoder.blank_id")),

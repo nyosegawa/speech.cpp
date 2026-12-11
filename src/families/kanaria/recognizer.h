@@ -2,12 +2,14 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "encoder.h"
 #include "energy-split.h"
 #include "frontend.h"
+#include "ggml-cpu.h"
 #include "model-file.h"
 #include "transducer.h"
 
@@ -15,6 +17,9 @@ namespace kanaria {
 
 /** The decodings a request chooses from by the option decoding, the model card's first. */
 enum class DecodingKind { Greedy, Beam };
+
+/** Where a decoding computes: on the CPU, from a copy of the tensors it reads there, or on the model's device. */
+enum class DecodeOn { Cpu, Device };
 
 /** What recognize() found: the decoding's tokens and their text. */
 struct Transcript {
@@ -35,7 +40,11 @@ struct Recognition {
 /** Kanaria v1.0 from audio to text on one backend. */
 class Recognizer {
 public:
-    Recognizer(const std::string & path, ggml_backend_t backend);
+    /**
+     * Loads the model at `path` onto `backend`. When `backend` is not the CPU, the first decoding on the CPU copies the
+     * decoder's and the joiner's tensors from it onto a CPU backend of its own that computes with `threads` threads.
+     */
+    Recognizer(const std::string & path, ggml_backend_t backend, int threads, std::optional<Attention> attention = std::nullopt);
     ~Recognizer();
     Recognizer(const Recognizer &) = delete;
     Recognizer & operator=(const Recognizer &) = delete;
@@ -43,8 +52,8 @@ public:
     /** The encoder's output for `samples`, mono at sample_rate(), [T, joint width] row-major. */
     std::vector<float> encode(const std::vector<float> & samples);
 
-    /** The tokens of encode()'s output by `kind`, telling `progress` how far it has come. */
-    Decoding decode(const std::vector<float> & encoded, DecodingKind kind, const DecodingProgress & progress = {});
+    /** The tokens of encode()'s output by `kind`, computed where `on` says, telling `progress` how far it has come. */
+    Decoding decode(const std::vector<float> & encoded, DecodingKind kind, DecodeOn on = DecodeOn::Device, const DecodingProgress & progress = {});
 
     /** The text of `samples`, at most a chunk long, by `kind`. */
     Transcript recognize(const std::vector<float> & samples, DecodingKind kind = DecodingKind::Greedy);
@@ -59,7 +68,7 @@ public:
      * The text of `samples` of any length, each piece of pieces_of() recognized alone by `kind` and the texts joined
      * without a space, as the model writes Japanese, telling `progress` how far it has come.
      */
-    Recognition transcribe(const std::vector<float> & samples, DecodingKind kind, const DecodingProgress & progress = {});
+    Recognition transcribe(const std::vector<float> & samples, DecodingKind kind, DecodeOn on, const DecodingProgress & progress = {});
 
     /**
      * The text of tokens as the model card's example writes it: the pieces joined, each "▁" a space, and the whitespace
@@ -92,14 +101,31 @@ public:
     const Encoder & encoder() const { return encoder_; }
     const Transducer & transducer() const { return transducer_; }
     ggml_backend_t backend() const { return backend_; }
+    /** Whether the model is on the CPU, where DecodeOn::Device decodes too. */
+    bool on_cpu() const { return on_cpu_; }
 
 private:
+    /** The CPU's backend, with threads that wait between graphs, its copy of the decoding's tensors and its decoder. */
+    struct OnCpu {
+        OnCpu(const ModelFile & device, int threads);
+
+        std::unique_ptr<ggml_threadpool, decltype(&ggml_threadpool_free)> pool;
+        std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend;
+        ModelFile model;
+        Transducer transducer;
+        Decoder decoder;
+    };
+
     ggml_backend_t backend_;
+    bool on_cpu_;
+    int threads_;
     ModelFile model_;
     Frontend frontend_;
     Encoder encoder_;
     Transducer transducer_;
     std::unique_ptr<Decoder> decoder_;
+    /** The copy on the CPU, made when a decoding first computes there on a model on another device. */
+    std::unique_ptr<OnCpu> cpu_;
     EnergySplitter splitter_;
     std::vector<std::string> pieces_;
     int frame_ms_;
