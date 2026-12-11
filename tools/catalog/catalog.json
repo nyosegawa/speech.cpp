@@ -352,6 +352,23 @@
       ]
     },
     {
+      "name": "klab-asr-v1.0",
+      "repository": "sakasegawa/KLab-ASR-v1.0-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "8b421977c614b64dc238abd8eaf24616eb0e92c2",
+      "task": "recognition",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "KLab-ASR-613M-v1.0-Q8_0.gguf", "size": 653036544, "sha256": "cfc5b05aa860d9bf3d19b97d784c1c3b240d958149068969bf54b9f4463688e1"},
+        {"type": "f16", "file": "KLab-ASR-613M-v1.0-F16.gguf", "size": 1227035840, "sha256": "aab1d2027f5e3c6fde8af5d955a2b4894b34abee53a93ff78831be71c594e9c1"},
+        {"type": "q6_k", "file": "KLab-ASR-613M-v1.0-Q6_K.gguf", "size": 504753376, "sha256": "15f4d6185214bae63cc8525a11fbeb582af4e8b3d89d559efbbc47442db4ae00"},
+        {"type": "q5_k", "file": "KLab-ASR-613M-v1.0-Q5_K.gguf", "size": 423436800, "sha256": "45294bde8f75f085d630319f148b9aa77f207e420e25666f5077dafb68f4b9eb"},
+        {"type": "q4_k", "file": "KLab-ASR-613M-v1.0-Q4_K.gguf", "size": 346903552, "sha256": "8442312fa210428e40bee0e3902a4cc1e8bbe7446288126e350f7b4c29deffa4"}
+      ]
+    },
+    {
       "name": "silero-vad",
       "repository": "sakasegawa/silero-vad-GGUF",
       "type": "f32",

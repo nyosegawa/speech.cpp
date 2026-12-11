@@ -35,6 +35,13 @@ public:
      */
     bool punctuation(int32_t id) const;
 
+    /**
+     * Whether the token, decoded alone, begins with one of the vocabulary's punctuation marks, as CTC's
+     * _refine_timestamps() (nemo/collections/asr/parts/submodules/ctc_decoding.py) tests it: its first character in
+     * supported_punctuation.
+     */
+    bool begins_with_punctuation(int32_t id) const;
+
     /** The text of the token decoded alone, as decode_ids_to_str([id]) writes it: U+FFFD for a byte piece past ASCII. */
     std::string decoded_alone(int32_t id) const;
 

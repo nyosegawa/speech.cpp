@@ -9,7 +9,9 @@ positional attention. They differ in their decoders and a few options: TDT for p
 parakeet-ja, RNN-T and local attention for ReazonSpeech, TDT with a prediction network of Kimi Delta Attention layers
 for Haas, and the number of mel bins. NVIDIA's nemotron-3.5-asr-streaming-0.6b is a cache-aware FastConformer: its
 attention sees 56 frames before a chunk and the chunk, its subsampling and depthwise convolutions are causal, a language
-prompt joins the encoder's output, and it decodes with RNN-T.
+prompt joins the encoder's output, and it decodes with RNN-T. TUT-SLP-lab's KLab-ASR v1.0 (Japanese), fine-tuned from
+SB Intuitions' nest-ja-0.6b, has no biases in its conformer layers, a layer norm after each depthwise convolution in
+place of the batch norm, and a CTC head alone.
 
 ## Decision
 

@@ -42,13 +42,18 @@ Recognizer::Recognizer(const std::string & path, ggml_backend_t backend, int thr
       frontend_(model_, "fastconformer.", model_.str("fastconformer.frontend.normalize") == "per_feature"),
       encoder_(model_, backend),
       decoding_names_(fastconformer::decodings(model_)),
-      device_(model_, decoding_names_),
       detokenizer_(model_),
       separators_(model_.str_array("fastconformer.segment.separators")),
       breaks_(model_.str_array("fastconformer.segment.breaks")),
       tags_(model_.i32_array("fastconformer.tokenizer.language_tags")),
       allocr_(ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend))) {
     if (!allocr_) throw Error(Fault::OutOfMemory, "cannot create a graph allocator");
+    if (fastconformer::transducer(model_)) {
+        device_ = std::make_unique<Transducer>(model_, decoding_names_);
+    } else {
+        ctc_ = std::make_unique<CtcHead>(model_);
+        ctc_greedy_ = std::make_unique<CtcGreedyDecoder>(model_);
+    }
     if (WordsModel::offers(model_)) words_ = std::make_unique<WordsModel>(model_);
 }
 
@@ -56,9 +61,34 @@ Recognizer::~Recognizer() {
     ggml_gallocr_free(allocr_);
 }
 
+const PredictionNetwork & Recognizer::prediction() const {
+    if (!device_) throw std::logic_error("a CTC model has no prediction network");
+    return device_->prediction;
+}
+
+const Joint & Recognizer::joint() const {
+    if (!device_) throw std::logic_error("a CTC model has no joint");
+    return device_->joint;
+}
+
+const CtcHead & Recognizer::ctc() const {
+    if (!ctc_) throw std::logic_error("a transducer has no CTC head");
+    return *ctc_;
+}
+
+const Decoder & Recognizer::decoder(const std::string & name) const {
+    if (device_) return device_->decoder(name);
+    if (name != decoding_names_.front()) throw std::logic_error("a CTC model has no decoding named " + name);
+    return *ctc_greedy_;
+}
+
+ggml_tensor * Recognizer::project(ggml_context * ctx, ggml_tensor * encoded) const {
+    return device_ ? device_->joint.project_encoder(ctx, encoded) : ctc_->build(ctx, encoded);
+}
+
 std::vector<float> Recognizer::encode(const std::vector<float> & features, int64_t frames) {
     Graph g;
-    ggml_tensor * out = device_.joint.project_encoder(g.ctx(), encoder_.build(g, features, frames));
+    ggml_tensor * out = project(g.ctx(), encoder_.build(g, features, frames));
     g.output(out);
     g.compute(backend_, allocr_);
     return Graph::read(out);
@@ -71,7 +101,7 @@ std::vector<float> Recognizer::encode(const std::vector<float> & features, int64
     for (const ChunkInput & chunk : encoder_.chunks(frames, streaming.chunk_frames)) {
         Graph g;
         ggml_tensor * encoded = encoder_.build_chunk(g, features, chunk, *caches_);
-        ggml_tensor * projected = device_.joint.project_encoder(g.ctx(), encoder_.prompt(g.ctx(), encoded, streaming.prompt));
+        ggml_tensor * projected = project(g.ctx(), encoder_.prompt(g.ctx(), encoded, streaming.prompt));
         g.output(projected);
         g.compute(backend_, allocr_);
         Graph::read(projected, rows);
@@ -174,6 +204,7 @@ Decoding Recognizer::without_tags(const Decoding & decoding) const {
     if (tags_.empty()) return decoding;
     Decoding out;
     out.graphs = decoding.graphs;
+    out.ctc = decoding.ctc;
     for (size_t i = 0; i < decoding.ids.size(); i++) {
         if (std::find(tags_.begin(), tags_.end(), decoding.ids[i]) != tags_.end()) continue;
         out.ids.push_back(decoding.ids[i]);
@@ -242,14 +273,14 @@ Recognizer::OnCpu & Recognizer::cpu() {
 
 Decoding Recognizer::decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on,
                               const DecodingProgress & progress) {
-    if (on == DecodeOn::Device || on_cpu_) return device_.decoder(name).decode(projected, backend_, progress);
+    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name).decode(projected, backend_, progress);
     OnCpu & copy = cpu();
     return copy.transducer.decoder(name).decode(projected, copy.backend.get(), progress);
 }
 
 Decoding Recognizer::decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on,
                               const DecodingProgress & progress, const Boost & boost) {
-    if (on == DecodeOn::Device || on_cpu_) return device_.decoder(name).decode(projected, backend_, progress, boost);
+    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name).decode(projected, backend_, progress, boost);
     OnCpu & copy = cpu();
     return copy.transducer.decoder(name).decode(projected, copy.backend.get(), progress, boost);
 }

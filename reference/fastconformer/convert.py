@@ -1,25 +1,27 @@
-"""Converts a pinned NeMo FastConformer checkpoint with an RNN-T or TDT decoder to the one GGUF file the C++ port reads.
+"""Converts a pinned NeMo FastConformer checkpoint with an RNN-T, TDT or CTC decoder to the one GGUF file the C++ port
+reads.
 
 usage: uv run python convert.py <model> <out dir>
 
 Writes parakeet-tdt_ctc-0.6B-ja-F32.gguf, parakeet-tdt-0.6B-v3-F32.gguf, reazonspeech-nemo-619M-v2-F32.gguf,
-Haas-616M-ja-v1.0-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf or the file of a fine-tune of one of them, named
-under GGUF's naming convention, in layout 5: the frontend's window and mel filterbank, the subsampling, the conformer
-layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and the joint, with the SentencePiece
-pieces the token ids name and which of them stand for bytes, the settings of the decoding transcribe() runs (greedy
-TDT's durations and limit, the beam and length of RNN-T's alignment-length synchronous beam search, or greedy RNN-T's
-limit) and, for RNN-T's beam search, the limit of the greedy decoding NeMo also runs on it, for Haas the settings of
-Haas-ASR's custom vocabulary with what SentencePiece encodes a word with, for a cache-aware streaming checkpoint the
-chunks it streams in and its language prompt, every other constant the C++ reads and the model's identity in the GGUF
-specification's general keys. A hybrid checkpoint's CTC head is left out, since NeMo decodes with its transducer.
+Haas-616M-ja-v1.0-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
+fine-tune of one of them, named under GGUF's naming convention, in layout 6: the frontend's window and mel filterbank,
+the subsampling, the conformer layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and
+the joint, or a CTC checkpoint's head, with the SentencePiece pieces the token ids name and which of them stand for
+bytes, the settings of the decoding transcribe() runs (greedy TDT's durations and limit, the beam and length of RNN-T's
+alignment-length synchronous beam search, or greedy RNN-T's limit) and, for RNN-T's beam search, the limit of the greedy
+decoding NeMo also runs on it, for Haas the settings of Haas-ASR's custom vocabulary with what SentencePiece encodes a
+word with, for a cache-aware streaming checkpoint the chunks it streams in and its language prompt, every other constant
+the C++ reads and the model's identity in the GGUF specification's general keys. A hybrid checkpoint's CTC head is left
+out, since NeMo decodes with its transducer.
 
 Tensor shapes follow ggml, whose ne[0] is the last numpy axis: a Linear weight [out, in] is stored as is
 (ne = [in, out]). Every tensor is written in float32; `speech quantize` makes the other weight types of the file, each
-tensor in the type src/families/fastconformer/layout.cpp gives it. The batch norm of each convolution
-module is folded into its depthwise convolution, which it follows in evaluation, and each LSTM layer's two biases are
-summed; a streaming checkpoint's convolution module has a layer norm in place of the batch norm, which is written as it
-is. A checkpoint whose conformer layers have no biases (ConformerEncoder's use_bias false) is written without them, and
-fastconformer.encoder.use_bias says so. Haas runs in the environment of haas/ (pins.py).
+tensor in the type src/families/fastconformer/layout.cpp gives it. The batch norm of each convolution module is folded
+into its depthwise convolution, which it follows in evaluation, and each LSTM layer's two biases are summed; the
+convolution module of a streaming checkpoint and of KLab-ASR has a layer norm in place of the batch norm, which is
+written as it is. A checkpoint whose conformer layers have no biases (ConformerEncoder's use_bias false) is written
+without them, and fastconformer.encoder.use_bias says so. Haas runs in the environment of haas/ (pins.py).
 """
 
 import argparse
@@ -29,7 +31,7 @@ import re
 import numpy as np
 import torch
 from gguf import GGUFValueType, GGUFWriter, LlamaFileType, naming_convention, size_label
-from nemo.collections.asr.models import EncDecHybridRNNTCTCBPEModel, EncDecRNNTBPEModel
+from nemo.collections.asr.models import EncDecCTCModelBPE, EncDecHybridRNNTCTCBPEModel, EncDecRNNTBPEModel
 from nemo.collections.asr.parts.preprocessing import features
 from nemo.collections.asr.parts.submodules import multi_head_attention
 from sentencepiece import sentencepiece_model_pb2
@@ -39,7 +41,7 @@ from pins import CHUNK_FRAMES, MODELS, STREAMING_MODELS, restore
 ARCH = "fastconformer"
 # Each layout this converter has written, with the first release of speech.cpp whose reader takes it; it writes the
 # last.
-RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4", 5: "0.11.4"}
+RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4", 5: "0.11.4", 6: "0.17.0"}
 LAYOUT = max(RELEASES)
 # The ISO 639 two-letter codes of the languages each checkpoint transcribes, from its model card, which requests give as
 # BCP 47 tags. None of the offline checkpoints takes a language: parakeet-tdt-0.6b-v3 finds the language of the audio
@@ -58,6 +60,7 @@ LANGUAGES = {
                                         "uk", "pl", "sv", "cs", "nb", "da", "bg", "fi", "hr", "sk", "zh", "hu", "ro", "et"],
     # DeNA's fine-tune was trained on Japanese, and its card evaluates nothing else.
     "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": ["ja"],
+    "KLab-ASR-v1.0": ["ja"],
 }
 # The locales of each streaming checkpoint's prompts that its languages take, in the order of NVIDIA's model card, whose
 # first for a language is the one a request that names the language alone takes.
@@ -80,7 +83,7 @@ DEFAULT_CHUNK_FRAMES = {"nemotron-3.5-asr-streaming-0.6b": 14, "nemotron-3.5-asr
 LICENSES = {"parakeet-tdt_ctc-0.6b-ja": "CC-BY-4.0", "parakeet-tdt_ctc-0.6b-ja-dialogue": "CC-BY-4.0",
             "parakeet-tdt-0.6b-v3": "CC-BY-4.0", "reazonspeech-nemo-v2": "Apache-2.0", "Haas-ja-v1.0": "Apache-2.0",
             "Haas-ja-v1.0-dialogue": "Apache-2.0", "nemotron-3.5-asr-streaming-0.6b": "LicenseRef-OpenMDW-1.1",
-            "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": "LicenseRef-OpenMDW-1.1"}
+            "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": "LicenseRef-OpenMDW-1.1", "KLab-ASR-v1.0": "CC-BY-NC-4.0"}
 LICENSE_REFS = {"LicenseRef-OpenMDW-1.1": ("OpenMDW-1.1", "https://openmdw.ai/license/1-1/")}
 # The parts of each model's name under GGUF's naming convention (ggml's docs/gguf.md): its line, its size where the name
 # gives one, what it was trained toward (ja, the language of parakeet-tdt_ctc-0.6b-ja) and its version. Where the name
@@ -97,6 +100,7 @@ NAMES = {
                                         "version": None},
     "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": {"basename": "nemotron-3.5-asr-streaming", "size_label": "0.6B",
                                                     "finetune": "ja-dialogue", "version": None},
+    "KLab-ASR-v1.0": {"basename": "KLab-ASR", "size_label": None, "finetune": None, "version": "v1.0"},
 }
 # speech.cpp's addition to NeMo's segments: the marks that end a segment wherever they stand, for a model whose
 # languages are written without spaces. NeMo ends a segment at one of its separators only where a word ends, which
@@ -127,6 +131,8 @@ os.makedirs(args.out_dir, exist_ok=True)
 streaming = args.model in STREAMING_MODELS
 pin = (STREAMING_MODELS if streaming else MODELS)[args.model]
 model = restore(pin)
+# A checkpoint with a CTC head alone, which transcribe() decodes with it; a hybrid's CTC head is left out.
+ctc = isinstance(model, EncDecCTCModelBPE)
 cfg = model.cfg
 enc = cfg.encoder
 featurizer = model.preprocessor.featurizer
@@ -160,7 +166,9 @@ if streaming:
     pre_encode_frames = int(streaming_cfg.pre_encode_cache_size[1])
     drop_frames = int(streaming_cfg.drop_extra_pre_encoded)
 else:
-    assert enc.conv_norm_type == "batch_norm" and encoder.conv_context_size == [(enc.conv_kernel_size - 1) // 2] * 2
+    # A symmetric convolution module, with a batch norm or, in KLab-ASR, a layer norm after its depthwise convolution.
+    assert enc.conv_norm_type in ("batch_norm", "layer_norm")
+    assert encoder.conv_context_size == [(enc.conv_kernel_size - 1) // 2] * 2
     # Attention over the whole utterance, or Longformer's local attention with as many frames on either side and one or
     # more global tokens from the first frame on, whose queries, keys and values are the layer's own.
     assert encoder.att_context_style == "regular" and len(encoder.att_context_size_all) == 1
@@ -178,91 +186,106 @@ assert featurizer.pad_value == 0
 # NeMo pads the features of a streaming checkpoint to no multiple of frames, which its buffer would hear as frames of
 # the audio.
 assert not streaming or featurizer.pad_to == 0
-# The decoding the C++ ports for each kind of transducer: the one transcribe() runs by default, TDT's greedy label
-# looping (greedy_batch, GreedyBatchedTDTInfer) or RNN-T's alignment-length synchronous beam search (alsd,
-# BeamRNNTInfer), or for a streaming checkpoint RNN-T's greedy label looping (greedy_batch, GreedyBatchedRNNTInfer),
-# which NeMo's cache-aware streaming script runs. All feed the blank first as the prediction network's padding (its
-# embedding zero, so the blank is the start of the sequence) and use a ReLU joint. The joint's log-softmax, which NeMo
-# applies on the CPU alone, is left out; the beam search takes its own log-softmax over the tokens and the blank, which
-# the C++ computes. A streaming checkpoint is told its language by prompt_kernel (EncDecRNNTBPEModelWithPrompt); a
-# hybrid's CTC head is left aside while cur_decoder is "rnnt".
-dec, joint, decoding = model.decoder, model.joint, model.decoding
-if streaming:
-    # NeMo 2.7.3, which Haas's environment pins, has no prompted model, so it is imported for a streaming checkpoint alone.
-    from nemo.collections.asr.models.rnnt_bpe_models_prompt import EncDecRNNTBPEModelWithPrompt
-    from nemo.collections.asr.parts.submodules.rnnt_decoding import RNNTDecodingConfig
-    from omegaconf import OmegaConf
-
-    assert type(model) is EncDecRNNTBPEModelWithPrompt and model.concat
-else:
-    assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel)
-    assert type(model) is EncDecRNNTBPEModel or model.cur_decoder == "rnnt"
+dec, decoding = model.decoder, model.decoding
 prompted = streaming
-if streaming:
-    # The streaming script's decoding: RNNTDecodingConfig's defaults with fused_batch_size -1.
-    model.change_decoding_strategy(OmegaConf.structured(RNNTDecodingConfig(fused_batch_size=-1)), verbose=False)
-    decoding = model.decoding
-decoder = {"GreedyBatchedTDTInfer": "tdt", "BeamRNNTInfer": "rnnt", "GreedyBatchedRNNTInfer": "rnnt_greedy"}[type(decoding.decoding).__name__]
-assert (decoder == "rnnt_greedy") == streaming
-if decoder == "tdt":
-    assert decoding.cfg.strategy == "greedy_batch" and not decoding.cfg.get("big_blank_durations")
-    assert type(decoding.decoding.decoding_computer).__name__ == "GreedyBatchedTDTLabelLoopingComputer"
-    assert not decoding.decoding.decoding_computer.has_fusion_models()
-    durations = [int(d) for d in decoding.cfg.durations]
-elif decoder == "rnnt_greedy":
-    greedy = decoding.decoding
-    assert decoding.cfg.strategy == "greedy_batch" and greedy.loop_labels
-    assert type(greedy.decoding_computer).__name__ == "GreedyBatchedRNNTLabelLoopingComputer"
-    assert not greedy.decoding_computer.has_fusion_models()
-    greedy_max_symbols = greedy.max_symbols
-    assert isinstance(greedy_max_symbols, int) and greedy_max_symbols > 0, greedy_max_symbols
-    durations = []
+if ctc:
+    # ConvASRDecoder: a convolution of width 1 to the tokens and the blank, the last class, whose log-softmax NeMo
+    # returns and the C++ leaves out, as it changes no argmax. transcribe() decodes it with greedy_batch,
+    # GreedyBatchedCTCInfer, which takes each frame's argmax; NeMo's other CTC decodings are beam searches over a
+    # language model.
+    assert type(model) is EncDecCTCModelBPE and type(dec).__name__ == "ConvASRDecoder"
+    assert len(dec.decoder_layers) == 1 and isinstance(dec.decoder_layers[0], torch.nn.Conv1d)
+    head = dec.decoder_layers[0]
+    assert head.kernel_size == (1,) and head.bias is not None and head.in_channels == enc.d_model
+    assert head.out_channels == decoding.blank_id + 1 and dec.temperature == 1.0 and not dec.is_adapter_available()
+    assert decoding.cfg.strategy == "greedy_batch" and type(decoding.decoding).__name__ == "GreedyBatchedCTCInfer"
+    decoder, durations = "ctc", []
 else:
-    beam = decoding.decoding
-    # A beam of 1 runs greedy_search() instead. The blank is the last class (index_incr 0), and a float target
-    # length is a multiple of the frames.
-    assert decoding.cfg.strategy == "alsd" and beam.search_algorithm == beam.align_length_sync_decoding
-    assert beam.beam_size > 1 and beam.return_best_hypothesis and beam.softmax_temperature == 1.0
-    assert beam.language_model is None and beam.ngram_lm is None and not beam.hat_subtract_ilm
-    assert beam.blank == beam.vocab_size and isinstance(beam.alsd_max_target_length, float)
-    # The greedy decoding a caller may choose instead, GreedyBatchedRNNTInfer or GreedyRNNTInfer, takes the most tokens
-    # on one frame as RNNTDecoding reads it from the configuration's greedy settings; without a limit it would emit
-    # tokens on one frame for as long as the joint gives them.
-    greedy_max_symbols = decoding.cfg.greedy.get("max_symbols", None) or decoding.cfg.greedy.get("max_symbols_per_step", None)
-    assert isinstance(greedy_max_symbols, int) and greedy_max_symbols > 0, greedy_max_symbols
-    durations = []
-assert dec.blank_as_pad and dec.blank_idx == decoding.blank_id and not dec.random_state_sampling
-prediction = {"LSTMDropout": "lstm", "KDAPredictionNetwork": "kda"}[type(dec.prediction.dec_rnn).__name__]
-network = dec.prediction.dec_rnn
-if prediction == "lstm":
-    # LSTMDropout is the plain LSTM rnn() makes without a normalization; its dropout is off in evaluation.
-    assert network.lstm.proj_size == 0 and network.lstm.bias and not network.lstm.bidirectional
-else:
-    # Haas's KDATransducerDecoder: pre-norm residual blocks of fla's KimiDeltaAttention with nn.LayerNorm, the blank as
-    # the embedding's padding and no normalization of its own. Each layer as the C++ computes it: short convolutions
-    # of q, k and v with a SiLU and no bias, a gate without a lower bound and beta through a sigmoid in the kernel,
-    # as many value heads as heads, values as wide as keys, and an output norm gated by a sigmoid.
-    assert type(dec).__name__ == "KDATransducerDecoder" and cfg.decoder.get("normalization_mode") is None
-    assert len(network.layers) == len(network.norms) == dec.pred_rnn_layers
-    first = network.layers[0]
-    for layer, norm in zip(network.layers, network.norms):
-        assert type(layer).__name__ == "KimiDeltaAttention" and layer.use_short_conv and not layer.conv_bias
-        assert not layer.allow_neg_eigval and not layer.safe_gate and layer.lower_bound is None
-        assert layer.num_v_heads == layer.num_heads and layer.head_v_dim == layer.head_k_dim == layer.head_dim
-        assert layer.f_proj[0].out_features == layer.g_proj[0].out_features == layer.head_v_dim
-        assert layer.f_proj[0].bias is None and layer.f_proj[1].bias is None and layer.g_proj[0].bias is None
-        assert layer.g_proj[1].bias is not None and layer.b_proj.bias is None and layer.o_proj.bias is None
-        assert all(c.activation == "silu" and c.bias is None for c in (layer.q_conv1d, layer.k_conv1d, layer.v_conv1d))
-        assert layer.o_norm.activation == "sigmoid" and layer.o_norm.weight is not None and layer.o_norm.bias is None
-        assert (layer.num_heads, layer.head_dim, layer.conv_size, layer.o_norm.eps) == (
-            first.num_heads, first.head_dim, first.conv_size, first.o_norm.eps)
-        assert type(norm) is torch.nn.LayerNorm and norm.elementwise_affine and norm.eps == network.norms[0].eps
-    assert network.final_norm is None or (type(network.final_norm) is torch.nn.LayerNorm and network.final_norm.eps == network.norms[0].eps)
-assert not dec.is_adapter_available() and not joint.is_adapter_available()
-assert float(dec.prediction.embed.weight[dec.blank_idx].abs().max()) == 0
-assert joint.activation == "relu" and joint.temperature == 1.0
-assert joint.num_extra_outputs == len(durations) == len(decoding.durations or [])
-assert joint.joint_net[-1].out_features == decoding.blank_id + 1 + len(durations)
+    # The decoding the C++ ports for each kind of transducer: the one transcribe() runs by default, TDT's greedy label
+    # looping (greedy_batch, GreedyBatchedTDTInfer) or RNN-T's alignment-length synchronous beam search (alsd,
+    # BeamRNNTInfer), or for a streaming checkpoint RNN-T's greedy label looping (greedy_batch, GreedyBatchedRNNTInfer),
+    # which NeMo's cache-aware streaming script runs. All feed the blank first as the prediction network's padding (its
+    # embedding zero, so the blank is the start of the sequence) and use a ReLU joint. The joint's log-softmax, which
+    # NeMo applies on the CPU alone, is left out; the beam search takes its own log-softmax over the tokens and the
+    # blank, which the C++ computes. A streaming checkpoint is told its language by prompt_kernel
+    # (EncDecRNNTBPEModelWithPrompt); a hybrid's CTC head is left aside while cur_decoder is "rnnt".
+    dec, joint, decoding = model.decoder, model.joint, model.decoding
+    if streaming:
+        # NeMo 2.7.3, which Haas's environment pins, has no prompted model, so it is imported for a streaming checkpoint
+        # alone.
+        from nemo.collections.asr.models.rnnt_bpe_models_prompt import EncDecRNNTBPEModelWithPrompt
+        from nemo.collections.asr.parts.submodules.rnnt_decoding import RNNTDecodingConfig
+        from omegaconf import OmegaConf
+
+        assert type(model) is EncDecRNNTBPEModelWithPrompt and model.concat
+    else:
+        assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel)
+        assert type(model) is EncDecRNNTBPEModel or model.cur_decoder == "rnnt"
+    if streaming:
+        # The streaming script's decoding: RNNTDecodingConfig's defaults with fused_batch_size -1.
+        model.change_decoding_strategy(OmegaConf.structured(RNNTDecodingConfig(fused_batch_size=-1)), verbose=False)
+        decoding = model.decoding
+    decoder = {"GreedyBatchedTDTInfer": "tdt", "BeamRNNTInfer": "rnnt", "GreedyBatchedRNNTInfer": "rnnt_greedy"}[type(decoding.decoding).__name__]
+    assert (decoder == "rnnt_greedy") == streaming
+    if decoder == "tdt":
+        assert decoding.cfg.strategy == "greedy_batch" and not decoding.cfg.get("big_blank_durations")
+        assert type(decoding.decoding.decoding_computer).__name__ == "GreedyBatchedTDTLabelLoopingComputer"
+        assert not decoding.decoding.decoding_computer.has_fusion_models()
+        durations = [int(d) for d in decoding.cfg.durations]
+    elif decoder == "rnnt_greedy":
+        greedy = decoding.decoding
+        assert decoding.cfg.strategy == "greedy_batch" and greedy.loop_labels
+        assert type(greedy.decoding_computer).__name__ == "GreedyBatchedRNNTLabelLoopingComputer"
+        assert not greedy.decoding_computer.has_fusion_models()
+        greedy_max_symbols = greedy.max_symbols
+        assert isinstance(greedy_max_symbols, int) and greedy_max_symbols > 0, greedy_max_symbols
+        durations = []
+    else:
+        beam = decoding.decoding
+        # A beam of 1 runs greedy_search() instead. The blank is the last class (index_incr 0), and a float target
+        # length is a multiple of the frames.
+        assert decoding.cfg.strategy == "alsd" and beam.search_algorithm == beam.align_length_sync_decoding
+        assert beam.beam_size > 1 and beam.return_best_hypothesis and beam.softmax_temperature == 1.0
+        assert beam.language_model is None and beam.ngram_lm is None and not beam.hat_subtract_ilm
+        assert beam.blank == beam.vocab_size and isinstance(beam.alsd_max_target_length, float)
+        # The greedy decoding a caller may choose instead, GreedyBatchedRNNTInfer or GreedyRNNTInfer, takes the most
+        # tokens on one frame as RNNTDecoding reads it from the configuration's greedy settings; without a limit it
+        # would emit tokens on one frame for as long as the joint gives them.
+        greedy_max_symbols = decoding.cfg.greedy.get("max_symbols", None) or decoding.cfg.greedy.get("max_symbols_per_step", None)
+        assert isinstance(greedy_max_symbols, int) and greedy_max_symbols > 0, greedy_max_symbols
+        durations = []
+    assert dec.blank_as_pad and dec.blank_idx == decoding.blank_id and not dec.random_state_sampling
+    prediction = {"LSTMDropout": "lstm", "KDAPredictionNetwork": "kda"}[type(dec.prediction.dec_rnn).__name__]
+    network = dec.prediction.dec_rnn
+    if prediction == "lstm":
+        # LSTMDropout is the plain LSTM rnn() makes without a normalization; its dropout is off in evaluation.
+        assert network.lstm.proj_size == 0 and network.lstm.bias and not network.lstm.bidirectional
+    else:
+        # Haas's KDATransducerDecoder: pre-norm residual blocks of fla's KimiDeltaAttention with nn.LayerNorm, the blank
+        # as the embedding's padding and no normalization of its own. Each layer as the C++ computes it: short
+        # convolutions of q, k and v with a SiLU and no bias, a gate without a lower bound and beta through a sigmoid in
+        # the kernel, as many value heads as heads, values as wide as keys, and an output norm gated by a sigmoid.
+        assert type(dec).__name__ == "KDATransducerDecoder" and cfg.decoder.get("normalization_mode") is None
+        assert len(network.layers) == len(network.norms) == dec.pred_rnn_layers
+        first = network.layers[0]
+        for layer, norm in zip(network.layers, network.norms):
+            assert type(layer).__name__ == "KimiDeltaAttention" and layer.use_short_conv and not layer.conv_bias
+            assert not layer.allow_neg_eigval and not layer.safe_gate and layer.lower_bound is None
+            assert layer.num_v_heads == layer.num_heads and layer.head_v_dim == layer.head_k_dim == layer.head_dim
+            assert layer.f_proj[0].out_features == layer.g_proj[0].out_features == layer.head_v_dim
+            assert layer.f_proj[0].bias is None and layer.f_proj[1].bias is None and layer.g_proj[0].bias is None
+            assert layer.g_proj[1].bias is not None and layer.b_proj.bias is None and layer.o_proj.bias is None
+            assert all(c.activation == "silu" and c.bias is None for c in (layer.q_conv1d, layer.k_conv1d, layer.v_conv1d))
+            assert layer.o_norm.activation == "sigmoid" and layer.o_norm.weight is not None and layer.o_norm.bias is None
+            assert (layer.num_heads, layer.head_dim, layer.conv_size, layer.o_norm.eps) == (
+                first.num_heads, first.head_dim, first.conv_size, first.o_norm.eps)
+            assert type(norm) is torch.nn.LayerNorm and norm.elementwise_affine and norm.eps == network.norms[0].eps
+        assert network.final_norm is None or (type(network.final_norm) is torch.nn.LayerNorm and network.final_norm.eps == network.norms[0].eps)
+    assert not dec.is_adapter_available() and not joint.is_adapter_available()
+    assert float(dec.prediction.embed.weight[dec.blank_idx].abs().max()) == 0
+    assert joint.activation == "relu" and joint.temperature == 1.0
+    assert joint.num_extra_outputs == len(durations) == len(decoding.durations or [])
+    assert joint.joint_net[-1].out_features == decoding.blank_id + 1 + len(durations)
 
 w = Writer(None, ARCH)
 
@@ -354,9 +377,10 @@ blank = int(decoding.blank_id)
 assert blank == len(proto.pieces) == tokenizer.vocab_size
 w.add_string("fastconformer.decoder.kind", decoder)
 w.add_uint32("fastconformer.decoder.blank_id", blank)
-w.add_uint32("fastconformer.decoder.prediction_layers", int(dec.pred_rnn_layers))
-w.add_string("fastconformer.decoder.prediction", prediction)
-if prediction == "kda":
+if not ctc:
+    w.add_uint32("fastconformer.decoder.prediction_layers", int(dec.pred_rnn_layers))
+    w.add_string("fastconformer.decoder.prediction", prediction)
+if not ctc and prediction == "kda":
     w.add_uint32("fastconformer.decoder.kda.num_heads", int(first.num_heads))
     # The epsilon of the blocks' layer norms and of the final one, and of the output norm of each KDA layer.
     w.add_float32("fastconformer.decoder.kda.norm_eps", float(network.norms[0].eps))
@@ -371,7 +395,7 @@ if decoder == "tdt":
     w.add_uint32("fastconformer.decoder.tdt.max_symbols", int(decoding.decoding.max_symbols))
 elif decoder == "rnnt_greedy":
     w.add_uint32("fastconformer.decoder.rnnt.max_symbols", greedy_max_symbols)
-else:
+elif decoder == "rnnt":
     w.add_uint32("fastconformer.decoder.rnnt.beam_size", int(beam.beam_size))
     # Whether the best of the finished hypotheses is the one with the highest score per label, the blank it starts
     # with counted.
@@ -516,51 +540,56 @@ for l in range(int(enc.n_layers)):
         add(o + "conv_pw2.bias", sd[a + "conv.pointwise_conv2.bias"])
     norm("norm_out", o + "out_norm")
 
-# The prediction network: an embedding of the tokens and the blank, then LSTM layers whose gates are stacked as
-# PyTorch stacks them, input, forget, cell and output, or KDA blocks. A short convolution's kernel [channels, 1, taps]
-# is written [channels, taps], the oldest input's tap first, as ggml_ssm_conv() takes it.
-add("pred.embed.weight", sd["decoder.prediction.embed.weight"])
-for l in range(int(dec.pred_rnn_layers)):
-    if prediction == "lstm":
-        r = "decoder.prediction.dec_rnn.lstm."
-        add(f"pred.lstm.{l}.ih.weight", sd[r + f"weight_ih_l{l}"])
-        add(f"pred.lstm.{l}.hh.weight", sd[r + f"weight_hh_l{l}"])
-        add(f"pred.lstm.{l}.bias", sd[r + f"bias_ih_l{l}"] + sd[r + f"bias_hh_l{l}"])
-        continue
-    r, o = f"decoder.prediction.dec_rnn.layers.{l}.", f"pred.kda.{l}."
-    add(o + "norm.weight", sd[f"decoder.prediction.dec_rnn.norms.{l}.weight"])
-    add(o + "norm.bias", sd[f"decoder.prediction.dec_rnn.norms.{l}.bias"])
-    for x in ("q", "k", "v"):
-        add(o + f"{x}.weight", sd[r + f"{x}_proj.weight"])
-        add(o + f"{x}_conv.weight", sd[r + f"{x}_conv1d.weight"][:, 0, :])
-    add(o + "f_a.weight", sd[r + "f_proj.0.weight"])
-    add(o + "f_b.weight", sd[r + "f_proj.1.weight"])
-    add(o + "b.weight", sd[r + "b_proj.weight"])
-    add(o + "a_log", sd[r + "A_log"])
-    add(o + "dt_bias", sd[r + "dt_bias"])
-    add(o + "g_a.weight", sd[r + "g_proj.0.weight"])
-    add(o + "g_b.weight", sd[r + "g_proj.1.weight"])
-    add(o + "g_b.bias", sd[r + "g_proj.1.bias"])
-    add(o + "o_norm.weight", sd[r + "o_norm.weight"])
-    add(o + "o.weight", sd[r + "o_proj.weight"])
-if prediction == "kda" and network.final_norm is not None:
-    add("pred.norm.weight", sd["decoder.prediction.dec_rnn.final_norm.weight"])
-    add("pred.norm.bias", sd["decoder.prediction.dec_rnn.final_norm.bias"])
-if prediction == "kda":
-    # Every tensor of the KDA layers is written above.
-    kda_parts = ["q_proj.weight", "k_proj.weight", "v_proj.weight", "q_conv1d.weight", "k_conv1d.weight", "v_conv1d.weight",
-                 "f_proj.0.weight", "f_proj.1.weight", "b_proj.weight", "A_log", "dt_bias", "g_proj.0.weight", "g_proj.1.weight",
-                 "g_proj.1.bias", "o_norm.weight", "o_proj.weight"]
-    expected = {f"layers.{l}.{part}" for l in range(int(dec.pred_rnn_layers)) for part in kda_parts}
-    expected |= {f"norms.{l}.{part}" for l in range(int(dec.pred_rnn_layers)) for part in ("weight", "bias")}
-    expected |= {f"final_norm.{part}" for part in ("weight", "bias")} if network.final_norm is not None else set()
-    present = {k[len("decoder.prediction.dec_rnn."):] for k in sd if k.startswith("decoder.prediction.dec_rnn.")}
-    assert present == expected, sorted(present ^ expected)
-for x in ("enc", "pred"):
-    add(f"joint.{x}.weight", sd[f"joint.{x}.weight"])
-    add(f"joint.{x}.bias", sd[f"joint.{x}.bias"])
-add("joint.out.weight", sd["joint.joint_net.2.weight"])
-add("joint.out.bias", sd["joint.joint_net.2.bias"])
+if ctc:
+    # The head's convolution of width 1, [outputs, d_model, 1], as the matrix of a linear layer.
+    add("ctc.weight", sd["decoder.decoder_layers.0.weight"][:, :, 0])
+    add("ctc.bias", sd["decoder.decoder_layers.0.bias"])
+else:
+    # The prediction network: an embedding of the tokens and the blank, then LSTM layers whose gates are stacked as
+    # PyTorch stacks them, input, forget, cell and output, or KDA blocks. A short convolution's kernel [channels, 1,
+    # taps] is written [channels, taps], the oldest input's tap first, as ggml_ssm_conv() takes it.
+    add("pred.embed.weight", sd["decoder.prediction.embed.weight"])
+    for l in range(int(dec.pred_rnn_layers)):
+        if prediction == "lstm":
+            r = "decoder.prediction.dec_rnn.lstm."
+            add(f"pred.lstm.{l}.ih.weight", sd[r + f"weight_ih_l{l}"])
+            add(f"pred.lstm.{l}.hh.weight", sd[r + f"weight_hh_l{l}"])
+            add(f"pred.lstm.{l}.bias", sd[r + f"bias_ih_l{l}"] + sd[r + f"bias_hh_l{l}"])
+            continue
+        r, o = f"decoder.prediction.dec_rnn.layers.{l}.", f"pred.kda.{l}."
+        add(o + "norm.weight", sd[f"decoder.prediction.dec_rnn.norms.{l}.weight"])
+        add(o + "norm.bias", sd[f"decoder.prediction.dec_rnn.norms.{l}.bias"])
+        for x in ("q", "k", "v"):
+            add(o + f"{x}.weight", sd[r + f"{x}_proj.weight"])
+            add(o + f"{x}_conv.weight", sd[r + f"{x}_conv1d.weight"][:, 0, :])
+        add(o + "f_a.weight", sd[r + "f_proj.0.weight"])
+        add(o + "f_b.weight", sd[r + "f_proj.1.weight"])
+        add(o + "b.weight", sd[r + "b_proj.weight"])
+        add(o + "a_log", sd[r + "A_log"])
+        add(o + "dt_bias", sd[r + "dt_bias"])
+        add(o + "g_a.weight", sd[r + "g_proj.0.weight"])
+        add(o + "g_b.weight", sd[r + "g_proj.1.weight"])
+        add(o + "g_b.bias", sd[r + "g_proj.1.bias"])
+        add(o + "o_norm.weight", sd[r + "o_norm.weight"])
+        add(o + "o.weight", sd[r + "o_proj.weight"])
+    if prediction == "kda" and network.final_norm is not None:
+        add("pred.norm.weight", sd["decoder.prediction.dec_rnn.final_norm.weight"])
+        add("pred.norm.bias", sd["decoder.prediction.dec_rnn.final_norm.bias"])
+    if prediction == "kda":
+        # Every tensor of the KDA layers is written above.
+        kda_parts = ["q_proj.weight", "k_proj.weight", "v_proj.weight", "q_conv1d.weight", "k_conv1d.weight", "v_conv1d.weight",
+                     "f_proj.0.weight", "f_proj.1.weight", "b_proj.weight", "A_log", "dt_bias", "g_proj.0.weight", "g_proj.1.weight",
+                     "g_proj.1.bias", "o_norm.weight", "o_proj.weight"]
+        expected = {f"layers.{l}.{part}" for l in range(int(dec.pred_rnn_layers)) for part in kda_parts}
+        expected |= {f"norms.{l}.{part}" for l in range(int(dec.pred_rnn_layers)) for part in ("weight", "bias")}
+        expected |= {f"final_norm.{part}" for part in ("weight", "bias")} if network.final_norm is not None else set()
+        present = {k[len("decoder.prediction.dec_rnn."):] for k in sd if k.startswith("decoder.prediction.dec_rnn.")}
+        assert present == expected, sorted(present ^ expected)
+    for x in ("enc", "pred"):
+        add(f"joint.{x}.weight", sd[f"joint.{x}.weight"])
+        add(f"joint.{x}.bias", sd[f"joint.{x}.bias"])
+    add("joint.out.weight", sd["joint.joint_net.2.weight"])
+    add("joint.out.bias", sd["joint.joint_net.2.bias"])
 if prompted:
     # prompt_kernel: a Linear over each encoder frame with the one-hot prompt after it, a ReLU and a Linear back to
     # d_model. The first Linear's columns for the prompts are written as rows, one per prompt, so that the one-hot

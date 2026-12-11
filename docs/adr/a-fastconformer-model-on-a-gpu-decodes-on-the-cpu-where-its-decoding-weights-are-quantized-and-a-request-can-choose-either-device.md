@@ -16,8 +16,9 @@ parakeet-tdt-0.6b-v3's F16 file.
 
 - **The request option `decode_on_cpu` chooses where the decoding computes, and its default follows the file's
   decoding weights**: true where every matrix the decoding multiplies by is quantized, false where they are F16 or F32.
-  Every FastConformer model declares it, so that a request does not depend on the device the model was loaded on; on a
-  model on the CPU both values decode there.
+  Every FastConformer transducer declares it, so that a request does not depend on the device the model was loaded on;
+  on a model on the CPU both values decode there. A CTC model (KLab-ASR) does not: its head is one product in the
+  encoder's graph, and its decoding takes each frame's argmax on the host, with no graph to place.
 - **A model on a GPU copies the tensors its decodings read into the CPU's memory when a request first decodes on the
   CPU**, once, in the file's type, from its tensors on the GPU. A warm-up decodes on the CPU where the file's default
   does, so that a server's first request finds the copy made.

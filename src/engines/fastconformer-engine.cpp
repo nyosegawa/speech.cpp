@@ -28,7 +28,8 @@ public:
         const std::vector<float> projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames);
         if (!run.progress(2.0 / 3)) return {};
         const std::string & name = values.has(SPEECH_OPT_DECODING) ? values.string(SPEECH_OPT_DECODING) : recognizer_.decodings().front();
-        const fastconformer::DecodeOn on = values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? fastconformer::DecodeOn::Cpu : fastconformer::DecodeOn::Device;
+        const fastconformer::DecodeOn on = recognizer_.transducer() && values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? fastconformer::DecodeOn::Cpu
+                                                                                                                : fastconformer::DecodeOn::Device;
         const auto progress = [&](double done) { return run.progress((2 + done) / 3); };
         if (vocabulary) return with_keywords(*vocabulary, values, samples, projected, name, on, progress, run);
         const fastconformer::Decoding found = recognizer_.decoding(projected, name, on, progress);
@@ -63,7 +64,7 @@ public:
         const std::vector<float> projected = recognizer_.streaming() ? recognizer_.encode(features, frames, recognizer_.default_streaming())
                                                                       : recognizer_.encode(features, frames);
         recognizer_.decoding(projected, recognizer_.decodings().front(), fastconformer::DecodeOn::Device);
-        if (fastconformer::quantized_decoding(recognizer_.model())) {
+        if (recognizer_.transducer() && fastconformer::quantized_decoding(recognizer_.model())) {
             recognizer_.decoding(projected, recognizer_.decodings().front(), fastconformer::DecodeOn::Cpu);
         }
     }
@@ -145,12 +146,13 @@ private:
  * The table of the options FastConformer takes. The model has no input for a language, so a request's language is
  * checked against the model's and not used; parakeet-tdt-0.6b-v3 finds the language of the audio itself. A model with
  * more than one decoding, an RNN-T's beam search and greedy decoding, takes the decoding, the one NeMo's transcribe()
- * runs by default being the default; TDT's one decoding is no choice. Every model takes where its decoding computes,
- * which a model on the CPU takes too, so that a request does not depend on the device the model was loaded on. It
- * decodes on the CPU by default where the decoding's matrices are quantized, whose step the CPU computes in less time
- * than a GPU's round trip, and on the GPU where they are F16 or F32: on an i9-9900K with 4 threads, a step of
+ * runs by default being the default; TDT's one decoding is no choice. Every transducer takes where its decoding
+ * computes, which a model on the CPU takes too, so that a request does not depend on the device the model was loaded
+ * on. It decodes on the CPU by default where the decoding's matrices are quantized, whose step the CPU computes in less
+ * time than a GPU's round trip, and on the GPU where they are F16 or F32: on an i9-9900K with 4 threads, a step of
  * parakeet-tdt-0.6b-v3 took 228 us in Q8_0 and 562 us in F16, where a graph's round trip on Vulkan takes 0.6 to 0.7 ms
- * and Metal's 0.3 ms (2026-10-13).
+ * and Metal's 0.3 ms (2026-10-13). A CTC model's decoding takes the argmax of the logits of the encoder's graph on the
+ * host, wherever the model is, so that it takes no such option.
  */
 FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file) {
     FamilyInfo info;
@@ -165,7 +167,9 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
         decoding.choices = decodings;
         info.options.push_back(decoding);
     }
-    info.options.push_back({SPEECH_OPT_DECODE_ON_CPU, false, true, fastconformer::quantized_decoding(*file)});
+    if (fastconformer::transducer(*file)) {
+        info.options.push_back({SPEECH_OPT_DECODE_ON_CPU, false, true, fastconformer::quantized_decoding(*file)});
+    }
     if (fastconformer::WordsModel::offers(*file)) {
         info.options.push_back({SPEECH_OPT_KEYWORDS, false, true, std::string()});
         info.options.push_back({SPEECH_OPT_KEYWORDS_ALPHA, false, true, (double) file->f32("fastconformer.vocabulary.alpha"), 0, INFINITY, true});
