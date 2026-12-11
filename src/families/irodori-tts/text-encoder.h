@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "graph.h"
 #include "model-file.h"
+#include "modernbert.h"
 
 namespace irodori {
 
@@ -44,8 +46,8 @@ private:
     int hidden_, heads_, layers_, dim_, max_tokens_;
     float eps_, norm_eps_, theta_global_, theta_local_;
     std::vector<int32_t> global_;
-    /** ModernBERT's local layers attend to the tokens at most `window_` away on either side. */
-    int window_ = 0;
+    /** The ModernBERT-ja of the text, and the caption's own where it has one. */
+    std::optional<ModernBert> text_bert_, caption_bert_;
     /** T5Gemma 2's sliding layers attend to the tokens at most `before_` before and `after_` after. */
     int before_ = 0, after_ = 0;
     int kv_heads_ = 0, head_dim_ = 0;
