@@ -6,9 +6,10 @@ A transformer can attend through two matrix products and a softmax, or through `
 scores. Which is faster and nearer the official implementation depends on the device and the model. Metal's matrix
 kernel rounds both operands to half precision, keys and values included, where its flash attention reads keys and values
 of float32 as they are; Vulkan's matrix product rounds its operands as well on a GPU that computes in half precision;
-on the CPU flash attention sums the values in half precision. Two stacks have been measured both ways: the Qwen3 decoder
-of `src/common/`, which runs Qwen3-TTS's talker and code predictor and Qwen3-ASR's decoder, and Irodori-TTS's DiT, which
-attends every step of the sampler for every branch of the guidance at once.
+on the CPU flash attention sums the values in half precision. Three stacks have been measured both ways: the Qwen3
+decoder of `src/common/`, which runs Qwen3-TTS's talker and code predictor and Qwen3-ASR's decoder, Irodori-TTS's DiT,
+which attends every step of the sampler for every branch of the guidance at once, and Kanaria's encoder stacks, whose
+heads have values of 12 channels and keys of 32.
 
 ## Decision
 
@@ -23,6 +24,10 @@ and flash attention forced where the backend cannot compute it throws.
   so that a step reads the cache once and copies none of it.
 - **Irodori-TTS's DiT attends with flash attention on Metal alone**, and with the two products on Vulkan, the CPU and
   any other backend. Its speaker encoder, which runs once for a voice, keeps the products everywhere.
+- **Kanaria's encoder stacks attend with flash attention on Metal alone**, their values padded with zeros to the keys'
+  width, which Metal's kernel takes alone, and with the two products elsewhere. On an Apple M5 with the Q8_0 file
+  (2026-12-11) it took the encoder from 57.4 to 54.7 ms on 25.5 s of audio and from 120.6 to 113.3 ms on 45 s, and the
+  last stack's output from 47 dB of the export to 58 to 65 dB. Its ModernBERT branch keeps the products.
 
 The alternatives were turned down:
 

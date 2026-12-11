@@ -108,7 +108,9 @@ int main(int argc, char ** argv) {
                     }
                     const Diff diff = compare(got, wanted[i].second);
                     print_diff("  " + named[i].first, diff);
-                    // Measured on an Apple M5 on 2026-12-11: XX. A wrong layer falls far below.
+                    // Measured on an Apple M5 on 2026-12-11, the least of every stage of 4 dumps: 105.8 dB on the CPU with
+                    // F32 weights, 51.1 dB with F16, and 46 to 47 dB on Metal with either attention, whose matrix kernel
+                    // rounds its inputs to half precision. A wrong layer falls far below.
                     ok = ok && diff.snr_db > 40;
                 }
             }

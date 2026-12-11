@@ -38,8 +38,8 @@ int main(int argc, char ** argv) {
                 const Diff diff = compare(got, want.f32);
                 std::printf("%s (%lld frames)\n", d.filename().u8string().c_str(), (long long) want.shape[0]);
                 print_diff("  features", diff);
-                // Measured on an Apple M5 on 2026-12-11: XX dB. A wrong window, edge, pre-emphasis or filter falls
-                // far below.
+                // Measured on an Apple M5 on 2026-12-11: 123 to 134 dB, the gap between kaldi-native-fbank's float32 FFT
+                // and this double precision one. A wrong window, edge, pre-emphasis or filter falls far below.
                 ok = ok && got.size() == want.f32.size() && want.shape[1] == frontend.mels() && diff.snr_db > 90;
             }
         }
