@@ -356,7 +356,7 @@
       "repository": "sakasegawa/KLab-ASR-v1.0-GGUF",
       "type": "q8_0",
       "start": [],
-      "revision": "103eb276e5725a77249b2feefb58e19584fb2c72",
+      "revision": "8b421977c614b64dc238abd8eaf24616eb0e92c2",
       "task": "recognition",
       "languages": ["ja"],
       "voice_files": false,
