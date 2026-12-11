@@ -19,7 +19,7 @@ Recognizer::Recognizer(const std::string & path, ggml_backend_t backend)
       encoder_(model_),
       decoder_(model_, backend),
       text_(model_),
-      splitter_(model_),
+      splitter_(model_, "cohere-transcribe."),
       heads_(model_),
       words_(model_),
       aligner_(model_, words_.blank()),

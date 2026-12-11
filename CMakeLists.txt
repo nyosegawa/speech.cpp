@@ -81,6 +81,7 @@ add_library(speechcommon STATIC
     src/common/python-round.cpp
     src/common/log.cpp
     src/common/modernbert.cpp
+    src/common/energy-split.cpp
     src/common/qwen3-decoder.cpp
     src/common/qwen35-decoder.cpp
     src/common/qwen2-tokenizer.cpp
@@ -99,7 +100,7 @@ endif()
 # The families the library runs, by their folders in src/families/, each with its engine, src/engines/<family>-engine.cpp.
 # A WebAssembly build takes the ones SPEECH_WASM_FAMILIES names, so that a page fetches the code of the models it runs
 # and no more; every other build takes them all, which speech and the checks need.
-set(SPEECH_ALL_FAMILIES qwen3-tts irodori-tts drama3 haru fastconformer qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba)
+set(SPEECH_ALL_FAMILIES qwen3-tts irodori-tts drama3 haru fastconformer kanaria qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba)
 if (EMSCRIPTEN)
     set(SPEECH_WASM_FAMILIES silero-vad CACHE STRING "The families of the WebAssembly build, by their folders in src/families/, or all")
     if (SPEECH_WASM_FAMILIES STREQUAL "all")
@@ -179,6 +180,15 @@ speech_family(fastconformer
     src/families/fastconformer/guard.cpp
 )
 
+# Kanaria speech recognition (Parakeet Inc.): the family.
+speech_family(kanaria
+    src/families/kanaria/layout.cpp
+    src/families/kanaria/frontend.cpp
+    src/families/kanaria/encoder.cpp
+    src/families/kanaria/transducer.cpp
+    src/families/kanaria/recognizer.cpp
+)
+
 # Cohere Transcribe speech recognition (Cohere Labs): the family.
 speech_family(cohere-transcribe
     src/families/cohere-transcribe/layout.cpp
@@ -190,7 +200,6 @@ speech_family(cohere-transcribe
     src/families/cohere-transcribe/alignment.cpp
     src/families/cohere-transcribe/tokenizer.cpp
     src/families/cohere-transcribe/words.cpp
-    src/families/cohere-transcribe/split.cpp
     src/families/cohere-transcribe/recognizer.cpp
 )
 # The alignment computes as PyTorch and NumPy do, every product and sum rounded on its own.
@@ -591,6 +600,13 @@ foreach(stage vocabulary words streaming)
     target_link_libraries(fastconformer-${stage}-check PRIVATE fastconformer)
 endforeach()
 
+# The checks of Kanaria's stages.
+foreach(stage frontend encoder transducer)
+    add_executable(kanaria-${stage}-check checks/kanaria/kanaria-${stage}-check.cpp)
+    target_include_directories(kanaria-${stage}-check PRIVATE checks)
+    target_link_libraries(kanaria-${stage}-check PRIVATE kanaria)
+endforeach()
+
 # The checks of Cohere Transcribe's stages, which read each dump's meta.json with the JSON reader of `speech`.
 foreach(stage frontend encoder decoder text alignment)
     add_executable(cohere-transcribe-${stage}-check checks/cohere-transcribe/cohere-transcribe-${stage}-check.cpp tools/common/json-reader.cpp)
@@ -611,6 +627,9 @@ foreach(stage decoder split)
     target_link_libraries(qwen3-asr-${stage}-check PRIVATE qwen3asr)
 endforeach()
 # Times the stages of a recognition on the dumps' audio, against measure/llama-server-timing.py.
+add_executable(kanaria-timing measure/kanaria-timing.cpp)
+target_include_directories(kanaria-timing PRIVATE checks tools/common)
+target_link_libraries(kanaria-timing PRIVATE kanaria)
 add_executable(fastconformer-timing measure/fastconformer-timing.cpp)
 target_include_directories(fastconformer-timing PRIVATE checks tools/common)
 target_link_libraries(fastconformer-timing PRIVATE fastconformer)

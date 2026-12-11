@@ -1,0 +1,102 @@
+# Kanaria
+
+This page describes speech.cpp's port of Parakeet Inc.'s Kanaria, a small recognizer of Japanese speech whose encoder
+is derived from [Zipformer](https://arxiv.org/abs/2310.11230) with a ModernBERT branch, and whose transducer decodes
+greedily or by beam search.
+
+| Name | Upstream | Languages | File |
+|---|---|---|---|
+| `kanaria-v1.0` | [Parakeet-Inc/kanaria](https://huggingface.co/Parakeet-Inc/kanaria) | ja, with punctuation | `Kanaria-262M-v1.0-Q8_0.gguf`, 0.28 GB |
+
+```sh
+speech asr kanaria-v1.0 utterance.wav                         # the text on stdout
+speech asr kanaria-v1.0 --decoding beam utterance.wav         # by beam search
+speech asr kanaria-v1.0 --timestamps meeting.wav              # with times, a long recording in chunks
+speech worker kanaria-v1.0                                    # a recognition worker
+speech serve kanaria-v1.0                                     # POST /v1/audio/transcriptions
+```
+
+## What it does
+
+- It writes the text of the model card's Python example, which decodes greedily, one token at most on each frame of
+  40 ms. With `decoding` set to `beam`, it writes the text of the beam search of width 4 that Parakeet's app Parapper
+  runs in its Accurate mode, which takes longer.
+- A request needs at least 0.09 s of audio.
+- On a GPU, the encoder runs on the GPU and the decoding where `decode_on_cpu` says. The first request that decodes on
+  the CPU copies the weights the decoding reads into the CPU's memory and keeps them. The CPU then computes with
+  `--threads`.
+
+Not supported: Parapper's hotwords, and the card's INT8 encoder, in place of which speech.cpp has its own weight types.
+
+## Long audio
+
+Audio of up to 30 s is recognized whole. Longer audio is cut into chunks of at most 30 s, each ending at the quietest
+0.1 s of its last 5 s, and the texts of the chunks are joined. A word said across a cut can be written twice or not at
+all. `--vad silero-vad` or the server's `chunking_strategy` recognizes a recording by the regions where someone speaks
+instead.
+
+## Options
+
+| Option | Default | Notes |
+|---|---|---|
+| `language` | `auto` | `ja` or `auto`. The model is not told it; it is only checked |
+| `timestamps` | false | add the tokens and segments with their times in seconds. A token spans the frame it was emitted on; a segment ends at a full stop, a question mark or an exclamation mark |
+| `decoding` | `greedy` | `greedy` or `beam` |
+| `decode_on_cpu` | true for Q8_0 and K-quant files, false for F16 and F32 | for a model on a GPU, decode on the CPU (true) or on the GPU (false). A model on the CPU decodes there either way |
+
+## Accuracy
+
+Every stage is checked against the model card's example run by ONNX Runtime on the FP32 ONNX models, and the beam
+search against Parapper's own over the same decoder and joiner, on four Japanese recordings of FLEURS' test split, of 6
+to 45 s:
+
+| Check | Result |
+|---|---|
+| greedy decoding, on the CPU and on Metal in F32 and F16 on an Apple M5 | the example's tokens, frames and text on all four |
+| `decoding` `beam`, the same | Parapper's tokens, frames, text and score on all four |
+
+Japanese recognition is measured on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench)
+v1.1: the 18,318 utterances (23.4 hours) of five public test sets (JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD), each
+heard whole and scored with jacer 1.2.0 as Haas-ja-v1.0's card scores it, each set's CER weighted by its hours.
+
+The CER on asr-ja-bench of the file the name fetches and of the model card's example on ONNX Runtime 1.24.4 on the
+CPU, measured the same way, with the CER that accepts other spellings of the same words in parentheses:
+
+| Model | CER on asr-ja-bench |
+|---|---|
+| `kanaria-v1.0`, beam search | 6.35% (4.04%) |
+| `kanaria-v1.0`, greedy | 6.43% (4.16%) |
+| the example, FP32 models | 6.37% (4.10%) |
+| the example, the INT8 encoder | 6.40% (4.11%) |
+
+## Weight types
+
+The model comes in five types; `NAME:TYPE` fetches one (`speech asr kanaria-v1.0:q4_k`). In the Q6_K, Q5_K and Q4_K
+files the decoder and the joiner stay Q8_0.
+
+The CER is on asr-ja-bench as in [Accuracy](#accuracy), with greedy decoding and with beam search, each with the CER
+that accepts other spellings after the slash; the memory is the process's peak on the M5, whose GPU shares it, the VRAM
+the video memory in use on the RTX 2080, and the RTFx the seconds of audio over the seconds they took with greedy
+decoding, so that larger is faster:
+
+| Model | Type | File | CER, greedy | CER, beam search | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
+|---|---|---|---|---|---|---|---|
+| `kanaria-v1.0` | F16 | 0.53 GB | 6.37% / 4.10% | 6.31% / 3.99% | 0.63 GiB | 0.60 GiB | 147 / 83 |
+| `kanaria-v1.0` | Q8_0 | 0.28 GB | 6.43% / 4.16% | 6.35% / 4.04% | 0.40 GiB | 0.36 GiB | 178 / 91 |
+| `kanaria-v1.0` | Q6_K | 0.23 GB | 6.41% / 4.14% | 6.32% / 4.01% | 0.35 GiB | 0.32 GiB | 172 / 96 |
+| `kanaria-v1.0` | Q5_K | 0.20 GB | 6.46% / 4.21% | 6.37% / 4.07% | 0.32 GiB | 0.29 GiB | 173 / 90 |
+| `kanaria-v1.0` | Q4_K | 0.17 GB | 6.78% / 4.53% | 6.54% / 4.27% | 0.30 GiB | 0.26 GiB | 173 / 89 |
+
+## Speed
+
+speech-bench, on the 650 utterances of FLEURS' Japanese test split, one at a time, with the file the name fetches, and
+the model card's example on ONNX Runtime 1.24.4 on the M5's CPU:
+
+| Model | Device | p50 latency | p90 latency | RTFx |
+|---|---|---|---|---|
+| `kanaria-v1.0`, greedy | Apple M5 | 0.051 s | 0.072 s | 178 |
+| `kanaria-v1.0`, greedy | RTX 2080 | 0.099 s | 0.149 s | 91 |
+| `kanaria-v1.0`, beam search | Apple M5 | 0.076 s | 0.105 s | 118 |
+| `kanaria-v1.0`, beam search | RTX 2080 | 0.147 s | 0.222 s | 60 |
+| the example, FP32 models | Apple M5 | 0.155 s | 0.236 s | 57 |
+| the example, the INT8 encoder | Apple M5 | 0.141 s | 0.214 s | 63 |

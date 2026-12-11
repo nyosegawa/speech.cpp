@@ -1,17 +1,15 @@
-#include "split.h"
+#include "energy-split.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-namespace cohere_transcribe {
+EnergySplitter::EnergySplitter(const ModelFile & m, const std::string & prefix)
+    : chunk_((int64_t) m.u32(prefix + "audio.chunk_samples")),
+      search_((int64_t) m.u32(prefix + "audio.split_search_samples")),
+      window_((int64_t) m.u32(prefix + "audio.split_window_samples")) {}
 
-Splitter::Splitter(const ModelFile & m)
-    : chunk_((int64_t) m.u32("cohere-transcribe.audio.chunk_samples")),
-      search_((int64_t) m.u32("cohere-transcribe.audio.split_search_samples")),
-      window_((int64_t) m.u32("cohere-transcribe.audio.split_window_samples")) {}
-
-std::vector<int64_t> Splitter::bounds(const std::vector<float> & samples) const {
+std::vector<int64_t> EnergySplitter::bounds(const std::vector<float> & samples) const {
     const int64_t total = (int64_t) samples.size();
     std::vector<int64_t> out = {0};
     if (total <= chunk_) {
@@ -54,5 +52,3 @@ std::vector<int64_t> Splitter::bounds(const std::vector<float> & samples) const 
     }
     return out;
 }
-
-}  // namespace cohere_transcribe

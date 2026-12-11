@@ -114,6 +114,7 @@ source](docs/install.md#build-from-source). For web pages, each release also has
 | Recognition | [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md) | `nemotron-3.5-transcribe` | 40 languages | word for word, up to an hour at once, with who speaks and each word's time; 19.0 GB |
 | Recognition | [Cohere Transcribe](docs/models/cohere-transcribe.md) | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 languages | punctuated text, word for word or without fillers, with each word's time; a 2B model and a 450M one |
 | Recognition | [KLab-ASR](docs/models/klab-asr.md) | `klab-asr-v1.0` | ja | Japanese without punctuation; for non-commercial use only |
+| Recognition | [Kanaria](docs/models/kanaria.md) | `kanaria-v1.0` | ja | small and fast Japanese with punctuation, greedily or by beam search; 0.28 GB |
 | Detection | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | any | where someone speaks; 1.2 MB |
 | Diarization | [Nemotron 3 Diarization](docs/models/nemotron-diarization.md) | `nemotron-3-diarization` | any | who speaks when, up to eight speakers, also as audio arrives |
 | Enhancement | [RE-USE](docs/models/re-use.md) | `re-use`, `re-use-laughter` | any | removes noise, reverberation and band limits; the second keeps laughter |
@@ -206,6 +207,7 @@ p50 latency of a short utterance.
 | `cohere-transcribe-2.0`, Q8_0 | 5.7% (3.5%) | 0.187 s / 0.325 s |
 | `cohere-transcribe-2.0-nano`, Q8_0 | 8.0% (5.0%) | 0.085 s / 0.159 s |
 | `klab-asr-v1.0`, Q8_0 | 6.1% (3.8%) | 0.035 s / 0.058 s |
+| `kanaria-v1.0`, Q8_0 | 6.4% (4.2%) | 0.051 s / 0.099 s |
 
 ## Documentation
 
@@ -214,7 +216,7 @@ p50 latency of a short utterance.
 | [Install](docs/install.md) | installers, updating, uninstalling, requirements, release archives, building from source |
 | [Command line](docs/cli.md) | every subcommand and option |
 | [Models](docs/models.md) | the catalog, names and types, where models are kept, voices, languages, licenses |
-| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [ReazonSpeech](docs/models/reazonspeech.md), [Parakeet](docs/models/parakeet.md), [Haas](docs/models/haas.md), [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Cohere Transcribe](docs/models/cohere-transcribe.md), [KLab-ASR](docs/models/klab-asr.md), [Silero VAD](docs/models/silero-vad.md), [Nemotron 3 Diarization](docs/models/nemotron-diarization.md), [RE-USE](docs/models/re-use.md), [Haru](docs/models/haru.md) | each model: what it does, its options, accuracy, weight types and speed |
+| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [ReazonSpeech](docs/models/reazonspeech.md), [Parakeet](docs/models/parakeet.md), [Haas](docs/models/haas.md), [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Cohere Transcribe](docs/models/cohere-transcribe.md), [KLab-ASR](docs/models/klab-asr.md), [Kanaria](docs/models/kanaria.md), [Silero VAD](docs/models/silero-vad.md), [Nemotron 3 Diarization](docs/models/nemotron-diarization.md), [RE-USE](docs/models/re-use.md), [Haru](docs/models/haru.md) | each model: what it does, its options, accuracy, weight types and speed |
 | [Server and page](docs/server.md) | `speech serve`, OpenAI's audio API and the page |
 | [Worker protocol](docs/worker.md) | `speech worker` for programs |
 | [C API](docs/c-api.md) | `speech.h` |
