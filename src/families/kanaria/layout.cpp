@@ -23,6 +23,22 @@ const Storage kMatrix = quantized_storage({{GGML_TYPE_F32, "0.17.0"},
                                            {GGML_TYPE_Q4_K, "0.17.0"}});
 const Storage kF32 = float32_storage();
 
+/**
+ * The stateless decoder's and the joiner's matrices, 3.2 MB of a file: as kMatrix, but in Q8_0 in a file of a K-quant.
+ * In Q4_K they dropped the end of the texts of the reference recordings of 6, 10 and 25 s, greedily and by beam search;
+ * in Q8_0 they leave every word of each (Apple M5, 2026-12-11).
+ */
+Storage transducer_storage() {
+    Storage storage = kMatrix;
+    for (Storage::Choice & choice : storage.choices) {
+        if (choice.file == GGML_TYPE_Q6_K || choice.file == GGML_TYPE_Q5_K || choice.file == GGML_TYPE_Q4_K) {
+            choice.types = {GGML_TYPE_Q8_0, GGML_TYPE_F16};
+        }
+    }
+    return storage;
+}
+const Storage kTransducer = transducer_storage();
+
 /** The ConvNeXt block's depthwise convolution of 7 by 7. */
 constexpr int64_t kConvNextWidth = 7;
 
@@ -122,11 +138,11 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                                  {"lm.out.bias", {widest}, kF32},
                                  {"enc.proj.weight", {widest, joint}, kMatrix},
                                  {"enc.proj.bias", {joint}, kF32},
-                                 {"dec.embd", {joint, vocab}, kMatrix},
+                                 {"dec.embd", {joint, vocab}, kTransducer},
                                  {"dec.conv.weight", {(int64_t) context.size(), joint / groups, joint}, kF32},
-                                 {"dec.proj.weight", {joint, joint}, kMatrix},
+                                 {"dec.proj.weight", {joint, joint}, kTransducer},
                                  {"dec.proj.bias", {joint}, kF32},
-                                 {"joint.out.weight", {joint, vocab}, kMatrix},
+                                 {"joint.out.weight", {joint, vocab}, kTransducer},
                                  {"joint.out.bias", {vocab}, kF32}};
     for (int s = 0; s < stacks; s++) {
         const std::string k = "stk." + std::to_string(s) + ".";

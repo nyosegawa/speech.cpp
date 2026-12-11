@@ -34,6 +34,8 @@ offers offline transcription of up to 30 s and pads an utterance with 320 ms of 
   VAD's regions 6.89% and 6.70%.
 - **Its stacks attend with flash attention on Metal**, the values padded to the keys' width, and with two products on
   any other device, as the record on attention decides for each stack.
+- **A file of Q6_K, Q5_K or Q4_K holds the decoder's and the joiner's matrices in Q8_0**, 3.2 MB of it. In Q4_K
+  they dropped the end of the texts of the reference recordings of 6, 10 and 25 s; in Q8_0 every word stays.
 
 The alternatives were turned down:
 
