@@ -369,6 +369,23 @@
       ]
     },
     {
+      "name": "kanaria-v1.0",
+      "repository": "sakasegawa/kanaria-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "45114f2b6b350fb24e693a432085affdac7cf249",
+      "task": "recognition",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "q8_0", "file": "Kanaria-262M-v1.0-Q8_0.gguf", "size": 281774656, "sha256": "733435c6e149bd9085386d4510ae6d8d2f69c59b1c98bbc677d198e387050e01"},
+        {"type": "f16", "file": "Kanaria-262M-v1.0-F16.gguf", "size": 526046624, "sha256": "b4ce88e8a99b36e66c9a45de17b4123d4b74c972da5e5bc17aa580ebc49e5d05"},
+        {"type": "q6_k", "file": "Kanaria-262M-v1.0-Q6_K.gguf", "size": 226536128, "sha256": "cda72ad6247e3c95898c4d23021c2d552f78d4e092da8b7e6127a113b09b3ed6"},
+        {"type": "q5_k", "file": "Kanaria-262M-v1.0-Q5_K.gguf", "size": 196244032, "sha256": "e071b8a71d29c236931102d4b72a0afba687502fe84c6d00ee3931e1c1c7bcf8"},
+        {"type": "q4_k", "file": "Kanaria-262M-v1.0-Q4_K.gguf", "size": 167733824, "sha256": "bb2756a205bffc6af81e80aa6ca62c8415c28dae650f1a9ca690767345382fa2"}
+      ]
+    },
+    {
       "name": "silero-vad",
       "repository": "sakasegawa/silero-vad-GGUF",
       "type": "f32",
