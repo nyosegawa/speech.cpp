@@ -63,6 +63,13 @@ MODELS = {
         "sha256": "c03ff845976a8eb31f5ee6a653dd5f2cf471d4f416730b59c2c2d249820b337d",
         "environment": "haas",
     },
+    "KLab-ASR-v1.0": {
+        "repository": "TUT-SLP-lab/KLab-ASR-v1.0",
+        "revision": "558b8782878e52f3405bbf4347846ad752acf875",
+        "file": "KLab-ASR-v1.0.nemo",
+        "size": 2451927040,
+        "sha256": "c52628817857a2106a3380d518a925f6d2173cdd1d2a225307f3a5d840d52cd8",
+    },
 }
 # The cache-aware streaming checkpoints, which dump_streaming.py runs chunk by chunk; dump.py runs the others whole.
 STREAMING_MODELS = {

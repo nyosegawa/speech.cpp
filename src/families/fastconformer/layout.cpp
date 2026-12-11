@@ -85,8 +85,8 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     const bool use_bias = m.boolean(p + "encoder.use_bias");
     const int layers = m.count(p + "encoder.num_layers");
 
-    const std::string kind = m.one_of(p + "decoder.kind", {"tdt", "rnnt", "rnnt_greedy"});
-    const bool tdt = kind == "tdt";
+    const std::string kind = m.one_of(p + "decoder.kind", {"tdt", "rnnt", "rnnt_greedy", "ctc"});
+    const bool tdt = kind == "tdt", ctc = kind == "ctc";
     const uint32_t blank = m.u32(p + "decoder.blank_id");
     int64_t outputs = (int64_t) blank + 1;
     if (tdt) {
@@ -97,7 +97,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
         m.size(p + "decoder.tdt.max_symbols");
     } else if (kind == "rnnt_greedy") {
         m.size(p + "decoder.rnnt.max_symbols");
-    } else {
+    } else if (!ctc) {
         // BeamRNNTInfer runs greedy_search() instead with a beam of 1.
         require(m.size(p + "decoder.rnnt.beam_size") >= 2, m, "fastconformer.decoder.rnnt.beam_size is less than 2");
         m.boolean(p + "decoder.rnnt.score_norm");
@@ -105,8 +105,8 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
         require(ratio >= 0 && std::isfinite(ratio), m, "fastconformer.decoder.rnnt.max_target_ratio is negative or not finite");
         m.size(p + "decoder.rnnt.max_symbols");
     }
-    const int prediction_layers = m.count(p + "decoder.prediction_layers");
-    const bool kda = m.one_of(p + "decoder.prediction", {"lstm", "kda"}) == "kda";
+    const int prediction_layers = ctc ? 0 : m.count(p + "decoder.prediction_layers");
+    const bool kda = !ctc && m.one_of(p + "decoder.prediction", {"lstm", "kda"}) == "kda";
     int64_t kda_heads = 0;
     bool final_norm = false;
     if (kda) {
@@ -143,7 +143,8 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     // and the joint have no key: each is the width of one tensor, which the others are checked against.
     const int64_t window = m.width("frontend.window", 0), channels = m.width("sub.conv.0.weight", 3);
     require(window <= n_fft, m, "frontend.window is longer than fastconformer.frontend.n_fft");
-    const int64_t ffn = m.width("blk.0.ff1_up.weight", 1), predicted = m.width("pred.embed.weight", 0), joint = m.width("joint.enc.weight", 1);
+    const int64_t ffn = m.width("blk.0.ff1_up.weight", 1);
+    const int64_t predicted = ctc ? 0 : m.width("pred.embed.weight", 0), joint = ctc ? 0 : m.width("joint.enc.weight", 1);
     // The language prompt of a model that takes one: the locales of its languages with their prompts' indices.
     const std::vector<std::string> locales = m.str_array(p + "prompt.locales");
     int64_t prompt_hidden = 0, prompts = 0;
@@ -169,14 +170,18 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                                  {"sub.conv.0.weight", {k, k, 1, channels}, kF32},
                                  {"sub.conv.0.bias", {channels}, kF32},
                                  {"sub.out.weight", {channels * subsampled_mels, d}, kMatrix},
-                                 {"sub.out.bias", {d}, kF32},
-                                 {"pred.embed.weight", {predicted, (int64_t) blank + 1}, kMatrix},
-                                 {"joint.enc.weight", {d, joint}, kMatrix},
-                                 {"joint.enc.bias", {joint}, kF32},
-                                 {"joint.pred.weight", {predicted, joint}, kMatrix},
-                                 {"joint.pred.bias", {joint}, kF32},
-                                 {"joint.out.weight", {joint, outputs}, kMatrix},
-                                 {"joint.out.bias", {outputs}, kF32}};
+                                 {"sub.out.bias", {d}, kF32}};
+    if (ctc) {
+        add_block(t, "ctc.", {{"weight", {d, outputs}, kMatrix}, {"bias", {outputs}, kF32}});
+    } else {
+        add_block(t, "", {{"pred.embed.weight", {predicted, (int64_t) blank + 1}, kMatrix},
+                          {"joint.enc.weight", {d, joint}, kMatrix},
+                          {"joint.enc.bias", {joint}, kF32},
+                          {"joint.pred.weight", {predicted, joint}, kMatrix},
+                          {"joint.pred.bias", {joint}, kF32},
+                          {"joint.out.weight", {joint, outputs}, kMatrix},
+                          {"joint.out.bias", {outputs}, kF32}});
+    }
     for (int i = 1; i < halvings; i++) {
         add_block(t, "sub.conv." + std::to_string(i) + ".",
                   {{"dw.weight", {k, k, 1, channels}, kF32},
@@ -217,6 +222,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                       {"attn_v.bias", {d}, kF32},      {"attn_out.bias", {d}, kF32},   {"conv_pw1_a.bias", {d}, kF32},
                       {"conv_pw1_gate.bias", {d}, kF32}, {"conv_pw2.bias", {d}, kF32}});
     }
+    if (ctc) return t;
     if (!kda) {
         // An LSTM layer's four gates, input, forget, cell and output, are stacked in its matrices and its summed biases.
         add_numbered(t, "pred.lstm.", prediction_layers,
@@ -246,7 +252,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
 }
 
 /**
- * Brings layouts 1 to 4 up. Layout 2 adds fastconformer.decoder.rnnt.max_symbols, the most tokens greedy RNN-T
+ * Brings layouts 1 to 5 up. Layout 2 adds fastconformer.decoder.rnnt.max_symbols, the most tokens greedy RNN-T
  * decoding emits on one frame: layout 1's converter took one RNN-T checkpoint, reazonspeech-nemo-v2, whose
  * decoding.greedy.max_symbols is 10. Layout 3 adds fastconformer.decoder.prediction, LSTM layers for every checkpoint
  * before it, and fastconformer.tokenizer.byte_pieces, which no tokenizer before it had: their converters refused byte
@@ -254,9 +260,11 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
  * settings. Layout 5 adds what a cache-aware streaming model needs, which no model before it was: the frontend's
  * normalization, per_feature for every file before it, whether the subsampling is causal, the frames the depthwise
  * convolution sees on either side of its own and the norm after it, the batch norm folded into it, the language
- * prompt's locales, none, and the pieces that are language tags, none.
+ * prompt's locales, none, and the pieces that are language tags, none. Layout 6 adds the decoder kind ctc, which no
+ * file before it has, so that a file of layout 5 keeps every key it holds.
  */
 void upgrade(ModelFile & m) {
+    if (m.layout_version() >= 5) return;
     const int32_t half = (int32_t) (m.u32("fastconformer.encoder.conv_kernel") - 1) / 2;
     m.upgrade_str("fastconformer.frontend.normalize", "per_feature");
     m.upgrade_bool("fastconformer.encoder.causal_subsampling", false);
@@ -276,7 +284,7 @@ void upgrade(ModelFile & m) {
 
 }  // namespace
 
-const Layout layout = {"fastconformer", 5,
+const Layout layout = {"fastconformer", 6,
                        "convert it again with reference/fastconformer/convert.py, or download it again from its Hugging Face "
                        "repository",
                        tensors, upgrade};

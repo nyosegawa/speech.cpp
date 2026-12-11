@@ -6,7 +6,8 @@ NeMo's `transcribe()` decodes each FastConformer model with the decoding its che
 cards' results are that decoding's: greedy TDT for the parakeet models and Haas, and for reazonspeech-nemo-v2
 NeMo's alignment-length synchronous beam search with a beam of 4. parakeet-tdt_ctc-0.6b-ja also has a CTC head, which
 does not always agree with its TDT decoder (ブラックスタフ where TDT writes ブラックスタッフ on one FLEURS utterance) and
-which the other models lack.
+which the other models lack. TUT-SLP-lab's KLab-ASR v1.0 has a CTC head alone, which its checkpoint decodes greedily
+(`greedy_batch`).
 
 Each step of the beam search is one graph on the device, and the steps number about the frames and the labels
 together: 4,864 graphs for a 311 s input, 3.3 s of the 4.9 s it took on an Apple M5 with F16 weights on Metal
@@ -27,11 +28,16 @@ search gave a CER of 12.03% at a median of 0.110 s per utterance, and greedy dec
   so one graph evaluates the joint at a run of frames, and the host takes the first frame whose label is a token, the
   first of equal values as torch's argmax takes it.
 - **The most tokens greedy decoding emits on one frame is a key of the file**, the checkpoint's setting.
+- **A checkpoint with a CTC head alone decodes as `transcribe()` decodes it**: the head's logits come out of the
+  encoder's graph, the host takes each frame's argmax, the first of equal values, and each run of a token is emitted
+  once. Its times are `compute_ctc_timestamps()`'s, which end a token on the frame its run starts on and start it on
+  the frame of the token before it.
 
 The alternatives were turned down:
 
 - CTC as an option beside TDT. Two decoders double the checks, the file and the surface a caller has to understand, for
-  a head NeMo itself does not use by default and that the other FastConformer models lack.
+  a head NeMo itself does not use by default and that the other FastConformer models lack. A checkpoint whose one head
+  is CTC decodes with it because `transcribe()` does.
 - CTC as the default for its speed. TDT costs a few hundredths of a second more, and its text is the one NeMo and the
   model card give.
 - The beam search alone. Greedy decoding takes a fifth of the graphs and 70% of the median time per utterance, which a

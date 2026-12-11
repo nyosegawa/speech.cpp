@@ -88,6 +88,8 @@ class Model:
         self.layout = keys["speech.layout"]
         # Whether a FastConformer model streams chunk by chunk, whose dumps are dump_streaming.py's.
         self.streaming = keys.get("fastconformer.encoder.attention") == "rel_pos_chunked"
+        # Whether a FastConformer model decodes with a CTC head, whose check is fastconformer-ctc-check's.
+        self.ctc = keys.get("fastconformer.decoder.kind") == "ctc"
         self.repository = keys.get("general.source.repo_url", "")
         # general.source.url names the revision, as https://huggingface.co/<repository>/tree/<revision>.
         self.revision = keys.get("general.source.url", "").rstrip("/").rsplit("/", 1)[-1]
@@ -420,7 +422,8 @@ def fastconformer(model, devices, ctx):
     root = os.path.join(out, model.name)
     words = any(os.path.isdir(os.path.join(root, d, "words")) for d in os.listdir(root)) if os.path.isdir(root) else False
     for device in devices:
-        runs += [runs_on(device, f"fastconformer-{stage}-check", model, [out]) for stage in ("encoder", "transducer", "times")]
+        stages = ("encoder", "ctc" if model.ctc else "transducer", "times")
+        runs += [runs_on(device, f"fastconformer-{stage}-check", model, [out]) for stage in stages]
         if words:
             runs.append(runs_on(device, "fastconformer-words-check", model, [out]))
     return runs

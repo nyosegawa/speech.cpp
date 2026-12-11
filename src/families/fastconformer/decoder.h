@@ -18,6 +18,8 @@ struct Decoding {
     std::vector<int64_t> frames;
     /** The duration in frames TDT predicted with each token; empty for a decoding that predicts none. */
     std::vector<int32_t> durations;
+    /** Whether the tokens are the runs of a CTC decoding, each emitted on the frame its run starts on. */
+    bool ctc = false;
     /** The graphs the decoding computed. Each is a round trip to the backend, so that on a GPU its time grows with them. */
     size_t graphs = 0;
 };
@@ -59,12 +61,16 @@ public:
 /**
  * The decodings of a model with the file `m`, by the names of the request option decoding, the one NeMo's transcribe()
  * runs by default first: "greedy" for fastconformer.decoder.kind "tdt" (TdtDecoder), and "beam", the beam search its
- * checkpoint configures (AlsdDecoder), and "greedy" (RnntGreedyDecoder) for "rnnt", and "greedy" alone for
- * "rnnt_greedy", the RNN-T of a streaming model, which NeMo's cache-aware streaming decodes greedily.
+ * checkpoint configures (AlsdDecoder), and "greedy" (RnntGreedyDecoder) for "rnnt", "greedy" alone for "rnnt_greedy",
+ * the RNN-T of a streaming model, which NeMo's cache-aware streaming decodes greedily, and "greedy" for "ctc"
+ * (CtcGreedyDecoder).
  */
 std::vector<std::string> decodings(const ModelFile & m);
 
-/** The decoding of decodings(m) named `name`. */
+/** Whether the model with the file `m` decodes with a transducer, a prediction network and a joint, rather than CTC. */
+bool transducer(const ModelFile & m);
+
+/** The transducer's decoding of decodings(m) named `name`. */
 std::unique_ptr<Decoder> make_decoder(const ModelFile & m, const PredictionNetwork & prediction, const Joint & joint, const std::string & name);
 
 /** The index of the largest of `n` values, the first of equal ones, as torch.max() and argmax() choose it. */

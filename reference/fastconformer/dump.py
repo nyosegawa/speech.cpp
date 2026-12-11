@@ -8,13 +8,16 @@ usage: uv run python dump.py <model> <out dir> <audio.wav>...
 
 Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/. The
 stages are those of the official forward pass and of the default decoding of its transducer (greedy TDT, or beam
-search over RNN-T), in evaluation (no dither), recorded with hooks:
+search over RNN-T) or its CTC head (greedy), in evaluation (no dither), recorded with hooks:
 
   audio          the samples as read, [N]
   features       the normalized log-mel features of the valid frames, [frames, mels]
   subsampled     the subsampling's output, before the encoder scales it by sqrt(d_model), [T, d_model]
   layers         the output of each conformer layer, [layers, T, d_model]
   encoded        the encoder's output, [T, d_model]
+
+then for a transducer
+
   pred_labels    the label of each step of the prediction network in decoding order, the blank first, [n]
   pred_parents   the step whose state each step continues, -1 for the zero state at the start; in greedy decoding
                  each step continues the one before it, in beam search the step of its hypothesis' labels, [n]
@@ -25,6 +28,12 @@ search over RNN-T), in evaluation (no dither), recorded with hooks:
                  together as the joint returns it on the CPU, [k, vocabulary + 1 + durations]
   ids            the token ids of the decoding, [m]
 
+or for a CTC head
+
+  log_probs      the head's output, a log-softmax over the tokens and the blank, [T, vocabulary + 1]
+  frame_labels   the label greedy decoding takes on each frame, its argmax, [T]
+  ids            the token ids of the decoding, each run of a token in frame_labels once, without the blank, [m]
+
 text.txt holds the text in UTF-8 without a newline, and meta.json the same text and the lengths. The text of the
 stages is asserted to equal what the official transcribe() returns with the model's default decoding.
 
@@ -32,9 +41,11 @@ Then each file goes through transcribe(timestamps=True), whose ids and text are 
 times it gives are saved beside them, the offsets in encoder frames and the times in seconds as NeMo computes them:
 
   token_timestep   the time index the decoding recorded with each token, [m]: the frame it was emitted on in greedy
-                   TDT decoding, the step of the search (the frame plus the tokens before it) in the beam search
+                   TDT decoding, the step of the search (the frame plus the tokens before it) in the beam search,
+                   the frame its run starts on in transcribe()'s frame labels for CTC
   token_duration   the duration greedy TDT decoding predicted with each token, in frames, [m]; TDT only
-  token_offsets    the start and end offset of each token in frames, as compute_rnnt_timestamps() gives them, [m, 2]
+  token_offsets    the start and end offset of each token in frames, as compute_rnnt_timestamps() or
+                   compute_ctc_timestamps() gives them, [m, 2]
   token_seconds    the same in seconds, float64, [m, 2]
   segment_offsets  the start and end offset of each segment in frames, [s, 2]
   segment_seconds  the same in seconds, float64, [s, 2]
@@ -43,6 +54,8 @@ segments.txt holds the text of each segment on a line of its own, and times.json
 token's text and the settings the times depend on: the separators, whether the checkpoint sets them, the punctuation
 marks, the subsampling factor and the window stride. With --times, the times alone are added to every dump of the
 model under <out dir>/<model>/, from the audio.npy each holds.
+
+--greedy, --texts and --words take a transducer.
 
 With --greedy, for a model whose default decoding is RNN-T's beam search, every dump of the model under
 <out dir>/<model>/ gains a folder greedy/ with NeMo's greedy decoding of the dump's encoder output, as
@@ -86,6 +99,7 @@ import tempfile
 import numpy as np
 import soundfile
 import torch
+from nemo.collections.asr.models import EncDecCTCModel
 from omegaconf import open_dict
 from sentencepiece import sentencepiece_model_pb2
 
@@ -107,6 +121,9 @@ if (args.times or args.greedy or args.texts or bool(args.words)) == bool(args.au
 
 pin = MODELS[args.model]
 model = restore(pin)
+ctc = isinstance(model, EncDecCTCModel)
+if ctc and (args.greedy or args.texts or args.words):
+    parser.error(f"{args.model} decodes with a CTC head; --greedy, --texts and --words take a transducer")
 sample_rate = int(model.cfg.preprocessor.sample_rate)
 # The checkpoint's own decoding settings, which change_decoding_strategy() replaces with the ones it is given.
 checkpoint_decoding = copy.deepcopy(model.cfg.decoding)
@@ -126,8 +143,9 @@ set_by_checkpoint = {key: key in model.cfg.decoding for key in ("segment_seperat
 # the decoding of the stages alone, not that of transcribe(), whose encoder output need not be the stages' to the bit: with
 # NeMo 2.7.3 it was not for Haas's 25.5 s input.
 calls = {"recording": False}
-predict, project_encoder, project_prednet, joint_after_projection = (
-    model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection)
+if not ctc:
+    predict, project_encoder, project_prednet, joint_after_projection = (
+        model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection)
 
 
 def row_key(x):
@@ -179,8 +197,37 @@ def recording_joint(f, g):
     return out
 
 
-model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
-    recording_predict, recording_project_encoder, recording_project_prednet, recording_joint)
+if not ctc:
+    model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
+        recording_predict, recording_project_encoder, recording_project_prednet, recording_joint)
+
+
+def collapsed(labels):
+    """The tokens of a CTC decoding's frame labels and the frame each one's run starts on, as decode_hypothesis()
+    folds them: each run of a token once, the blank none."""
+    blank = model.decoding.blank_id
+    ids, frames, previous = [], [], blank
+    for t, label in enumerate(labels):
+        if label != blank and label != previous:
+            ids.append(label)
+            frames.append(t)
+        previous = label
+    return ids, frames
+
+
+def decode_ctc(saved, encoded, length):
+    """Saves the CTC head's output and greedy decoding of the encoder's output into `saved`, and returns the text."""
+    log_probs = model.decoder(encoder_output=encoded)
+    t = int(length[0])
+    saved["log_probs"] = log_probs[0, :t]
+    hypothesis = model.decoding.ctc_decoder_predictions_tensor(log_probs, decoder_lengths=length, return_hypotheses=True)[0]
+    labels = [int(i) for i in torch.as_tensor(hypothesis.y_sequence).tolist()]
+    assert len(labels) == t
+    saved["frame_labels"] = np.array(labels, dtype=np.int32)
+    ids, _ = collapsed(labels)
+    saved["ids"] = np.array(ids, dtype=np.int32)
+    assert model.decoding.decode_tokens_to_str_with_strip_punctuation(ids) == hypothesis.text
+    return hypothesis.text
 
 
 def dump_stages(path):
@@ -212,6 +259,32 @@ def dump_stages(path):
     saved["encoded"] = encoded[0, :, :t].T
     assert torch.equal(saved["layers"][-1], saved["encoded"])
 
+    if ctc:
+        text = decode_ctc(saved, encoded, length)
+    else:
+        text = decode_transducer(saved, encoded, length)
+    official = model.transcribe([path], batch_size=1, verbose=False)[0].text
+    assert text == official, f"the stages give {text!r}, transcribe() gives {official!r}"
+
+    for key, value in saved.items():
+        array = value.detach().numpy() if isinstance(value, torch.Tensor) else np.asarray(value)
+        np.save(os.path.join(out, f"{key}.npy"), np.ascontiguousarray(array).astype(np.int32 if array.dtype.kind in "iu" else np.float32))
+    meta = {
+        "nemo": NEMO, "model": pin, "audio": os.path.basename(path), "samples": int(samples.shape[0]),
+        "seconds": samples.shape[0] / sample_rate, "frames": frames, "encoded_frames": t, "text": text,
+    }
+    if not ctc:
+        meta.update(prediction_steps=len(saved["pred_labels"]), joint_evaluations=len(saved["joint_frames"]))
+    with open(os.path.join(out, "text.txt"), "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    json.dump(meta, open(os.path.join(out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print(json.dumps({k: v for k, v in meta.items() if k not in ("nemo", "model")}, ensure_ascii=False))
+    return out
+
+
+def decode_transducer(saved, encoded, length):
+    """Saves the transducer's steps and tokens of its default decoding of the encoder's output into `saved`, and
+    returns the text."""
     # The encoder's output holds frames of the features' padding after the valid ones, which NeMo 2.7's decoding
     # projects with them.
     frames_of = {}
@@ -228,38 +301,27 @@ def dump_stages(path):
     saved["joint_output"] = torch.stack([o for _, _, o in calls["joint"]])
     ids = [int(i) for i in hypothesis.y_sequence.tolist() if i != model.decoding.blank_id]
     saved["ids"] = np.array(ids, dtype=np.int32)
-    text = hypothesis.text
-    assert model.decoding.decode_tokens_to_str_with_strip_punctuation(ids) == text
-    official = model.transcribe([path], batch_size=1, verbose=False)[0].text
-    assert text == official, f"the stages give {text!r}, transcribe() gives {official!r}"
-
-    for key, value in saved.items():
-        array = value.detach().numpy() if isinstance(value, torch.Tensor) else np.asarray(value)
-        np.save(os.path.join(out, f"{key}.npy"), np.ascontiguousarray(array).astype(np.int32 if array.dtype.kind in "iu" else np.float32))
-    meta = {
-        "nemo": NEMO, "model": pin, "audio": os.path.basename(path), "samples": int(samples.shape[0]),
-        "seconds": samples.shape[0] / sample_rate, "frames": frames, "encoded_frames": t,
-        "prediction_steps": len(saved["pred_labels"]), "joint_evaluations": len(saved["joint_frames"]), "text": text,
-    }
-    with open(os.path.join(out, "text.txt"), "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-    json.dump(meta, open(os.path.join(out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print(json.dumps({k: v for k, v in meta.items() if k not in ("nemo", "model")}, ensure_ascii=False))
-    return out
+    assert model.decoding.decode_tokens_to_str_with_strip_punctuation(ids) == hypothesis.text
+    return hypothesis.text
 
 
 def dump_times(path, out):
     """Saves the times transcribe(timestamps=True) gives for the WAVE file at `path` into the dump folder `out`."""
     hypothesis = model.transcribe([path], batch_size=1, timestamps=True, verbose=False)[0]
     blank = model.decoding.blank_id
-    ids = [int(i) for i in hypothesis.y_sequence.tolist()]
+    stamps = hypothesis.timestamp
+    if ctc:
+        # A CTC hypothesis of transcribe() holds the head's log-probabilities, and its timestep the frames whose label
+        # is not the blank.
+        ids, timestep = collapsed(torch.as_tensor(hypothesis.y_sequence).argmax(dim=-1).tolist())
+    else:
+        ids = [int(i) for i in hypothesis.y_sequence.tolist()]
+        timestep = [int(t) for t in stamps["timestep"]]
     assert blank not in ids
     assert ids == np.load(os.path.join(out, "ids.npy")).tolist(), f"transcribe(timestamps=True) gives other ids for {path}"
     with open(os.path.join(out, "text.txt"), encoding="utf-8", newline="") as f:
         assert hypothesis.text == f.read(), f"transcribe(timestamps=True) gives another text for {path}"
-    stamps = hypothesis.timestamp
-    timestep = [int(t) for t in stamps["timestep"]]
-    tdt = model.decoding._is_tdt
+    tdt = not ctc and model.decoding._is_tdt
     duration = [int(d) for d in hypothesis.token_duration] if tdt else None
     chars, words, segments = stamps["char"], stamps["word"], stamps["segment"]
     assert len(timestep) == len(chars) == len(ids) and (duration is None or len(duration) == len(ids))
@@ -294,7 +356,8 @@ def dump_times(path, out):
         "char": [dict(c, char=list(c["char"])) for c in chars], "word": words, "segment": segments,
     }
     with open(os.path.join(out, "times.json"), "w", encoding="utf-8") as f:
-        json.dump(times, f, ensure_ascii=False, indent=1)
+        # compute_ctc_timestamps() gives its offsets and times as NumPy scalars.
+        json.dump(times, f, ensure_ascii=False, indent=1, default=lambda value: value.item())
     print(json.dumps({"dump": out, "tokens": len(ids), "segments": len(segments)}, ensure_ascii=False))
 
 
@@ -486,8 +549,9 @@ def dump_words(dumps, vocabularies):
 # The times come from transcribe() as it runs without the recording wrappers, and after the stages of every file, since
 # transcribe(timestamps=True) changes the model's decoding for good.
 outs = [] if args.times or args.greedy or args.texts or args.words else [dump_stages(path) for path in args.audio]
-model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
-    predict, project_encoder, project_prednet, joint_after_projection)
+if not ctc:
+    model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
+        predict, project_encoder, project_prednet, joint_after_projection)
 if args.texts:
     dump_texts()
 elif args.times or args.greedy or args.words:

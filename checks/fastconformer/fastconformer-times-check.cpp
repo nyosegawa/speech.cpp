@@ -1,12 +1,14 @@
 // Checks FastConformer's recognition times against NeMo's transcribe(timestamps=True) on each dump of
-// reference/fastconformer/dump.py, with each decoding of the model: the frame the decoding emitted each token on and,
-// for TDT, the duration it predicted, from the dump's encoder output and from the dump's audio; each token's span in
-// frames and in seconds; and the segments the file's separators give, without breaks, their spans and their texts.
+// reference/fastconformer/dump.py, with each decoding of the model: the frame the decoding emitted each token on (for
+// CTC, the frame its run starts on) and, for TDT, the duration it predicted, from the dump's encoder output and from
+// the dump's audio; each token's span in frames and in seconds; and the segments the file's separators give, without
+// breaks, their spans and their texts.
 // For a model whose file has breaks (the Japanese models) it then prints the recognizer's segments, with them, and
 // checks that each ends in a break, at a separator that ends a word, or with the last token. The dumps are those of
 // the model, in <reference out dir>/<its general.name>/: the default decoding's times are the dump's own, and another
 // decoding's are in the dump's folder of its name, which dump.py --greedy writes for an RNN-T's greedy decoding. On a
-// GPU each decoding runs twice, on the CPU's copy of its tensors and on the GPU.
+// GPU each decoding of a transducer runs twice, on the CPU's copy of its tensors and on the GPU; a CTC decoding runs on
+// the host once, from the head's output on the device.
 //
 // usage: fastconformer-times-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
@@ -146,7 +148,7 @@ bool check_times(Recognizer & recognizer, const std::string & dump, const std::v
     if (tdt) duration = read_npy((from / "token_duration.npy").u8string());
     const std::string want_text = dump_text(from / "text.txt");
     const bool on_cpu = on == DecodeOn::Cpu || recognizer.on_cpu();
-    const bool exact = !on_cpu || recognizer.model().tensor("joint.out.weight")->type == GGML_TYPE_F32;
+    const bool exact = !on_cpu || recognizer.model().tensor(recognizer.transducer() ? "joint.out.weight" : "ctc.weight")->type == GGML_TYPE_F32;
     std::printf("%s, %s decoding on the %s (%.2f s, %zu tokens, %zu segments)\n", dump.c_str(), name.c_str(), on_cpu ? "cpu" : "device",
                 (double) audio.f32.size() / recognizer.sample_rate(), want_ids.i32.size(), want_segments.size());
 
@@ -259,7 +261,7 @@ int main(int argc, char ** argv) {
                 const Npy encoded = read_npy((d / "encoded.npy").u8string());
                 const Npy audio = read_npy((d / "audio.npy").u8string());
                 Graph e;
-                ggml_tensor * projected = recognizer.joint().project_encoder(e.ctx(), e.input(encoded.f32, encoded.shape[1], encoded.shape[0]));
+                ggml_tensor * projected = recognizer.project(e.ctx(), e.input(encoded.f32, encoded.shape[1], encoded.shape[0]));
                 e.output(projected);
                 e.compute(backend, allocr);
                 const std::vector<float> dump_projected = Graph::read(projected);
@@ -267,7 +269,7 @@ int main(int argc, char ** argv) {
                 for (size_t k = 0; k < decodings.size(); k++) {
                     const std::filesystem::path from = k == 0 ? d : d / std::filesystem::u8path(decodings[k]);
                     ok = check_times(recognizer, d.filename().u8string(), dump_projected, audio, from, decodings[k], DecodeOn::Cpu) && ok;
-                    if (!recognizer.on_cpu()) {
+                    if (!recognizer.on_cpu() && recognizer.transducer()) {
                         ok = check_times(recognizer, d.filename().u8string(), dump_projected, audio, from, decodings[k], DecodeOn::Device) && ok;
                     }
                 }

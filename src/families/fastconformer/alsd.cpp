@@ -171,7 +171,11 @@ Decoding AlsdDecoder::decode(const std::vector<float> & projected, ggml_backend_
     }
 
     const Hypothesis & best = finished ? *finished : *beam_hyps.front();
-    return Decoding{std::vector<int32_t>(best.labels.begin() + 1, best.labels.end()), best.frames, {}, graphs};
+    Decoding d;
+    d.ids.assign(best.labels.begin() + 1, best.labels.end());
+    d.frames = best.frames;
+    d.graphs = graphs;
+    return d;
 }
 
 }  // namespace fastconformer

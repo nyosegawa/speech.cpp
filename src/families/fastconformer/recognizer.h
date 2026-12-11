@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "ctc.h"
 #include "decoder.h"
 #include "detokenizer.h"
 #include "encoder.h"
@@ -30,14 +31,15 @@ struct Streaming {
 };
 
 /**
- * Where a decoding computes: on the CPU, from a copy of the tensors it reads there, or on the device the model is on.
- * Each step of a decoding is a small graph whose round trip to a GPU costs more than computing it on the CPU.
+ * Where a transducer's decoding computes: on the CPU, from a copy of the tensors it reads there, or on the device the
+ * model is on. Each step of a decoding is a small graph whose round trip to a GPU costs more than computing it on the
+ * CPU. A CTC decoding computes on the host from the encoder's graph's logits wherever it is told to.
  */
 enum class DecodeOn { Cpu, Device };
 
 /**
- * A FastConformer checkpoint with a TDT or an RNN-T decoder, from audio to text on one backend, and, for a model on
- * another device than the CPU, the tensors its decodings read on the CPU too.
+ * A FastConformer checkpoint with a TDT, an RNN-T or a CTC decoder, from audio to text on one backend, and, for a
+ * transducer on another device than the CPU, the tensors its decodings read on the CPU too.
  */
 class Recognizer {
 public:
@@ -58,12 +60,18 @@ public:
     /** The same with the default decoding. */
     Transcript recognize(const std::vector<float> & samples) { return recognize(samples, decodings().front()); }
 
-    /** The encoder's output for `features` ([frames, mels] row-major) projected for the joint, [T, hidden] row-major. */
+    /**
+     * The encoder's output [d_model, T] as the decoding takes it: projected for a transducer's joint, [hidden, T], or a
+     * CTC model's logits, [outputs, T].
+     */
+    ggml_tensor * project(ggml_context * ctx, ggml_tensor * encoded) const;
+
+    /** The encoder's output for `features` ([frames, mels] row-major) through project(), [T, width] row-major. */
     std::vector<float> encode(const std::vector<float> & features, int64_t frames);
 
     /**
      * A streaming model's output for `features` ([frames, mels] row-major), computed chunk by chunk with the encoder's
-     * caches as `streaming` says, with its language prompt and projected for the joint, [T, hidden] row-major.
+     * caches as `streaming` says, with its language prompt and through project(), [T, hidden] row-major.
      */
     std::vector<float> encode(const std::vector<float> & features, int64_t frames, const Streaming & streaming);
 
@@ -156,11 +164,15 @@ public:
     const ModelFile & model() const { return model_; }
     const NemoFrontend & frontend() const { return frontend_; }
     const Encoder & encoder() const { return encoder_; }
-    /** The prediction network and the joint on the model's device. */
-    const PredictionNetwork & prediction() const { return device_.prediction; }
-    const Joint & joint() const { return device_.joint; }
+    /** Whether the model decodes with a transducer (fastconformer::transducer()). */
+    bool transducer() const { return device_ != nullptr; }
+    /** A transducer's prediction network and joint on the model's device. */
+    const PredictionNetwork & prediction() const;
+    const Joint & joint() const;
+    /** A CTC model's head. */
+    const CtcHead & ctc() const;
     /** The decoding of decodings() named `name` on the model's device. */
-    const Decoder & decoder(const std::string & name) const { return device_.decoder(name); }
+    const Decoder & decoder(const std::string & name) const;
     const Detokenizer & detokenizer() const { return detokenizer_; }
     /** Whether the model is on the CPU, where DecodeOn::Device decodes too. */
     bool on_cpu() const { return on_cpu_; }
@@ -214,7 +226,10 @@ private:
     NemoFrontend frontend_;
     Encoder encoder_;
     std::vector<std::string> decoding_names_;
-    Transducer device_;
+    /** A transducer's decoding on the model's device, or none for a CTC model, which has ctc_ and ctc_greedy_. */
+    std::unique_ptr<Transducer> device_;
+    std::unique_ptr<CtcHead> ctc_;
+    std::unique_ptr<CtcGreedyDecoder> ctc_greedy_;
     /**
      * None for a model on the CPU, whose decodings compute on its own tensors, and for a model on another device until
      * a decoding first computes on the CPU: the copy takes the host's memory, 35 MB for parakeet-tdt-0.6b-v3's F16

@@ -1,6 +1,7 @@
 #include "detokenizer.h"
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 
 #include "utf8.h"
@@ -124,6 +125,13 @@ std::string Detokenizer::decoded_alone(int32_t id) const {
 bool Detokenizer::punctuation(int32_t id) const {
     const std::string alone = decoded_alone(id);
     return std::find(punctuation_.begin(), punctuation_.end(), alone) != punctuation_.end();
+}
+
+bool Detokenizer::begins_with_punctuation(int32_t id) const {
+    const std::optional<std::vector<uint32_t>> alone = decode_utf8(decoded_alone(id));
+    if (!alone || alone->empty()) return false;
+    const std::string first = encode_utf8({alone->front()});
+    return std::find(punctuation_.begin(), punctuation_.end(), first) != punctuation_.end();
 }
 
 std::vector<bool> Detokenizer::word_starts(const std::vector<int32_t> & ids) const {
