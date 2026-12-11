@@ -80,6 +80,7 @@ add_library(speechcommon STATIC
     src/common/text-cuts.cpp
     src/common/python-round.cpp
     src/common/log.cpp
+    src/common/modernbert.cpp
     src/common/qwen3-decoder.cpp
     src/common/qwen35-decoder.cpp
     src/common/qwen2-tokenizer.cpp
