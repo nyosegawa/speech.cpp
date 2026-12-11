@@ -66,10 +66,10 @@ Decoder::~Decoder() {
     ggml_gallocr_free(allocr_);
 }
 
-void Decoder::decode_new(const std::vector<Context> & contexts, size_t & graphs) {
+void Decoder::decode_new(Outputs & outputs, const std::vector<Context> & contexts, size_t & graphs) {
     std::vector<Context> fresh;
     for (const Context & c : contexts) {
-        if (!cache_.count(c) && std::find(fresh.begin(), fresh.end(), c) == fresh.end()) fresh.push_back(c);
+        if (!outputs.count(c) && std::find(fresh.begin(), fresh.end(), c) == fresh.end()) fresh.push_back(c);
     }
     if (fresh.empty()) return;
     Graph g;
@@ -79,15 +79,16 @@ void Decoder::decode_new(const std::vector<Context> & contexts, size_t & graphs)
     graphs++;
     const std::vector<float> values = Graph::read(out);
     const size_t w = (size_t) t_.width();
-    for (size_t i = 0; i < fresh.size(); i++) cache_[fresh[i]].assign(values.begin() + (ptrdiff_t) (i * w), values.begin() + (ptrdiff_t) ((i + 1) * w));
+    for (size_t i = 0; i < fresh.size(); i++) outputs[fresh[i]].assign(values.begin() + (ptrdiff_t) (i * w), values.begin() + (ptrdiff_t) ((i + 1) * w));
 }
 
-std::vector<float> Decoder::logits(const std::vector<float> & encoded, int64_t frame, const std::vector<Context> & contexts, size_t & graphs) {
-    decode_new(contexts, graphs);
+std::vector<float> Decoder::logits(Outputs & outputs, const std::vector<float> & encoded, int64_t frame, const std::vector<Context> & contexts,
+                                   size_t & graphs) {
+    decode_new(outputs, contexts, graphs);
     const size_t w = (size_t) t_.width();
     std::vector<float> decoded;
     for (const Context & c : contexts) {
-        const std::vector<float> & v = cache_.at(c);
+        const std::vector<float> & v = outputs.at(c);
         decoded.insert(decoded.end(), v.begin(), v.end());
     }
     Graph g;
@@ -123,15 +124,16 @@ Decoding Decoder::greedy(const std::vector<float> & encoded, const DecodingProgr
     const int64_t w = t_.width(), frames = (int64_t) (encoded.size() / (size_t) w);
     const int vocab = t_.vocab(), blank = t_.blank();
     Decoding d;
+    Outputs outputs;
     Context context = t_.initial_context();
     int64_t t = 0, run = kFirstRun;
     while (t < frames) {
         if (progress && !progress((double) t / (double) frames)) break;
         const int64_t n = std::min(run, frames - t);
-        decode_new({context}, d.graphs);
+        decode_new(outputs, {context}, d.graphs);
         Graph g;
         ggml_tensor * f = g.input(std::vector<float>(encoded.begin() + (ptrdiff_t) (t * w), encoded.begin() + (ptrdiff_t) ((t + n) * w)), w, n);
-        ggml_tensor * out = t_.joiner(g.ctx(), f, g.input(cache_.at(context), w, 1));
+        ggml_tensor * out = t_.joiner(g.ctx(), f, g.input(outputs.at(context), w, 1));
         g.output(out);
         g.compute(backend_, allocr_);
         d.graphs++;
@@ -235,6 +237,7 @@ Decoding Decoder::beam(const std::vector<float> & encoded, const DecodingProgres
     const int64_t w = t_.width(), frames = (int64_t) (encoded.size() / (size_t) w);
     const int vocab = t_.vocab(), blank = t_.blank(), size = t_.beam_size();
     Decoding d;
+    Outputs outputs;
     std::vector<Prefix> prefixes = {{-1, -1, 0, t_.initial_context(), {}}};
     std::vector<Alignment> alignments = {{-1, -1}};
     std::vector<Active> beam = {{0.0f, 0, 0}};
@@ -249,7 +252,7 @@ Decoding Decoder::beam(const std::vector<float> & encoded, const DecodingProgres
             rows.push_back((size_t) (at - contexts.begin()));
             if (at == contexts.end()) contexts.push_back(c);
         }
-        const std::vector<float> logits = this->logits(encoded, frame, contexts, d.graphs);
+        const std::vector<float> logits = this->logits(outputs, encoded, frame, contexts, d.graphs);
         // Each row's best `size` tokens other than the blank, by score then id, its maximum and its log-normalizer.
         std::vector<std::vector<std::pair<int32_t, float>>> top(contexts.size());
         std::vector<float> normalizer(contexts.size());

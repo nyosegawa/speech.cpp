@@ -91,17 +91,23 @@ public:
 
 private:
     /**
-     * Computes in one graph the decoder's outputs of those of `contexts` it has not computed yet, which it keeps, so
-     * that a context's output is computed once whichever others share its graph.
+     * The decoder's outputs of the contexts one decoding has heard. A decoding holds its own, so that what a model
+     * keeps does not grow with the requests it serves.
      */
-    void decode_new(const std::vector<Context> & contexts, size_t & graphs);
+    using Outputs = std::map<Context, std::vector<float>>;
+
+    /**
+     * Computes in one graph the decoder's outputs of those of `contexts` not in `outputs` yet, and adds them, so that a
+     * context's output is computed once in a decoding whichever others share its graph.
+     */
+    void decode_new(Outputs & outputs, const std::vector<Context> & contexts, size_t & graphs);
     /** The logits of the frame at `frame` of `encoded` with each of `contexts`' outputs, [contexts, vocab] row-major. */
-    std::vector<float> logits(const std::vector<float> & encoded, int64_t frame, const std::vector<Context> & contexts, size_t & graphs);
+    std::vector<float> logits(Outputs & outputs, const std::vector<float> & encoded, int64_t frame, const std::vector<Context> & contexts,
+                              size_t & graphs);
 
     const Transducer & t_;
     ggml_backend_t backend_;
     ggml_gallocr_t allocr_;
-    std::map<Context, std::vector<float>> cache_;
 };
 
 }  // namespace kanaria

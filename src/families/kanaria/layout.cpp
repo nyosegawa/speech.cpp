@@ -23,8 +23,8 @@ const Storage kMatrix = quantized_storage({{GGML_TYPE_F32, "0.17.0"},
                                            {GGML_TYPE_Q4_K, "0.17.0"}});
 const Storage kF32 = float32_storage();
 
-/** The frontend's convolutions: three of 3 by 3, and the ConvNeXt block's depthwise one of 7 by 7. */
-constexpr int64_t kConvWidth = 3, kConvNextWidth = 7;
+/** The ConvNeXt block's depthwise convolution of 7 by 7. */
+constexpr int64_t kConvNextWidth = 7;
 
 void require(bool condition, const ModelFile & m, const std::string & what) {
     if (!condition) throw Error(Fault::File, m.path() + ": " + what + "; " + m.remedy());
@@ -39,7 +39,8 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     m.f32(p + "frontend.preemphasis");
     m.f32(p + "frontend.energy_floor");
     const int min_frames = m.size(p + "frontend.min_frames"), max_frames = m.size(p + "frontend.max_frames");
-    require(min_frames <= max_frames, m, "kanaria.frontend.min_frames is more than kanaria.frontend.max_frames");
+    require(frontend_frames(min_frames) > 0 && min_frames <= max_frames, m,
+            "kanaria.frontend.min_frames is fewer frames than the frontend's convolutions take, or more than kanaria.frontend.max_frames");
     const int chunk = m.size(p + "audio.chunk_samples"), search = m.size(p + "audio.split_search_samples");
     m.size(p + "audio.split_window_samples");
     // A chunk and the short last piece it may take must stay within the frames the example takes.

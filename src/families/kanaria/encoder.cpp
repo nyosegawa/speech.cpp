@@ -6,6 +6,7 @@
 #include <string>
 
 #include "error.h"
+#include "layout.h"
 #include "log.h"
 
 namespace kanaria {
@@ -111,16 +112,14 @@ ggml_tensor * Encoder::layer_norm(ggml_context * ctx, ggml_tensor * x, const std
 ggml_tensor * Encoder::frontend(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages) const {
     ggml_context * ctx = g.ctx();
     const int64_t mels = (int64_t) (features.size() / (size_t) frames);
-    // The convolutions: the first pads the mel axis by 1 on either side, the second strides both axes by 2, the third
-    // the mel axis alone. Each is the product of its kernel with its input's im2col in float32, channel-fastest;
+    // The convolutions, each the product of its kernel with its input's im2col in float32, channel-fastest;
     // ggml_conv_2d() rounds the im2col to half precision, 54 dB from the export after the first convolution.
     ggml_tensor * x = ggml_reshape_4d(ctx, g.input(features, mels, frames), mels, frames, 1, 1);
-    const int strides[3][2] = {{1, 1}, {2, 2}, {2, 1}};
     for (int i = 0; i < 3; i++) {
         const std::string c = "fe.conv" + std::to_string(i);
         ggml_tensor * w = m_.tensor(c + ".weight");
         if (i > 0) x = ggml_cont(ctx, ggml_permute(ctx, x, 2, 0, 1, 3));
-        ggml_tensor * cols = ggml_im2col(ctx, w, x, strides[i][0], strides[i][1], i == 0 ? 1 : 0, 0, 1, 1, true, GGML_TYPE_F32);
+        ggml_tensor * cols = ggml_im2col(ctx, w, x, kConvStrides[i][0], kConvStrides[i][1], i == 0 ? 1 : 0, 0, 1, 1, true, GGML_TYPE_F32);
         x = mul_mat(ctx, ggml_reshape_2d(ctx, w, w->ne[0] * w->ne[1] * w->ne[2], w->ne[3]),
                     ggml_reshape_2d(ctx, cols, cols->ne[0], cols->ne[1] * cols->ne[2]));
         x = ggml_reshape_3d(ctx, ggml_silu(ctx, ggml_add(ctx, x, m_.tensor(c + ".bias"))), w->ne[3], cols->ne[1], cols->ne[2]);
