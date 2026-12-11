@@ -32,6 +32,7 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`cohere-transcribe-2.0`](https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF) | recognition | 14 languages | `cohere-transcribe-2.1B-v2.0-Q8_0.gguf`, 2.29 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Cohere Transcribe](models/cohere-transcribe.md) |
 | [`cohere-transcribe-2.0-nano`](https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF) | recognition | 14 languages | `cohere-transcribe-456M-v2.0-Q8_0.gguf`, 0.49 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Cohere Transcribe](models/cohere-transcribe.md) |
 | [`klab-asr-v1.0`](https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF) | recognition | ja | `KLab-ASR-613M-v1.0-Q8_0.gguf`, 0.65 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [KLab-ASR](models/klab-asr.md), non-commercial use only |
+| [`kanaria-v1.0`](https://huggingface.co/sakasegawa/kanaria-GGUF) | recognition | ja | `Kanaria-262M-v1.0-Q8_0.gguf`, 0.28 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Kanaria](models/kanaria.md) |
 | [`silero-vad`](https://huggingface.co/sakasegawa/silero-vad-GGUF) | detection | any | `silero-vad-309K-v6.2-F32.gguf`, 1.2 MB | F32 | [Silero VAD](models/silero-vad.md) |
 | [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | diarization | any | `Nemotron-3-Diarization-99M-Q8_0.gguf`, 106 MB | F32 F16 Q8_0 | [Nemotron 3 Diarization](models/nemotron-diarization.md) |
 | [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
@@ -152,6 +153,7 @@ speech.cpp is under the MIT License. The weights are their authors', under these
 | `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | DeNA, from NVIDIA's model | OpenMDW License Agreement 1.1 |
 | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | Cohere Labs | Apache License 2.0 |
 | `klab-asr-v1.0` | TUT-SLP-lab | Creative Commons Attribution-NonCommercial 4.0: non-commercial use only, with credit to TUT-SLP-lab |
+| `kanaria-v1.0` | Parakeet Inc., from Reazon Human Interaction Lab's ReazonSpeech k2 v2 and SB Intuitions' ModernBERT-Ja-70M | Apache License 2.0; ModernBERT-Ja-70M's part under the MIT License |
 | `silero-vad` | the Silero Team | MIT License |
 | `haru-4b`, `haru-122b-preview` | higurashi-ai | Apache License 2.0 |
 
