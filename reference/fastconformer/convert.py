@@ -5,8 +5,8 @@ usage: uv run python convert.py <model> <out dir>
 
 Writes parakeet-tdt_ctc-0.6B-ja-F32.gguf, parakeet-tdt-0.6B-v3-F32.gguf, reazonspeech-nemo-619M-v2-F32.gguf,
 Haas-616M-ja-v1.0-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
-fine-tune of one of them, named under GGUF's naming convention, in layout 6: the frontend's window and mel filterbank,
-the subsampling, the conformer layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and
+fine-tune of one of them, named under GGUF's naming convention, in layout 7: the frontend's window and mel filterbank,
+the silence the model hears around its audio, the subsampling, the conformer layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and
 the joint, or a CTC checkpoint's head, with the SentencePiece pieces the token ids name and which of them stand for
 bytes, the settings of the decoding transcribe() runs (greedy TDT's durations and limit, the beam and length of RNN-T's
 alignment-length synchronous beam search, or greedy RNN-T's limit) and, for RNN-T's beam search, the limit of the greedy
@@ -41,7 +41,7 @@ from pins import CHUNK_FRAMES, MODELS, STREAMING_MODELS, restore
 ARCH = "fastconformer"
 # Each layout this converter has written, with the first release of speech.cpp whose reader takes it; it writes the
 # last.
-RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4", 5: "0.11.4", 6: "0.17.0"}
+RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.9.3", 4: "0.9.4", 5: "0.11.4", 6: "0.17.0", 7: "0.18.0"}
 LAYOUT = max(RELEASES)
 # The ISO 639 two-letter codes of the languages each checkpoint transcribes, from its model card, which requests give as
 # BCP 47 tags. None of the offline checkpoints takes a language: parakeet-tdt-0.6b-v3 finds the language of the audio
@@ -299,6 +299,8 @@ w.add_uint32("speech.layout", LAYOUT)
 w.add_string("speech.requires", RELEASES[LAYOUT])
 w.add_string("speech.task", "recognition")
 w.add_uint32("speech.sample_rate", int(featurizer.sample_rate))
+# The silence on either side of the audio that the checkpoint's own package adds before transcribe() hears it (pins.py).
+w.add_uint32("fastconformer.audio.edge_silence_samples", round(pin.get("edge_silence_seconds", 0) * int(featurizer.sample_rate)))
 w.add_string("speech.language_use", "steers" if prompted else "checked")
 
 # The frontend: FilterbankFeatures' parameters, its normalization, and the guard of the normalization per mel bin,

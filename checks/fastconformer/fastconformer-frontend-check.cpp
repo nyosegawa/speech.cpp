@@ -11,6 +11,7 @@
 #include "compare.h"
 #include "reference-dumps.h"
 #include "fastconformer/layout.h"
+#include "fastconformer/recognizer.h"
 #include "ggml-cpu.h"
 #include "nemo-frontend.h"
 #include "npy.h"
@@ -34,7 +35,9 @@ int main(int argc, char ** argv) {
             for (const auto & d : reference_dumps(args[2], model)) {
                 const Npy audio = read_npy((d / "audio.npy").u8string());
                 const Npy want = read_npy((d / "features.npy").u8string());
-                const std::vector<float> got = frontend.features(audio.f32);
+                // The audio with the silence the model hears around it, as the dump's features are of it.
+                const size_t edge = model.u32("fastconformer.audio.edge_silence_samples");
+                const std::vector<float> got = frontend.features(with_edge_silence(audio.f32, edge));
                 const Diff diff = compare(got, want.f32);
                 std::printf("%s (%lld frames)\n", d.filename().u8string().c_str(), (long long) want.shape[0]);
                 print_diff("  features", diff);

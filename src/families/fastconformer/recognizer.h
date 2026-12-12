@@ -18,6 +18,12 @@
 
 namespace fastconformer {
 
+/**
+ * `samples` with `edge` zero samples on either side, as ReazonSpeech's package pads the audio of reazonspeech-nemo-v2
+ * before NeMo's transcribe() hears it (pad_audio() in pkg/nemo-asr/src/audio.py); no audio stays none.
+ */
+std::vector<float> with_edge_silence(const std::vector<float> & samples, size_t edge);
+
 /** What recognize() found: the decoding's tokens and their text. */
 struct Transcript {
     Decoding decoding;
@@ -82,7 +88,7 @@ public:
      * The samples the model hears of `samples`: a streaming model's with zero samples after them up to a whole number of
      * encoder frames, so that their features with the frame features() adds are one frame more than a multiple of the
      * subsampling factor and the stream, which stops before a last piece shorter than the factor, hears every frame;
-     * another model's as they are.
+     * another model's with_edge_silence() of them, edge_samples() on either side.
      */
     std::vector<float> heard(const std::vector<float> & samples) const;
 
@@ -95,6 +101,9 @@ public:
      * of a sentence on it.
      */
     std::vector<float> features(const std::vector<float> & samples, int64_t & frames) const;
+
+    /** The zero samples heard() adds on either side of the audio of a model that does not stream. */
+    size_t edge_samples() const { return edge_; }
 
     /** A streaming model's settings for a request that sets none: the file's default chunk and prompt. */
     Streaming default_streaming() const;
@@ -152,6 +161,12 @@ public:
      * the literal.
      */
     double seconds(int64_t frame) const;
+
+    /**
+     * The time in seconds of encoder frame `frame` in the `samples` samples heard() was given: seconds(frame) less the
+     * silence heard() adds before them, held within the audio.
+     */
+    double audio_seconds(int64_t frame, size_t samples) const;
 
     /**
      * The segments of a decoding with its language tags, as without_tags() and token_texts() give its tokens, at the
@@ -224,6 +239,7 @@ private:
     int threads_;
     ModelFile model_;
     NemoFrontend frontend_;
+    size_t edge_;
     Encoder encoder_;
     std::vector<std::string> decoding_names_;
     /** A transducer's decoding on the model's device, or none for a CTC model, which has ctc_ and ctc_greedy_. */

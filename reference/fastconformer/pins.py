@@ -46,6 +46,10 @@ MODELS = {
         "file": "reazonspeech-nemo-v2.nemo",
         "size": 2477946880,
         "sha256": "d196d43ad03466ca88beeda4bf5fafb07bab7202d4b663b8e4f12cb0a4381fae",
+        # The model card runs the model through ReazonSpeech's package, whose transcribe() pads the audio with zeros on
+        # either side before NeMo's transcribe() hears it: PAD_SECONDS of pkg/nemo-asr/src/decode.py at
+        # reazon-research/ReazonSpeech 2d4d4762e7ee294ac8e47a177ac2e9b0e8d0d43f. dump.py pads so too.
+        "edge_silence_seconds": 0.5,
     },
     "Haas-ja-v1.0": {
         "repository": "third-intelligence/Haas-ja-v1.0",

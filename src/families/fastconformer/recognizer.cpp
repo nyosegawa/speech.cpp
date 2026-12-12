@@ -40,6 +40,7 @@ Recognizer::Recognizer(const std::string & path, ggml_backend_t backend, int thr
       threads_(threads),
       model_(path, backend, layout),
       frontend_(model_, "fastconformer.", model_.str("fastconformer.frontend.normalize") == "per_feature"),
+      edge_(model_.u32("fastconformer.audio.edge_silence_samples")),
       encoder_(model_, backend),
       decoding_names_(fastconformer::decodings(model_)),
       detokenizer_(model_),
@@ -110,8 +111,15 @@ std::vector<float> Recognizer::encode(const std::vector<float> & features, int64
     return out;
 }
 
+std::vector<float> with_edge_silence(const std::vector<float> & samples, size_t edge) {
+    if (samples.empty() || edge == 0) return samples;
+    std::vector<float> out(edge + samples.size() + edge, 0.0f);
+    std::copy(samples.begin(), samples.end(), out.begin() + (ptrdiff_t) edge);
+    return out;
+}
+
 std::vector<float> Recognizer::heard(const std::vector<float> & samples) const {
-    if (!streaming()) return samples;
+    if (!streaming()) return with_edge_silence(samples, edge_);
     const size_t frame = (size_t) frontend_.hop_length() * (size_t) encoder_.subsampling_factor();
     std::vector<float> out = samples;
     out.resize((samples.size() + frame - 1) / frame * frame, 0.0f);
@@ -294,6 +302,11 @@ std::vector<Segment> Recognizer::segments(const Decoding & decoding) const {
 double Recognizer::seconds(int64_t frame) const {
     const double window_stride = (double) frontend_.hop_length() / (double) frontend_.sample_rate();
     return (double) frame * window_stride * (double) encoder_.subsampling_factor();
+}
+
+double Recognizer::audio_seconds(int64_t frame, size_t samples) const {
+    const double rate = (double) frontend_.sample_rate();
+    return std::clamp(seconds(frame) - (double) edge_ / rate, 0.0, (double) samples / rate);
 }
 
 }  // namespace fastconformer

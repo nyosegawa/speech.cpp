@@ -18,7 +18,8 @@ speech serve reazonspeech-v2                                # POST /v1/audio/tra
 
 ## What it does
 
-- It writes the text NeMo's `transcribe()` writes by default, with a beam search.
+- It writes the text of Reazon Research's `reazonspeech` package, which the model card runs it with: NeMo's
+  `transcribe()` with its default beam search, on the audio with 0.5 s of silence on either side.
 - A request is recognized whole, however long. Its time and memory grow with the length of the audio, since it attends
   to a fixed window around each frame.
 - A long stretch that holds several sentences loses whole sentences, as in NeMo itself: on minutes of Common Voice ja
@@ -40,7 +41,8 @@ speech serve reazonspeech-v2                                # POST /v1/audio/tra
 
 ## Accuracy
 
-Every stage is checked against NeMo's tensors on utterances of FLEURS' test split, on an Apple M5:
+Every stage is checked against NeMo's tensors on utterances of FLEURS' test split, with the package's silence around
+them, on an Apple M5:
 
 | Check | Result |
 |---|---|
