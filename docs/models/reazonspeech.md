@@ -61,8 +61,8 @@ parentheses:
 
 | Model | CER on asr-ja-bench |
 |---|---|
-| `reazonspeech-v2`, beam search | 12.76% (8.58%) |
-| `reazonspeech-v2`, greedy | 13.24% (9.27%) |
+| `reazonspeech-v2`, beam search | 9.85% (5.37%) |
+| `reazonspeech-v2`, greedy | 9.83% (5.55%) |
 
 ## Weight types
 
@@ -75,11 +75,11 @@ the RTX 2080, and the RTFx the seconds of audio over the seconds they took, so t
 
 | Model | Type | File | CER | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|
-| `reazonspeech-v2` | F16 | 1.24 GB | 12.81% / 8.62% | 1.33 GiB | 1.25 GiB | 50 / 30 |
-| `reazonspeech-v2` | Q8_0 | 0.66 GB | 12.76% / 8.58% | 0.79 GiB | 0.70 GiB | 72 / 34 |
-| `reazonspeech-v2` | Q6_K | 0.51 GB | 12.75% / 8.55% | 0.65 GiB | 0.57 GiB | 69 / 34 |
-| `reazonspeech-v2` | Q5_K | 0.43 GB | 12.84% / 8.64% | 0.58 GiB | 0.51 GiB | 69 / 32 |
-| `reazonspeech-v2` | Q4_K | 0.36 GB | 13.15% / 8.78% | 0.50 GiB | 0.42 GiB | 71 / 34 |
+| `reazonspeech-v2` | F16 | 1.24 GB | 9.85% / 5.36% | 1.33 GiB | 1.25 GiB | 50 / 30 |
+| `reazonspeech-v2` | Q8_0 | 0.66 GB | 9.85% / 5.37% | 0.79 GiB | 0.70 GiB | 72 / 34 |
+| `reazonspeech-v2` | Q6_K | 0.51 GB | 9.86% / 5.38% | 0.65 GiB | 0.57 GiB | 69 / 34 |
+| `reazonspeech-v2` | Q5_K | 0.43 GB | 9.91% / 5.38% | 0.58 GiB | 0.51 GiB | 69 / 32 |
+| `reazonspeech-v2` | Q4_K | 0.36 GB | 10.10% / 5.45% | 0.50 GiB | 0.42 GiB | 71 / 34 |
 
 ## Speed
 

@@ -7,7 +7,7 @@ The card of reazonspeech-nemo-v2 runs the model through Reazon Research's `reazo
 `transcribe()` hears it, and takes the half second back from the times it gives. NeMo's own `transcribe()` hears the
 audio as it is, and so do the cards of the other FastConformer models speech.cpp runs. On asr-ja-bench v1.1 with the
 Q8_0 file on an NVIDIA L40S (2026-12-12), greedy decoding gave a CER of 13.26% without the silence and 9.83% with it,
-TEDxJP-10K's talks 19.47% and 10.37%.
+TEDxJP-10K's talks 19.47% and 10.37%, and beam search 12.78% and 9.85%.
 
 ## Decision
 
