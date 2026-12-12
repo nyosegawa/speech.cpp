@@ -18,10 +18,11 @@ speech serve kanaria-v1.0                                     # POST /v1/audio/t
 
 ## What it does
 
-- It writes the text of the model card's Python example, which decodes greedily, one token at most on each frame of
-  40 ms. With `decoding` set to `beam`, it writes the text of the beam search of width 4 that Parakeet's app Parapper
-  runs in its Accurate mode, which takes longer.
-- A request needs at least 0.09 s of audio.
+- The model hears the audio as Parakeet's app Parapper gives it to the model, with 320 ms of silence on either side and
+  its first and last 10 ms faded in and out. The model card's Python example leaves this out.
+- It writes the text of the model card's example on that audio, which decodes greedily, one token at most on each frame
+  of 40 ms. With `decoding` set to `beam`, it writes the text of the beam search of width 4 that Parapper runs in its
+  Accurate mode, which takes longer.
 - On a GPU, the encoder runs on the GPU and the decoding where `decode_on_cpu` says. The first request that decodes on
   the CPU copies the weights the decoding reads into the CPU's memory and keeps them. The CPU then computes with
   `--threads`.
@@ -31,7 +32,7 @@ Not supported: Parapper's hotwords, and the card's INT8 encoder, in place of whi
 ## Long audio
 
 Audio of up to 30 s is recognized whole. Longer audio is cut into chunks of at most 30 s, each ending at the quietest
-0.1 s of its last 5 s, and the texts of the chunks are joined. A word said across a cut can be written twice or not at
+0.1 s of its last 5 s, each heard with the silence around it, and the texts of the chunks are joined. A word said across a cut can be written twice or not at
 all. `--vad silero-vad` or the server's `chunking_strategy` recognizes a recording by the regions where someone speaks
 instead.
 
@@ -40,20 +41,21 @@ instead.
 | Option | Default | Notes |
 |---|---|---|
 | `language` | `auto` | `ja` or `auto`. The model is not told it; it is only checked |
-| `timestamps` | false | add the tokens and segments with their times in seconds. A token spans the frame it was emitted on; a segment ends at a full stop, a question mark or an exclamation mark |
+| `timestamps` | false | add the tokens and segments with their times in seconds. A token spans the frame it was emitted on, within the audio; a segment ends at a full stop, a question mark or an exclamation mark |
 | `decoding` | `greedy` | `greedy` or `beam` |
 | `decode_on_cpu` | true for Q8_0 and K-quant files, false for F16 and F32 | for a model on a GPU, decode on the CPU (true) or on the GPU (false). A model on the CPU decodes there either way |
 
 ## Accuracy
 
-Every stage is checked against the model card's example run by ONNX Runtime on the FP32 ONNX models, and the beam
-search against Parapper's own over the same decoder and joiner, on four Japanese recordings of FLEURS' test split, of 6
-to 45 s:
+Every stage is checked against the model card's example run by ONNX Runtime on the FP32 ONNX models, on the audio with
+Parapper's silence around it, and the beam search against Parapper's own over the same decoder and joiner, on four
+Japanese recordings of FLEURS' test split, of 6 to 45 s:
 
 | Check | Result |
 |---|---|
+| the silence and fades | Parapper's samples on all four |
 | greedy decoding, on the CPU and on Metal in F32 and F16 on an Apple M5 | the example's tokens, frames and text on all four |
-| `decoding` `beam`, the same | Parapper's tokens, frames, text and score on all four |
+| `decoding` `beam`, the same | Parapper's tokens and text on all four, and its frames in F32; in F16 one token falls one frame (40 ms) from Parapper's in two |
 
 Japanese recognition is measured on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench)
 v1.1: the 18,318 utterances (23.4 hours) of five public test sets (JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD), each

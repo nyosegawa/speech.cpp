@@ -61,12 +61,12 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     m.size(p + "frontend.edge_fade_samples");
     const int chunk = m.size(p + "audio.chunk_samples"), search = m.size(p + "audio.split_search_samples");
     m.size(p + "audio.split_window_samples");
-    // A chunk and the short last piece it may take, with the silence on either side, must stay within the frames the
-    // example takes.
+    // Every piece, from one sample to a chunk, with the silence on either side, must give the frames the example takes.
     const int64_t hop = m.size(p + "frontend.hop_samples");
-    require(search <= chunk && (int64_t) chunk + (int64_t) min_frames * hop + 2 * edge <= (int64_t) max_frames * hop, m,
-            "kanaria.audio.split_search_samples exceeds kanaria.audio.chunk_samples, or a chunk with its edge silence is longer than "
-            "kanaria.frontend.max_frames");
+    const auto frames = [&](int64_t samples) { return (samples + hop / 2) / hop; };
+    require(search <= chunk && frames(1 + 2 * edge) >= min_frames && frames(chunk + 2 * edge) <= max_frames, m,
+            "kanaria.audio.split_search_samples exceeds kanaria.audio.chunk_samples, or a sample or a chunk with the edge silence "
+            "gives fewer frames than kanaria.frontend.min_frames or more than kanaria.frontend.max_frames");
 
     const int stacks = m.count(p + "encoder.num_stacks");
     const std::vector<int32_t> layers = m.i32_array(p + "encoder.stack_layers"), heads = m.i32_array(p + "encoder.stack_heads");

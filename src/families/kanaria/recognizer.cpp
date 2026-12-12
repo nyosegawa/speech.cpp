@@ -60,19 +60,6 @@ Recognizer::~Recognizer() {
     ggml_gallocr_free(allocr_);
 }
 
-size_t Recognizer::min_samples() const {
-    // The example's limits are on the (samples + hop / 2) / hop frames of what the encoder hears, the silence of
-    // Frontend::with_edges() included: at least min_frames of them, and at least one sample of audio.
-    const size_t hop = (size_t) frontend_.hop(), edges = 2 * frontend_.edge_samples();
-    const size_t least = (size_t) model_.u32("kanaria.frontend.min_frames") * hop - hop / 2;
-    return least > edges ? least - edges : 1;
-}
-
-size_t Recognizer::max_samples() const {
-    const size_t hop = (size_t) frontend_.hop();
-    return ((size_t) model_.u32("kanaria.frontend.max_frames") + 1) * hop - hop / 2 - 1 - 2 * frontend_.edge_samples();
-}
-
 std::vector<float> Recognizer::encode(const std::vector<float> & samples) {
     const std::vector<float> heard = frontend_.with_edges(samples);
     const std::vector<float> features = frontend_.features(heard);
@@ -100,14 +87,8 @@ Transcript Recognizer::recognize(const std::vector<float> & samples, DecodingKin
     return t;
 }
 
-std::vector<int64_t> Recognizer::pieces_of(const std::vector<float> & samples) const {
-    std::vector<int64_t> bounds = splitter_.bounds(samples);
-    if (bounds.size() > 2 && (size_t) (bounds.back() - bounds[bounds.size() - 2]) < min_samples()) bounds.erase(bounds.end() - 2);
-    return bounds;
-}
-
 Recognition Recognizer::transcribe(const std::vector<float> & samples, DecodingKind kind, DecodeOn on, const DecodingProgress & progress) {
-    const std::vector<int64_t> bounds = pieces_of(samples);
+    const std::vector<int64_t> bounds = splitter_.bounds(samples);
     Recognition out;
     out.pieces = bounds.size() - 1;
     const double total = (double) samples.size();
