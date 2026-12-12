@@ -78,7 +78,8 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                     : "fastconformer.encoder.conv_context is not the symmetric context an encoder over the whole utterance computes");
     require(!chunked || causal, m, "a streaming encoder's fastconformer.encoder.causal_subsampling is false");
     // A stream hears its audio as it comes, with nothing before it.
-    require(!chunked || m.u32(p + "audio.edge_silence_samples") == 0, m, "a streaming model's fastconformer.audio.edge_silence_samples is not 0");
+    const uint32_t edge = m.u32(p + "audio.edge_silence_samples");
+    require(!chunked || edge == 0, m, "a streaming model's fastconformer.audio.edge_silence_samples is not 0");
     const bool conv_layer_norm = m.one_of(p + "encoder.conv_norm", {"batch_norm", "layer_norm"}) == "layer_norm";
     const uint32_t factor = m.u32(p + "encoder.subsampling_factor");
     int halvings = 0;

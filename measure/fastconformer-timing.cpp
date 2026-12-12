@@ -52,10 +52,11 @@ int main(int argc, char ** argv) {
             const auto audio = read_npy((dir / "audio.npy").u8string()).f32;
             for (int run = -1; run < runs; run++) {
                 const auto start = Clock::now();
-                const auto features = recognizer.frontend().features(audio);
+                int64_t frames = 0;
+                const auto features = recognizer.features(audio, frames);
                 const auto frontend_end = Clock::now();
                 Graph graph;
-                auto * encoded = recognizer.encoder().build(graph, features, recognizer.frontend().frames(audio.size()));
+                auto * encoded = recognizer.encoder().build(graph, features, frames);
                 auto * projected = recognizer.project(graph.ctx(), encoded);
                 graph.output(projected);
                 const auto build_end = Clock::now();
