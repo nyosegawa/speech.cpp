@@ -52,7 +52,9 @@ The alternatives were turned down:
 - Chunks of 60 s, the example's limit, or Silero VAD's regions inside the library. 60 s was no better and attends over
   four times the frames, and the library runs one model per request.
 - The audio as the card's example of v1.0 hears it, without the silence. Parakeet runs the model with the silence and
-  says it needs it; the example left it out.
+  says it needs it; the example left it out. On asr-ja-bench (2026-12-12), the silence takes the CER of the Q8_0 file
+  from 6.43% to 6.28% greedily and from 6.35% to 6.21% by beam search, and that of the example's INT8 encoder from
+  6.40% to 6.21%.
 - The beam search as the default. The card's example and its main results are greedy, and greedy decoding takes a
   third of the beam's time.
 - Parapper's hotwords. They are the app's, and no request asked for them yet.

@@ -62,14 +62,17 @@ v1.1: the 18,318 utterances (23.4 hours) of five public test sets (JSUT, JVNV, T
 heard whole and scored with jacer 1.2.0 as Haas-ja-v1.0's card scores it, each set's CER weighted by its hours.
 
 The CER on asr-ja-bench of the file the name fetches and of the model card's example on ONNX Runtime 1.24.4 on the
-CPU, measured the same way, with the CER that accepts other spellings of the same words in parentheses:
+CPU, measured the same way, with the CER that accepts other spellings of the same words in parentheses. The example's
+INT8 encoder with Parapper's silence is the setup Parakeet runs:
 
 | Model | CER on asr-ja-bench |
 |---|---|
-| `kanaria-v1.0`, beam search | 6.35% (4.04%) |
-| `kanaria-v1.0`, greedy | 6.43% (4.16%) |
-| the example, FP32 models | 6.37% (4.10%) |
-| the example, the INT8 encoder | 6.40% (4.11%) |
+| `kanaria-v1.0`, beam search | 6.21% (3.89%) |
+| `kanaria-v1.0`, greedy | 6.28% (4.03%) |
+| the example, the INT8 encoder, with the silence | 6.21% (3.94%) |
+| the example, FP32 models, with the silence | 6.19% (3.93%) |
+| the example, the INT8 encoder, without the silence | 6.40% (4.11%) |
+| the example, FP32 models, without the silence | 6.37% (4.10%) |
 
 ## Weight types
 
@@ -83,11 +86,11 @@ decoding, so that larger is faster:
 
 | Model | Type | File | CER, greedy | CER, beam search | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|---|
-| `kanaria-v1.0` | F16 | 0.53 GB | 6.37% / 4.10% | 6.31% / 3.99% | 0.63 GiB | 0.60 GiB | 147 / 83 |
-| `kanaria-v1.0` | Q8_0 | 0.28 GB | 6.43% / 4.16% | 6.35% / 4.04% | 0.40 GiB | 0.36 GiB | 178 / 91 |
-| `kanaria-v1.0` | Q6_K | 0.23 GB | 6.41% / 4.14% | 6.32% / 4.01% | 0.35 GiB | 0.32 GiB | 172 / 96 |
-| `kanaria-v1.0` | Q5_K | 0.20 GB | 6.46% / 4.21% | 6.37% / 4.07% | 0.32 GiB | 0.29 GiB | 173 / 90 |
-| `kanaria-v1.0` | Q4_K | 0.17 GB | 6.78% / 4.53% | 6.54% / 4.27% | 0.30 GiB | 0.26 GiB | 173 / 89 |
+| `kanaria-v1.0` | F16 | 0.53 GB | 6.19% / 3.93% | 6.19% / 3.87% | 0.63 GiB | 0.60 GiB | 147 / 83 |
+| `kanaria-v1.0` | Q8_0 | 0.28 GB | 6.28% / 4.03% | 6.21% / 3.89% | 0.40 GiB | 0.36 GiB | 178 / 91 |
+| `kanaria-v1.0` | Q6_K | 0.23 GB | 6.24% / 4.00% | 6.20% / 3.88% | 0.35 GiB | 0.32 GiB | 172 / 96 |
+| `kanaria-v1.0` | Q5_K | 0.20 GB | 6.32% / 4.07% | 6.22% / 3.92% | 0.32 GiB | 0.29 GiB | 173 / 90 |
+| `kanaria-v1.0` | Q4_K | 0.17 GB | 6.55% / 4.29% | 6.35% / 4.08% | 0.30 GiB | 0.26 GiB | 173 / 89 |
 
 ## Speed
 
