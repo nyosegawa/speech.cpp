@@ -494,7 +494,9 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     // A request refused before its work is fixed and run again: one with a prompt whose tokens, beside the audio's and
     // the most the model writes, are more than the decoder's positions, for a streaming model, which pads any audio to
     // an encoder frame and recognizes it, one of a chunk within the option's range that the model does not stream in,
-    // or, for another model that takes no prompt, one of less audio than the model recognizes.
+    // or, for another model that takes no prompt, one of less audio than the model recognizes. A model that hears its
+    // audio with silence on either side, as Kanaria and reazonspeech-v2 do, recognizes audio of any length, so that its
+    // request of 100 samples runs and is then refused a second run.
     const int takes_chunk = speech_model_info_takes(info, SPEECH_OPT_CHUNK_SIZE_MS);
     int64_t chunk_ms = 0;
     double least = 0, most = 0;
@@ -521,12 +523,16 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     } else if (takes_chunk) {
         ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "chunk_size_ms", "a chunk the model does not stream in") &&
               speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, chunk_ms) == SPEECH_OK;
-    } else {
+    } else if (refused != SPEECH_OK) {
         ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "audio", "100 samples of audio") && speech_request_set_audio(r, samples, n, rate) == SPEECH_OK;
     }
-    ok &= expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request run again with what it was refused for set right") &&
-          speech_result_text(speech_request_result(r))[0] != '\0' &&
-          expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, NULL, "the same request run again after its work");
+    if (refused == SPEECH_OK && !takes_prompt && !takes_chunk) {
+        ok &= expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, NULL, "a request of 100 samples run again after its work");
+    } else {
+        ok &= expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request run again with what it was refused for set right") &&
+              speech_result_text(speech_request_result(r))[0] != '\0' &&
+              expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, NULL, "the same request run again after its work");
+    }
     speech_request_free(r);
     free(long_prompt);
     // A model that asks for speakers with a prompt of its own takes no prompt beside them, and says so before any work.
