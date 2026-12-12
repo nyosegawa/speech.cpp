@@ -1,5 +1,6 @@
 """The pinned files of Kanaria v1.0 every script in this folder reads: the FP32 ONNX models, their vocabulary and
-description, and the model card's Python example, which is the official implementation the dumps run.
+description, and the model card's Python example, which is the official implementation the dumps run; and the silence
+Parakeet's app Parapper adds around an utterance before the model hears it, which the example of v1.0 leaves out.
 
 Each file is downloaded on first use from the commit of the repository's tag v1.0, which the model card's commands
 name, and checked against its size and SHA-256 (model.json's for the models and the vocabulary).
@@ -9,6 +10,7 @@ import hashlib
 import importlib.util
 import os
 
+import numpy as np
 from huggingface_hub import hf_hub_download
 
 REPOSITORY = "Parakeet-Inc/kanaria"
@@ -45,3 +47,23 @@ def example():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# ASR_EDGE_SILENCE_MS and ASR_EDGE_FADE_MS of crates/parapper-stt-engine/src/transcription/preprocess.rs, at the commit
+# of Parapper-ASR that beam/Cargo.toml pins, which its offline transcription applies to Kanaria and ReazonSpeech k2 v2
+# alone (prepare_offline_model_input_audio() of crates/parapper-stt-engine/src/offline.rs).
+EDGE_SILENCE_MS = 320
+EDGE_FADE_MS = 10
+
+
+def with_edges(samples, rate):
+    """`samples` as Parapper's prepare_asr_input_audio() gives them to the model without VAD results: EDGE_SILENCE_MS of
+    zeros on either side, and the first and last EDGE_FADE_MS of the audio faded linearly in and out, in float32."""
+    samples = np.asarray(samples, dtype=np.float32)
+    if samples.size == 0:
+        return samples
+    edge, fade = rate * EDGE_SILENCE_MS // 1000, min(rate * EDGE_FADE_MS // 1000, samples.size)
+    audio = samples.copy()
+    audio[:fade] *= np.arange(fade, dtype=np.float32) / np.float32(fade)
+    audio[audio.size - fade :] *= (np.float32(fade) - np.arange(fade, dtype=np.float32)) / np.float32(fade)
+    return np.concatenate([np.zeros(edge, np.float32), audio, np.zeros(edge, np.float32)])

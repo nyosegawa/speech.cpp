@@ -49,7 +49,10 @@ public:
     Recognizer(const Recognizer &) = delete;
     Recognizer & operator=(const Recognizer &) = delete;
 
-    /** The encoder's output for `samples`, mono at sample_rate(), [T, joint width] row-major. */
+    /**
+     * The encoder's output for `samples`, mono at sample_rate(), with the silence of Frontend::with_edges() around
+     * them, [T, joint width] row-major.
+     */
     std::vector<float> encode(const std::vector<float> & samples);
 
     /** The tokens of encode()'s output by `kind`, computed where `on` says, telling `progress` how far it has come. */
@@ -91,7 +94,7 @@ public:
     /** The seconds of encoder frame `frame`: the frame times kanaria.decoder.frame_ms. */
     double seconds(int64_t frame) const;
 
-    /** The fewest and most samples a request takes: the example's limits on its feature frames. */
+    /** The fewest and most samples a request takes: the example's limits on the feature frames the encoder hears. */
     size_t min_samples() const;
     size_t max_samples() const;
 

@@ -25,6 +25,8 @@ Frontend::Frontend(const ModelFile & m)
       hop_((int) m.u32("kanaria.frontend.hop_samples")),
       n_fft_((int) m.u32("kanaria.frontend.n_fft")),
       mels_((int) m.u32("kanaria.frontend.n_mels")),
+      edge_(m.u32("kanaria.frontend.edge_silence_samples")),
+      fade_(m.u32("kanaria.frontend.edge_fade_samples")),
       preemphasis_(m.f32("kanaria.frontend.preemphasis")),
       floor_(m.f32("kanaria.frontend.energy_floor")),
       window_(read_tensor(m, "fe.window")),
@@ -38,6 +40,19 @@ Frontend::Frontend(const ModelFile & m)
         while (last > first && w[last - 1] == 0) last--;
         spans_.push_back({first, last});
     }
+}
+
+std::vector<float> Frontend::with_edges(const std::vector<float> & samples) const {
+    if (samples.empty()) return {};
+    std::vector<float> out(edge_ + samples.size() + edge_, 0.0f);
+    float * audio = out.data() + edge_;
+    std::copy(samples.begin(), samples.end(), audio);
+    // apply_fade_in() and apply_fade_out() of crates/parapper-stt-engine/src/transcription/preprocess.rs, one after
+    // the other on audio shorter than both fades.
+    const size_t n = samples.size(), fade = std::min(fade_, n);
+    for (size_t i = 0; i < fade; i++) audio[i] *= (float) i / (float) fade;
+    for (size_t i = 0; i < fade; i++) audio[n - fade + i] *= (float) (fade - i) / (float) fade;
+    return out;
 }
 
 int64_t Frontend::frames(size_t samples) const {

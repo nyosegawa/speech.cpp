@@ -22,6 +22,17 @@ class Frontend {
 public:
     explicit Frontend(const ModelFile & m);
 
+    /**
+     * `samples` as the encoder hears them, as Parapper's offline transcription prepares an utterance for Kanaria:
+     * edge_samples() of silence on either side, the first and last kanaria.frontend.edge_fade_samples of `samples`
+     * faded linearly in and out in float32, and nothing added to no audio. Parakeet runs the model so; the model
+     * card's example of v1.0 leaves it out.
+     */
+    std::vector<float> with_edges(const std::vector<float> & samples) const;
+
+    /** The silence with_edges() adds on each side: kanaria.frontend.edge_silence_samples. */
+    size_t edge_samples() const { return edge_; }
+
     /** The frames of `samples` samples: their number over the hop, rounded to the nearest. */
     int64_t frames(size_t samples) const;
 
@@ -34,6 +45,7 @@ public:
 
 private:
     int sample_rate_, frame_, hop_, n_fft_, mels_;
+    size_t edge_, fade_;
     float preemphasis_, floor_;
     std::vector<float> window_, filterbank_;
     /** The first and past the last bin of each filter's nonzero weights. */

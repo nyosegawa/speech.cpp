@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -66,16 +67,28 @@ double argmax_agreement(const std::vector<float> & a, const std::vector<float> &
     return rows == 0 ? 0 : (double) same / (double) rows;
 }
 
-/** Whether a decoding's tokens, frames and text are the dump's, printed with what differs. */
+/**
+ * Whether a decoding's tokens, frames and text are the dump's, printed with what differs. With weights in half
+ * precision, `half`, a token may come one frame from the dump's, which is printed and not required: two alignments of
+ * the same tokens can score within that arithmetic. Measured on an Apple M5 on 2026-12-12 with F16 weights, on the CPU
+ * and on Metal, the beam search put the 17th token of 12677001980660723842 on frame 120 and the 64th of long-45s on
+ * frame 322, where Parapper's search puts them on 119 and 321; with F32 weights every frame is Parapper's.
+ */
 bool same_decoding(const char * what, const Recognizer & recognizer, const Decoding & got, const std::vector<int32_t> & ids,
-                   const std::vector<int32_t> & frames, const std::string & text) {
+                   const std::vector<int32_t> & frames, const std::string & text, bool half) {
     const std::string got_text = recognizer.text(got.ids);
-    const bool same_ids = got.ids == ids, same_frames = got.frames == wide(frames), same_text = got_text == text;
+    const bool same_ids = got.ids == ids, same_text = got_text == text;
+    bool same_frames = got.frames == wide(frames), near_frames = same_ids;
     std::printf("  %s: ids %s, frames %s, text %s, %zu graphs\n", what, same_ids ? "equal" : "DIFFER", same_frames ? "equal" : "DIFFER",
                 same_text ? "equal" : "DIFFERS", got.graphs);
     if (!same_ids) std::printf("    got%s\n    want%s\n", ids_text(got.ids).c_str(), ids_text(ids).c_str());
+    for (size_t i = 0; same_ids && i < ids.size(); i++) {
+        if (got.frames[i] == frames[i]) continue;
+        std::printf("    token %zu (%d): frame %lld, want %d\n", i + 1, ids[i], (long long) got.frames[i], frames[i]);
+        near_frames = near_frames && std::llabs(got.frames[i] - frames[i]) <= 1;
+    }
     if (!same_text) std::printf("    got  %s\n    want %s\n", got_text.c_str(), text.c_str());
-    return same_ids && same_frames && same_text;
+    return same_ids && same_text && (same_frames || (half && near_frames));
 }
 
 }  // namespace
@@ -143,14 +156,15 @@ int main(int argc, char ** argv) {
                 const std::vector<int32_t> beam_ids = read_npy((d / "beam" / "ids.npy").u8string()).i32;
                 const std::vector<int32_t> beam_frames = read_npy((d / "beam" / "frames.npy").u8string()).i32;
                 const std::string text = dump_text(d / "text.txt"), beam_text = dump_text(d / "beam" / "text.txt");
+                const bool half = recognizer.model().tensor("joint.out.weight")->type != GGML_TYPE_F32;
                 std::vector<DecodeOn> places{DecodeOn::Cpu};
                 if (!recognizer.on_cpu()) places.push_back(DecodeOn::Device);
                 for (const DecodeOn on : places) {
                     const std::string where = on == DecodeOn::Cpu ? " on the cpu" : " on the device";
                     ok = same_decoding(("greedy decoding" + where).c_str(), recognizer, recognizer.decode(encoded.f32, DecodingKind::Greedy, on), ids,
-                                       frames, text) && ok;
+                                       frames, text, half) && ok;
                     const Decoding beam = recognizer.decode(encoded.f32, DecodingKind::Beam, on);
-                    ok = same_decoding(("beam search" + where).c_str(), recognizer, beam, beam_ids, beam_frames, beam_text) && ok;
+                    ok = same_decoding(("beam search" + where).c_str(), recognizer, beam, beam_ids, beam_frames, beam_text, half) && ok;
                     std::printf("    score %.6f\n", beam.score);
                 }
 

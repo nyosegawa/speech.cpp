@@ -1,5 +1,6 @@
 #include "recognizer.h"
 
+#include <algorithm>
 #include <optional>
 
 #include "backend.h"
@@ -60,19 +61,22 @@ Recognizer::~Recognizer() {
 }
 
 size_t Recognizer::min_samples() const {
-    // (samples + hop / 2) / hop frames, at least min_frames of them.
-    const size_t hop = (size_t) frontend_.hop();
-    return (size_t) model_.u32("kanaria.frontend.min_frames") * hop - hop / 2;
+    // The example's limits are on the (samples + hop / 2) / hop frames of what the encoder hears, the silence of
+    // Frontend::with_edges() included: at least min_frames of them, and at least one sample of audio.
+    const size_t hop = (size_t) frontend_.hop(), edges = 2 * frontend_.edge_samples();
+    const size_t least = (size_t) model_.u32("kanaria.frontend.min_frames") * hop - hop / 2;
+    return least > edges ? least - edges : 1;
 }
 
 size_t Recognizer::max_samples() const {
     const size_t hop = (size_t) frontend_.hop();
-    return ((size_t) model_.u32("kanaria.frontend.max_frames") + 1) * hop - hop / 2 - 1;
+    return ((size_t) model_.u32("kanaria.frontend.max_frames") + 1) * hop - hop / 2 - 1 - 2 * frontend_.edge_samples();
 }
 
 std::vector<float> Recognizer::encode(const std::vector<float> & samples) {
-    const std::vector<float> features = frontend_.features(samples);
-    const int64_t frames = frontend_.frames(samples.size());
+    const std::vector<float> heard = frontend_.with_edges(samples);
+    const std::vector<float> features = frontend_.features(heard);
+    const int64_t frames = frontend_.frames(heard.size());
     Graph g;
     ggml_tensor * out = encoder_.build(g, features, frames);
     g.output(out);
@@ -118,11 +122,14 @@ Recognition Recognizer::transcribe(const std::vector<float> & samples, DecodingK
         const Decoding d = decode(encoded, kind, on, [&](double done) { return !progress || (stopped = !progress(first + share * (0.5 + done / 2)), !stopped); });
         if (stopped) break;
         const std::vector<std::string> texts = token_texts(d.ids);
-        const double offset = (double) bounds[p] / sample_rate();
+        // A frame's time in the audio is its time in what the encoder heard less the silence before the piece; a
+        // token emitted on that silence is held to the piece's edge.
+        const double first_second = (double) bounds[p] / sample_rate(), last_second = (double) bounds[p + 1] / sample_rate();
+        const double silence = (double) frontend_.edge_samples() / sample_rate();
         for (size_t i = 0; i < d.ids.size(); i++) {
             out.ids.push_back(d.ids[i]);
             out.token_texts.push_back(texts[i]);
-            out.starts.push_back(offset + seconds(d.frames[i]));
+            out.starts.push_back(std::clamp(first_second + seconds(d.frames[i]) - silence, first_second, last_second));
         }
         out.text += text(d.ids);
     }
