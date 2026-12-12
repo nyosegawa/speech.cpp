@@ -57,11 +57,16 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     const int min_frames = m.size(p + "frontend.min_frames"), max_frames = m.size(p + "frontend.max_frames");
     require(frontend_frames(min_frames) > 0 && min_frames <= max_frames, m,
             "kanaria.frontend.min_frames is fewer frames than the frontend's convolutions take, or more than kanaria.frontend.max_frames");
+    const int64_t edge = m.size(p + "frontend.edge_silence_samples");
+    m.size(p + "frontend.edge_fade_samples");
     const int chunk = m.size(p + "audio.chunk_samples"), search = m.size(p + "audio.split_search_samples");
     m.size(p + "audio.split_window_samples");
-    // A chunk and the short last piece it may take must stay within the frames the example takes.
-    require(search <= chunk && (int64_t) chunk + (int64_t) min_frames * m.size(p + "frontend.hop_samples") <= (int64_t) max_frames * m.size(p + "frontend.hop_samples"),
-            m, "kanaria.audio.split_search_samples exceeds kanaria.audio.chunk_samples, or a chunk is longer than kanaria.frontend.max_frames");
+    // Every piece, from one sample to a chunk, with the silence on either side, must give the frames the example takes.
+    const int64_t hop = m.size(p + "frontend.hop_samples");
+    const auto frames = [&](int64_t samples) { return (samples + hop / 2) / hop; };
+    require(search <= chunk && frames(1 + 2 * edge) >= min_frames && frames(chunk + 2 * edge) <= max_frames, m,
+            "kanaria.audio.split_search_samples exceeds kanaria.audio.chunk_samples, or a sample or a chunk with the edge silence "
+            "gives fewer frames than kanaria.frontend.min_frames or more than kanaria.frontend.max_frames");
 
     const int stacks = m.count(p + "encoder.num_stacks");
     const std::vector<int32_t> layers = m.i32_array(p + "encoder.stack_layers"), heads = m.i32_array(p + "encoder.stack_heads");
@@ -189,9 +194,21 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     return t;
 }
 
+/**
+ * Brings layout 1, the one before, up: layout 2 adds the silence and the fades around an utterance, which layout 1's
+ * reader did not add. Layout 1's converter took Kanaria v1.0 alone, whose values are those of Parapper's offline
+ * transcription, 320 ms and 10 ms (ASR_EDGE_SILENCE_MS and ASR_EDGE_FADE_MS of
+ * crates/parapper-stt-engine/src/transcription/preprocess.rs).
+ */
+void upgrade(ModelFile & m) {
+    const uint32_t rate = m.u32("speech.sample_rate");
+    m.upgrade_u32("kanaria.frontend.edge_silence_samples", rate * 320 / 1000);
+    m.upgrade_u32("kanaria.frontend.edge_fade_samples", rate * 10 / 1000);
+}
+
 }  // namespace
 
-const Layout layout = {"kanaria", 1, "convert it again with reference/kanaria/convert.py, or download it again from its Hugging Face repository",
-                       tensors};
+const Layout layout = {"kanaria", 2, "convert it again with reference/kanaria/convert.py, or download it again from its Hugging Face repository",
+                       tensors, upgrade};
 
 }  // namespace kanaria

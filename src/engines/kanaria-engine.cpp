@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -12,11 +13,7 @@ public:
     KanariaEngine(const std::string & path, ggml_backend_t backend, int threads) : recognizer_(path, backend, threads) {}
 
     Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run) override {
-        if (samples.size() < recognizer_.min_samples()) {
-            throw Error(Fault::OutOfRange, "the audio has " + std::to_string(samples.size()) + " samples at " + std::to_string(recognizer_.sample_rate()) +
-                                               " Hz; the model needs at least " + std::to_string(recognizer_.min_samples()),
-                        "audio");
-        }
+        if (samples.empty()) throw Error(Fault::OutOfRange, "the audio has no samples; the model needs at least one", "audio");
         const kanaria::DecodingKind kind = values.string(SPEECH_OPT_DECODING) == "beam" ? kanaria::DecodingKind::Beam : kanaria::DecodingKind::Greedy;
         const kanaria::DecodeOn on = values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? kanaria::DecodeOn::Cpu : kanaria::DecodeOn::Device;
         const kanaria::Recognition found = recognizer_.transcribe(samples, kind, on, [&](double done) { return run.progress(done); });
@@ -24,9 +21,11 @@ public:
         Recognized out;
         out.text = found.text;
         if (values.boolean(SPEECH_OPT_TIMESTAMPS) && !found.ids.empty()) {
-            // Each token spans the encoder frame it was emitted on, as NeMo times an RNN-T's tokens.
-            const double frame = recognizer_.seconds(1);
-            for (size_t i = 0; i < found.ids.size(); i++) out.tokens.push_back({found.starts[i], found.starts[i] + frame, found.token_texts[i]});
+            // Each token spans the encoder frame it was emitted on, as NeMo times an RNN-T's tokens, within the audio.
+            const double frame = recognizer_.seconds(1), seconds = (double) samples.size() / recognizer_.sample_rate();
+            for (size_t i = 0; i < found.ids.size(); i++) {
+                out.tokens.push_back({found.starts[i], std::min(found.starts[i] + frame, seconds), found.token_texts[i]});
+            }
             size_t first = 0;
             for (size_t end : recognizer_.segment_ends(found.ids, found.token_texts)) {
                 TimedText s{out.tokens[first].start, out.tokens[end - 1].end, ""};

@@ -2,11 +2,11 @@
 
 usage: uv run python convert.py <out dir>
 
-Writes Kanaria-<size>-v1.0-F32.gguf, named under GGUF's naming convention, in layout 1: the Kaldi filterbank's window
-and mel filters, the encoder (its frontend, its six stacks with their downsampling weights and combiners, the
-downsampling of its output, the ModernBERT-Ja-70M branch and its projection), the stateless decoder and the joiner, the
-vocabulary, the settings of the decoding that the model card's example and Parakeet's Parapper run, every other constant
-the C++ reads, and the model's identity in the GGUF specification's general keys.
+Writes Kanaria-<size>-v1.0-F32.gguf, named under GGUF's naming convention, in layout 2: the Kaldi filterbank's window
+and mel filters, the silence around an utterance, the encoder (its frontend, its six stacks with their downsampling
+weights and combiners, the downsampling of its output, the ModernBERT-Ja-70M branch and its projection), the stateless
+decoder and the joiner, the vocabulary, the settings of the decoding that the model card's example and Parakeet's
+Parapper run, every other constant the C++ reads, and the model's identity in the GGUF specification's general keys.
 
 The model is published as ONNX alone, so its weights are read from the graphs. The export names its convolutions,
 norms and biases, and holds the matrices of its linear layers as unnamed constants: each is named after the bias the
@@ -36,7 +36,7 @@ import pins
 
 ARCH = "kanaria"
 # Each layout this converter has written, with the first release of speech.cpp whose reader takes it; it writes the last.
-RELEASES = {1: "0.17.0"}
+RELEASES = {1: "0.17.0", 2: "0.18.0"}
 LAYOUT = max(RELEASES)
 
 parser = argparse.ArgumentParser()
@@ -173,6 +173,9 @@ w.add_float32("kanaria.frontend.energy_floor", float(np.finfo(np.float32).eps))
 # The utterances the example takes, in feature frames: (samples + 80) // 160 from 9 to 6000, about 0.09 to 60 s.
 w.add_uint32("kanaria.frontend.min_frames", 9)
 w.add_uint32("kanaria.frontend.max_frames", 6000)
+# The silence Parapper adds on either side of an utterance and the fades over its first and last samples (pins.py).
+w.add_uint32("kanaria.frontend.edge_silence_samples", rate * pins.EDGE_SILENCE_MS // 1000)
+w.add_uint32("kanaria.frontend.edge_fade_samples", rate * pins.EDGE_FADE_MS // 1000)
 # speech.cpp's cut of longer audio, which neither the example nor Parapper makes: chunks of at most 30 s, the longest
 # Parapper's offline transcription takes (MAX_OFFLINE_DURATION_SECONDS in crates/parapper-stt-engine/src/offline.rs),
 # each ending at the quietest 0.1 s, by its RMS, of its last 5 s, as Cohere Transcribe's processor cuts its audio. On

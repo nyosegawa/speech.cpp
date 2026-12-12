@@ -1,4 +1,4 @@
-# Kanaria v1.0 runs from its ONNX export, checked against its card's example and Parapper's beam search, and cuts audio over 30 s at quiet points
+# Kanaria v1.0 runs from its ONNX export on audio with Parapper's 320 ms of silence around it, checked against its card's example and Parapper's beam search
 
 ## Context
 
@@ -11,7 +11,9 @@ to its output. Its transducer is the stateless one of ReazonSpeech k2-v2, which 
 
 Parakeet's app Parapper (MIT) decodes Kanaria greedily in its Fast mode and in its Accurate mode by a modified beam
 search of width 4, with which the card measured its beam-search results (CER 6.14% against 6.19% greedily). Parapper
-offers offline transcription of up to 30 s and pads an utterance with 320 ms of silence on either side.
+offers offline transcription of up to 30 s, and gives Kanaria and ReazonSpeech k2 v2 an utterance with 320 ms of
+silence on either side and its first and last 10 ms faded. Parakeet says the model needs the silence, which the card's
+example of v1.0 leaves out.
 
 ## Decision
 
@@ -19,16 +21,19 @@ offers offline transcription of up to 30 s and pads an utterance with 320 ms of 
   FP32 ONNX graphs: each unnamed matrix by the bias the graph adds to its product, or by its place in the bias-free
   ModernBERT layers, every other constant of the graph either written or checked against what the C++ computes. The
   branch runs on ModernBERT's layers of `src/common/`.
-- **The reference is the card's example through ONNX Runtime on the FP32 graphs**, each stage a value of the graph that
-  dump.py adds to its outputs, and the beam search Parapper's own, at a pinned commit, over the official decoder and
-  joiner (reference/kanaria/beam/).
+- **The model hears an utterance as Parapper gives it**, with 320 ms of silence on either side and its first and last
+  10 ms faded, two keys of the file; a chunk of longer audio is heard so too, and a token's time is taken back to the
+  audio's and held within its chunk.
+- **The reference is the card's example through ONNX Runtime on the FP32 graphs, on the audio with that silence**, each
+  stage a value of the graph that dump.py adds to its outputs, and the beam search Parapper's own, at a pinned commit,
+  over the official decoder and joiner (reference/kanaria/beam/).
 - **A request takes `decoding`**: `greedy`, the card's example, by default, and `beam`, Parapper's Accurate mode with
   its beam of 4, a key of the file. It takes `timestamps`, each token spanning the encoder frame of 40 ms it was emitted
   on and each segment ending at a mark that ends a sentence, `language`, checked alone, and `decode_on_cpu`, the
   decoder and the joiner on the CPU by default where their matrices are quantized, as a FastConformer transducer.
 - **Audio over 30 s is cut into chunks of at most 30 s**, each ending at the quietest 0.1 s of its last 5 s as Cohere
-  Transcribe's processor cuts its audio (`src/common/energy-split.h`), and the chunks' texts are joined without a space;
-  a last chunk too short for the frontend joins the one before. The lengths are keys of the file. On eight
+  Transcribe's processor cuts its audio (`src/common/energy-split.h`), and the chunks' texts are joined without a space.
+  The lengths are keys of the file. On eight
   joined TEDxJP-10K talks of 3 minutes each with the Q8_0 file on an Apple M5 (2026-12-11), chunks of 30 s gave a CER
   of 6.82% greedily and 6.77% by beam search, chunks of 60 s 7.02% and 6.79%, of 20 s 7.47% and 7.42%, and Silero
   VAD's regions 6.89% and 6.70%.
@@ -46,13 +51,16 @@ The alternatives were turned down:
   as well in chunks.
 - Chunks of 60 s, the example's limit, or Silero VAD's regions inside the library. 60 s was no better and attends over
   four times the frames, and the library runs one model per request.
-- Parapper's 320 ms of silence around an utterance. It is the app's, not the example's, and a caller comparing with
-  the card would get another text.
+- The audio as the card's example of v1.0 hears it, without the silence. Parakeet runs the model with the silence and
+  says it needs it; the example left it out. On asr-ja-bench (2026-12-12), the silence takes the CER of the Q8_0 file
+  from 6.43% to 6.28% greedily and from 6.35% to 6.21% by beam search, and that of the example's INT8 encoder from
+  6.40% to 6.21%.
 - The beam search as the default. The card's example and its main results are greedy, and greedy decoding takes a
   third of the beam's time.
 - Parapper's hotwords. They are the app's, and no request asked for them yet.
 
 ## Consequences
 
-A request that leaves `decoding` unset gives the text of the card's example for audio of up to 30 s. Longer audio
-gives a text of speech.cpp's own cut, which no official code makes.
+A request that leaves `decoding` unset gives the text of the card's example on the audio with Parapper's silence, for
+audio of up to 30 s. Longer audio gives a text of speech.cpp's own cut, which no official code makes. A file of layout
+1, which holds no silence, is read with Parapper's values.

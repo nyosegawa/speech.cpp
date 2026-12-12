@@ -1,17 +1,20 @@
-"""Runs Kanaria v1.0's FP32 ONNX models through ONNX Runtime on the CPU as the model card's recognize.py runs them, and
-saves the tensors the C++ port is checked against.
+"""Runs Kanaria v1.0's FP32 ONNX models through ONNX Runtime on the CPU as the model card's recognize.py runs them, on
+the audio with the silence Parakeet's Parapper adds around an utterance (pins.with_edges()), and saves the tensors the
+C++ port is checked against.
 
 usage: uv run python dump.py <out dir> <audio.wav>...
 
-Each WAVE file, mono at 16 kHz and of 0.09 to 60 s, as the example takes it, goes to
+Each WAVE file, mono at 16 kHz and short enough that the example takes it with its silence, at most 59.36 s, goes to
 <out dir>/Kanaria-v1.0/<file name without .wav>/, the model's general.name.
-The features are the example's audio_features(), and the encoder's stages its graph's own values, which the dump adds
+The example hears the audio with its silence from a WAVE file of float32 samples, which it reads exactly. The features
+are the example's audio_features(), and the encoder's stages its graph's own values, which the dump adds
 to the graph's outputs; the encoder's output of that graph is asserted to be within rounding of the unmodified graph's,
 which encoded.npy holds. The greedy
 decoding is the example's recognize() on the encoder's output, with every evaluation of the decoder and the joiner
 recorded:
 
   audio            the samples as read, [N]
+  heard            the samples with the silence around them, as the example hears them, [N + 2 * 5120]
   features         the Kaldi filterbank features, [frames, 80]
   convs            the frontend's convolutions with their SiLU, [channels, T50, mel bins]
   convnext         the frontend's ConvNeXt block's output, [channels, T50, mel bins]
@@ -193,13 +196,17 @@ def beam_search(encoded):
     return json.loads(found.stdout)
 
 
+heard_dir = tempfile.TemporaryDirectory()
 for path in args.audio:
     samples, rate = soundfile.read(path, dtype="float32")
     assert rate == 16000 and samples.ndim == 1, f"{path} is not mono at 16 kHz"
     name = os.path.splitext(os.path.basename(path))[0]
     out = os.path.join(args.out_dir, "Kanaria-v1.0", name)
     os.makedirs(out, exist_ok=True)
-    features = example.audio_features(path)
+    heard = pins.with_edges(samples, rate)
+    heard_path = os.path.join(heard_dir.name, "heard.wav")
+    soundfile.write(heard_path, heard, rate, subtype="FLOAT")
+    features = example.audio_features(heard_path)
     feeds = {"x": features[None], "x_lens": np.array([len(features)], dtype=np.int64)}
     values = staged.run(["encoder_out", "encoder_out_lens"] + exposed, feeds)
     official, official_lens = encoder.run(["encoder_out", "encoder_out_lens"], feeds)
@@ -210,13 +217,13 @@ for path in args.audio:
     assert staged_snr > 120 and np.array_equal(values[1], official_lens), f"exposing the stages moves the encoder's output to {staged_snr:.1f} dB"
     by_name = dict(zip(exposed, values[2:]))
     length = int(official_lens[0])
-    saved = {"audio": samples, "features": features, "encoded": official[0, :length]}
+    saved = {"audio": samples, "heard": heard, "features": features, "encoded": official[0, :length]}
     for stage, names in stages.items():
         arrays = [by_name[v][0] for v in names]
         saved[stage] = arrays[0] if len(arrays) == 1 else np.stack(arrays)
     contexts, outputs, joint, ids, emitted = decode(official, length)
     text = text_of(ids)
-    assert text == example.recognize(pathlib.Path(path), pathlib.Path(model_dir), "fp32"), f"the recorded decoding of {path} is not the example's"
+    assert text == example.recognize(pathlib.Path(heard_path), pathlib.Path(model_dir), "fp32"), f"the recorded decoding of {path} is not the example's"
     saved.update(
         decoder_contexts=np.array(contexts, dtype=np.int32),
         decoder_output=np.array(outputs, dtype=np.float32),
@@ -232,7 +239,8 @@ for path in args.audio:
     with open(os.path.join(out, "text.txt"), "w", encoding="utf-8", newline="") as f:
         f.write(text)
     meta = {"repository": pins.REPOSITORY, "revision": pins.REVISION, "onnxruntime": ort.__version__, "audio": os.path.basename(path),
-            "seconds": samples.shape[0] / rate, "feature_frames": int(features.shape[0]), "encoded_frames": length,
+            "seconds": samples.shape[0] / rate, "edge_silence_ms": pins.EDGE_SILENCE_MS,
+            "edge_fade_ms": pins.EDGE_FADE_MS, "feature_frames": int(features.shape[0]), "encoded_frames": length,
             "stack_frames": [int(saved[f"stack{s}"].shape[0]) for s in range(len(stacks))], "lm_frames": int(saved["lm_input"].shape[0]),
             "staged_snr_db": float(staged_snr), "tokens": len(ids), "text": text}
     json.dump(meta, open(os.path.join(out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

@@ -49,7 +49,10 @@ public:
     Recognizer(const Recognizer &) = delete;
     Recognizer & operator=(const Recognizer &) = delete;
 
-    /** The encoder's output for `samples`, mono at sample_rate(), [T, joint width] row-major. */
+    /**
+     * The encoder's output for `samples`, mono at sample_rate(), with the silence of Frontend::with_edges() around
+     * them, [T, joint width] row-major.
+     */
     std::vector<float> encode(const std::vector<float> & samples);
 
     /** The tokens of encode()'s output by `kind`, computed where `on` says, telling `progress` how far it has come. */
@@ -59,14 +62,9 @@ public:
     Transcript recognize(const std::vector<float> & samples, DecodingKind kind = DecodingKind::Greedy);
 
     /**
-     * The bounds of the pieces `samples` is recognized in: the chunks of the file's EnergySplitter, a last chunk too
-     * short for the frontend joined to the one before it, so that no sample is left out.
-     */
-    std::vector<int64_t> pieces_of(const std::vector<float> & samples) const;
-
-    /**
-     * The text of `samples` of any length, each piece of pieces_of() recognized alone by `kind` and the texts joined
-     * without a space, as the model writes Japanese, telling `progress` how far it has come.
+     * The text of `samples` of any length, each chunk of the file's EnergySplitter recognized alone by `kind`, with the
+     * silence of Frontend::with_edges() around it, and the texts joined without a space, as the model writes Japanese,
+     * telling `progress` how far it has come.
      */
     Recognition transcribe(const std::vector<float> & samples, DecodingKind kind, DecodeOn on, const DecodingProgress & progress = {});
 
@@ -91,9 +89,6 @@ public:
     /** The seconds of encoder frame `frame`: the frame times kanaria.decoder.frame_ms. */
     double seconds(int64_t frame) const;
 
-    /** The fewest and most samples a request takes: the example's limits on its feature frames. */
-    size_t min_samples() const;
-    size_t max_samples() const;
 
     int sample_rate() const { return frontend_.sample_rate(); }
     const ModelFile & model() const { return model_; }
