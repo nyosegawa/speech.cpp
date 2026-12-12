@@ -182,7 +182,7 @@ speech_synthesize(request, on_audio, NULL);   /* on_audio receives the samples a
 |---|---|---|
 | `qwen3-asr-0.6b`, Q8_0 | 9.7% (7.5%) | 0.107 s / 0.081 s |
 | `qwen3-asr-1.7b`, Q8_0 | 7.5% (5.2%) | 0.257 s / 0.161 s |
-| `reazonspeech-v2`, Q8_0 | 12.8% (8.6%) | 0.049 s / 0.096 s |
+| `reazonspeech-v2`, Q8_0 | 9.9% (5.4%) | 0.049 s / 0.096 s |
 | `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.2% (3.9%) | 0.025 s / 0.047 s |
 | `parakeet-tdt-0.6b-v3`, F16 | FLEURS の英語で WER 8.8% | 0.050 s / 0.083 s |
 | `haas-ja-v1.0`, Q8_0 | 6.1% (3.9%) | 0.042 s / 0.097 s |

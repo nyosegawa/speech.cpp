@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 
 #include "args.h"
 #include "backend.h"
@@ -204,24 +205,39 @@ int main(int argc, char ** argv) {
                         const Decoding decoding = recognizer.decoding(joint_frames_in);
                         const std::vector<int32_t> ids = read_npy((e.path() / "ids.npy").u8string()).i32;
                         bool same_ids = decoding.ids == ids;
-                        // Where the decodings part, NeMo's choice at that evaluation may be one whose margin over this
-                        // device's is smaller than the device's error in the log-probabilities of that evaluation: a near
-                        // tie, which the rounding of a GPU decides either way, reported and taken; any other parting fails.
+                        // Where the decodings part, NeMo's choice at that evaluation may be one whose margin over the
+                        // decoding's is smaller than the device's error in the log-probabilities of that evaluation: a near
+                        // tie, which rounding decides either way, reported and taken; any other parting fails. The parting
+                        // is the evaluation at the earlier frame of the two decodings' first differing tokens, after as many
+                        // tokens as they share, where the decoding chose its token if it emitted it on that frame and the
+                        // blank otherwise. The decoding runs on the CPU, so on a GPU its choice there can differ from the
+                        // argmax of this device's joint.
                         bool near_tie = false;
                         if (!same_ids) {
                             size_t first = 0;
                             while (first < ids.size() && first < decoding.ids.size() && ids[first] == decoding.ids[first]) first++;
                             const int blank = classes - 1;
-                            int64_t emitted = -1, at = -1;
-                            for (int64_t v = 0; v < evaluations && at < 0; v++) {
+                            std::vector<int64_t> nemo_frames;
+                            for (int64_t v = 0; v < evaluations; v++) {
                                 const float * row = &joint_output.f32[(size_t) (v * classes)];
-                                if (std::max_element(row, row + classes) - row != blank && ++emitted == (int64_t) first) at = v;
+                                if (std::max_element(row, row + classes) - row != blank) nemo_frames.push_back(joint_frames.i32[(size_t) v]);
+                            }
+                            const int64_t none = std::numeric_limits<int64_t>::max();
+                            const int64_t nemo_frame = first < nemo_frames.size() ? nemo_frames[first] : none;
+                            const int64_t our_frame = first < decoding.frames.size() ? decoding.frames[first] : none;
+                            const int64_t frame = std::min(nemo_frame, our_frame);
+                            int64_t at = -1;
+                            size_t emitted = 0;
+                            for (int64_t v = 0; v < evaluations && at < 0; v++) {
+                                if (joint_frames.i32[(size_t) v] == frame && emitted == first) at = v;
+                                const float * row = &joint_output.f32[(size_t) (v * classes)];
+                                emitted += std::max_element(row, row + classes) - row != blank;
                             }
                             if (at >= 0) {
                                 const float * want = &joint_output.f32[(size_t) (at * classes)];
                                 const float * ours = &got[(size_t) (at * classes)];
                                 const int64_t nemo_label = std::max_element(want, want + classes) - want;
-                                const int64_t our_label = std::max_element(ours, ours + classes) - ours;
+                                const int64_t our_label = our_frame == frame ? decoding.ids[first] : blank;
                                 double error = 0;
                                 for (int c = 0; c < classes; c++) error = std::max(error, std::fabs((double) want[c] - ours[c]));
                                 const double margin = (double) want[nemo_label] - want[our_label];

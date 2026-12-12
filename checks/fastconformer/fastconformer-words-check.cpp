@@ -156,7 +156,9 @@ int main(int argc, char ** argv) {
                         texts = texts && found.plain == plain && (!speech || found.boosted == boosted) && found.text == want;
                         if (found.text != want) std::printf("    got  %s\n    want %s\n", found.text.c_str(), want.c_str());
                     }
-                    const std::vector<float> from_audio = recognizer.encode(recognizer.frontend().features(audio), recognizer.frontend().frames(audio.size()));
+                    int64_t frames = 0;
+                    const std::vector<float> features = recognizer.features(audio, frames);
+                    const std::vector<float> from_audio = recognizer.encode(features, frames);
                     const WordsText heard = words->recognize(recognizer, vocabulary, guard, audio, from_audio, name, DecodeOn::Cpu, {});
                     std::printf("  speech %s, guarded and written %s; from the audio: %s\n", speech ? "yes" : "no", texts ? "equal" : "DIFFER",
                                 heard.text == want ? "equal" : "DIFFERS");

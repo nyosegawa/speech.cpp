@@ -6,7 +6,9 @@ usage: uv run python dump.py <model> <out dir> <audio.wav>...
        uv run python dump.py --texts <model> <out dir>
        uv run python dump.py --words <words.json> <model> <out dir>
 
-Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/. The
+Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/. The model hears
+it with the silence its pin's edge_silence_seconds gives on either side, as the checkpoint's own package pads it, and
+NeMo's transcribe() reads that from a WAVE file of float32 samples. The
 stages are those of the official forward pass and of the default decoding of its transducer (greedy TDT, or beam
 search over RNN-T) or its CTC head (greedy), in evaluation (no dither), recorded with hooks:
 
@@ -125,6 +127,7 @@ ctc = isinstance(model, EncDecCTCModel)
 if ctc and (args.greedy or args.texts or args.words):
     parser.error(f"{args.model} decodes with a CTC head; --greedy, --texts and --words take a transducer")
 sample_rate = int(model.cfg.preprocessor.sample_rate)
+edge = round(pin.get("edge_silence_seconds", 0) * sample_rate)
 # The checkpoint's own decoding settings, which change_decoding_strategy() replaces with the ones it is given.
 checkpoint_decoding = copy.deepcopy(model.cfg.decoding)
 if args.greedy and type(model.decoding.decoding).__name__ != "BeamRNNTInfer":
@@ -230,6 +233,11 @@ def decode_ctc(saved, encoded, length):
     return hypothesis.text
 
 
+def heard(samples):
+    """The samples with `edge` zeros on either side, as ReazonSpeech's pad_audio() pads them with np.pad()."""
+    return np.pad(samples, edge, mode="constant") if edge else samples
+
+
 def dump_stages(path):
     """Saves the stages of the WAVE file at `path` and returns the folder they went to."""
     samples, rate = soundfile.read(path, dtype="float32")
@@ -242,7 +250,7 @@ def dump_stages(path):
     # batch norm would update its statistics, changing the model for all that follows.
     model.eval()
 
-    signal = torch.from_numpy(samples)[None]
+    signal = torch.from_numpy(heard(samples))[None]
     features, frames = model.preprocessor(input_signal=signal, length=torch.tensor([signal.shape[1]]))
     frames = int(frames[0])
     saved["features"] = features[0, :, :frames].T
@@ -263,18 +271,19 @@ def dump_stages(path):
         text = decode_ctc(saved, encoded, length)
     else:
         text = decode_transducer(saved, encoded, length)
-    official = model.transcribe([path], batch_size=1, verbose=False)[0].text
-    assert text == official, f"the stages give {text!r}, transcribe() gives {official!r}"
-
     for key, value in saved.items():
         array = value.detach().numpy() if isinstance(value, torch.Tensor) else np.asarray(value)
         np.save(os.path.join(out, f"{key}.npy"), np.ascontiguousarray(array).astype(np.int32 if array.dtype.kind in "iu" else np.float32))
     meta = {
         "nemo": NEMO, "model": pin, "audio": os.path.basename(path), "samples": int(samples.shape[0]),
-        "seconds": samples.shape[0] / sample_rate, "frames": frames, "encoded_frames": t, "text": text,
+        "seconds": samples.shape[0] / sample_rate, "edge_silence_samples": edge, "frames": frames, "encoded_frames": t,
+        "text": text,
     }
     if not ctc:
         meta.update(prediction_steps=len(saved["pred_labels"]), joint_evaluations=len(saved["joint_frames"]))
+    with tempfile.TemporaryDirectory() as tmp:
+        official = model.transcribe([wave_file(out, tmp)], batch_size=1, verbose=False)[0].text
+    assert text == official, f"the stages give {text!r}, transcribe() gives {official!r}"
     with open(os.path.join(out, "text.txt"), "w", encoding="utf-8", newline="") as f:
         f.write(text)
     json.dump(meta, open(os.path.join(out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -362,10 +371,10 @@ def dump_times(path, out):
 
 
 def wave_file(out, tmp):
-    """The dump's samples as a WAVE file in `tmp` for transcribe(), which reads files; written as 32-bit float, they
-    read back unchanged."""
+    """The dump's samples as the model hears them, heard(), as a WAVE file in `tmp` for transcribe(), which reads files;
+    written as 32-bit float, they read back unchanged."""
     path = os.path.join(tmp, os.path.basename(out) + ".wav")
-    soundfile.write(path, np.load(os.path.join(out, "audio.npy")), sample_rate, subtype="FLOAT")
+    soundfile.write(path, heard(np.load(os.path.join(out, "audio.npy"))), sample_rate, subtype="FLOAT")
     return path
 
 
@@ -559,14 +568,12 @@ elif args.times or args.greedy or args.words:
     dumps = sorted(os.path.join(root, d) for d in os.listdir(root) if os.path.isfile(os.path.join(root, d, "audio.npy")))
     assert dumps, f"no dump of this script is under {root}"
     if args.words:
-        assert pin.get("environment") == "haas", "Haas-ASR's custom vocabulary is Haas's"
+        assert pin.get("environment") == "haas" and edge == 0, "Haas-ASR's custom vocabulary is Haas's"
         dump_words(dumps, json.load(open(args.words, encoding="utf-8")))
     elif args.greedy:
         dump_greedy(dumps)
     else:
-        for out in dumps:
-            with tempfile.TemporaryDirectory() as tmp:
-                dump_times(wave_file(out, tmp), out)
-else:
-    for path, out in zip(args.audio, outs):
-        dump_times(path, out)
+        outs = dumps
+for out in outs:
+    with tempfile.TemporaryDirectory() as tmp:
+        dump_times(wave_file(out, tmp), out)

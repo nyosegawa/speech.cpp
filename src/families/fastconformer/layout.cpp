@@ -77,6 +77,9 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
             chunked ? "fastconformer.encoder.conv_context is not the causal [conv_kernel - 1, 0] a streaming encoder computes"
                     : "fastconformer.encoder.conv_context is not the symmetric context an encoder over the whole utterance computes");
     require(!chunked || causal, m, "a streaming encoder's fastconformer.encoder.causal_subsampling is false");
+    // A stream hears its audio as it comes, with nothing before it.
+    const uint32_t edge = m.u32(p + "audio.edge_silence_samples");
+    require(!chunked || edge == 0, m, "a streaming model's fastconformer.audio.edge_silence_samples is not 0");
     const bool conv_layer_norm = m.one_of(p + "encoder.conv_norm", {"batch_norm", "layer_norm"}) == "layer_norm";
     const uint32_t factor = m.u32(p + "encoder.subsampling_factor");
     int halvings = 0;
@@ -252,7 +255,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
 }
 
 /**
- * Brings layouts 1 to 5 up. Layout 2 adds fastconformer.decoder.rnnt.max_symbols, the most tokens greedy RNN-T
+ * Brings layouts 1 to 6 up. Layout 2 adds fastconformer.decoder.rnnt.max_symbols, the most tokens greedy RNN-T
  * decoding emits on one frame: layout 1's converter took one RNN-T checkpoint, reazonspeech-nemo-v2, whose
  * decoding.greedy.max_symbols is 10. Layout 3 adds fastconformer.decoder.prediction, LSTM layers for every checkpoint
  * before it, and fastconformer.tokenizer.byte_pieces, which no tokenizer before it had: their converters refused byte
@@ -261,9 +264,16 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
  * normalization, per_feature for every file before it, whether the subsampling is causal, the frames the depthwise
  * convolution sees on either side of its own and the norm after it, the batch norm folded into it, the language
  * prompt's locales, none, and the pieces that are language tags, none. Layout 6 adds the decoder kind ctc, which no
- * file before it has, so that a file of layout 5 keeps every key it holds.
+ * file before it has, so that a file of layout 5 keeps every key it holds. Layout 7 adds the silence heard on either
+ * side of the audio: half a second for reazonspeech-nemo-v2, whose package pads its audio so (PAD_SECONDS in
+ * pkg/nemo-asr/src/decode.py of reazon-research/ReazonSpeech), and none for every other model, which NeMo's
+ * transcribe() hears as it is.
  */
 void upgrade(ModelFile & m) {
+    if (m.layout_version() < 7) {
+        const uint32_t rate = m.u32("speech.sample_rate");
+        m.upgrade_u32("fastconformer.audio.edge_silence_samples", m.str("general.name") == "reazonspeech-nemo-v2" ? rate / 2 : 0);
+    }
     if (m.layout_version() >= 5) return;
     const int32_t half = (int32_t) (m.u32("fastconformer.encoder.conv_kernel") - 1) / 2;
     m.upgrade_str("fastconformer.frontend.normalize", "per_feature");
@@ -284,7 +294,7 @@ void upgrade(ModelFile & m) {
 
 }  // namespace
 
-const Layout layout = {"fastconformer", 6,
+const Layout layout = {"fastconformer", 7,
                        "convert it again with reference/fastconformer/convert.py, or download it again from its Hugging Face "
                        "repository",
                        tensors, upgrade};

@@ -22,6 +22,7 @@
 
 #include "args.h"
 #include "backend.h"
+#include "compare.h"
 #include "reference-dumps.h"
 #include "fastconformer/layout.h"
 #include "fastconformer/recognizer.h"
@@ -126,7 +127,8 @@ Off frames_off(const char * what, const Decoding & d, const Npy & timestep, cons
  * weights in half precision on ARM, and two frames can score within that arithmetic. Measured on an Apple M5 on
  * 2026-10-13, reazonspeech-nemo-v2's greedy decoding of 9518252661993015549 finds its 16th token on frame 57 by 0.00095
  * over the blank with F16 weights on the CPU, where with F32 weights the blank wins on frame 57 by 0.011 and the token
- * comes on frame 58, as in NeMo.
+ * comes on frame 58, as in NeMo. With half-precision weights or a GPU's arithmetic, a beam search whose tokens are one
+ * more or one fewer than NeMo's, which the transducer check allows, has no times to compare, and passes.
  */
 bool check_times(Recognizer & recognizer, const std::string & dump, const std::vector<float> & projected, const Npy & audio,
                  const std::filesystem::path & from, const std::string & name, DecodeOn on) {
@@ -153,10 +155,12 @@ bool check_times(Recognizer & recognizer, const std::string & dump, const std::v
                 (double) audio.f32.size() / recognizer.sample_rate(), want_ids.i32.size(), want_segments.size());
 
     // The decoding from the dump's encoder output.
+    const bool float32_on_cpu = recognizer.on_cpu() && recognizer.model().tensor(recognizer.transducer() ? "joint.out.weight" : "ctc.weight")->type == GGML_TYPE_F32;
+    const auto apart = [&](const std::vector<int32_t> & ids) { return !float32_on_cpu && steps && one_apart(ids, want_ids.i32); };
     const Decoding decoding = recognizer.decoding(projected, name, on);
     if (decoding.ids != want_ids.i32) {
-        std::printf("  decoded ids DIFFER from NeMo's\n");
-        return false;
+        std::printf("  decoded ids DIFFER from NeMo's%s\n", apart(decoding.ids) ? " by one token, within the arithmetic; no times to compare" : "");
+        return apart(decoding.ids);
     }
     const Off off = frames_off("from the encoder output", decoding, timestep, tdt ? &duration : nullptr, steps);
     bool same = exact ? off.tokens == 0 : off.largest <= 1;
@@ -217,8 +221,8 @@ bool check_times(Recognizer & recognizer, const std::string & dump, const std::v
     if (path.decoding.ids == want_ids.i32) {
         frames_off("from the audio", path.decoding, timestep, tdt ? &duration : nullptr, steps);
     } else {
-        std::printf("  from the audio: ids DIFFER from NeMo's\n");
-        ok = false;
+        std::printf("  from the audio: ids DIFFER from NeMo's%s\n", apart(path.decoding.ids) ? " by one token, within the arithmetic" : "");
+        ok = ok && apart(path.decoding.ids);
     }
 
     // The recognizer's segments, with the breaks, at the frames the tokens were emitted on.

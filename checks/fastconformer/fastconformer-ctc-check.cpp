@@ -116,9 +116,10 @@ int main(int argc, char ** argv) {
                 // The whole path, timed after a first run that builds Metal's pipelines.
                 recognizer.recognize(audio.f32, name);
                 const auto t0 = Clock::now();
-                const std::vector<float> features = recognizer.frontend().features(audio.f32);
+                int64_t frames = 0;
+                const std::vector<float> features = recognizer.features(audio.f32, frames);
                 const auto t1 = Clock::now();
-                const std::vector<float> path_logits = recognizer.encode(features, recognizer.frontend().frames(audio.f32.size()));
+                const std::vector<float> path_logits = recognizer.encode(features, frames);
                 const auto t2 = Clock::now();
                 const Decoding path = recognizer.decoding(path_logits, name);
                 const auto t3 = Clock::now();

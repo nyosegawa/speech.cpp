@@ -43,10 +43,10 @@ public:
             const std::vector<std::string> texts = recognizer_.token_texts(found);
             const std::vector<fastconformer::Span> spans = fastconformer::token_spans(decoding, detokenizer);
             for (size_t i = 0; i < texts.size(); i++) {
-                out.tokens.push_back({recognizer_.seconds(spans[i].start), recognizer_.seconds(spans[i].end), texts[i]});
+                out.tokens.push_back({recognizer_.audio_seconds(spans[i].start, samples.size()), recognizer_.audio_seconds(spans[i].end, samples.size()), texts[i]});
             }
             for (const fastconformer::Segment & s : recognizer_.segments(found)) {
-                out.segments.push_back({recognizer_.seconds(s.span.start), recognizer_.seconds(s.span.end), s.text});
+                out.segments.push_back({recognizer_.audio_seconds(s.span.start, samples.size()), recognizer_.audio_seconds(s.span.end, samples.size()), s.text});
             }
         }
         run.progress(1);
