@@ -49,10 +49,11 @@ int main(int argc, char ** argv) {
             const auto audio = read_npy((dir / "audio.npy").u8string()).f32;
             for (int run = -1; run < runs; run++) {
                 const auto start = Clock::now();
-                const auto features = recognizer.frontend().features(audio);
+                const auto heard = recognizer.frontend().with_edges(audio);
+                const auto features = recognizer.frontend().features(heard);
                 const auto frontend_end = Clock::now();
                 Graph graph;
-                auto * encoded = recognizer.encoder().build(graph, features, recognizer.frontend().frames(audio.size()));
+                auto * encoded = recognizer.encoder().build(graph, features, recognizer.frontend().frames(heard.size()));
                 graph.output(encoded);
                 const auto build_end = Clock::now();
                 graph.compute(backend.get(), allocator.get());
