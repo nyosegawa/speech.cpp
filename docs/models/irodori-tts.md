@@ -140,9 +140,9 @@ the RTFx most:
 
 | `codec_decoder` | Channels | RTFx of `irodori-tts-v5-pdd4`, M5 / RTX 2080 | UTMOS | CER |
 |---|---|---|---|---|
-| `original` (the default) | 1536, the codec's own | 7.8 / 15 | 2.607 | 6.62% |
-| `w768-48k` | 768 | 13 / 23 | 2.610 | 6.62% |
-| `w384-48k` | 384 | 16 / 28 | 2.569 | 6.73% |
+| `original` (the default) | 1536, the codec's own | 8.9 / 15 | 2.607 | 6.62% |
+| `w768-48k` | 768 | 16 / 23 | 2.610 | 6.62% |
+| `w384-48k` | 384 | 22 / 28 | 2.569 | 6.73% |
 
 The RTFx is speech-bench's 20 Japanese sentences in a voice file of one reference, Q8_0, seeds 1 and 2. The UTMOS
 (UTMOS22 strong) and the CER (as `qwen3-asr-1.7b` hears it) are of the same 40 latents of `irodori-tts-v5` at 40 steps,
@@ -276,16 +276,16 @@ seconds they took, so larger is faster.
 | `irodori-tts-v5-mf` | Q6_K | 1.39 GB | 1.8% / - | 1.44 GiB | - | 7.2 / - |
 | `irodori-tts-v5-mf` | Q5_K | 1.24 GB | 3.2% / - | 1.31 GiB | - | 7.3 / - |
 | `irodori-tts-v5-mf` | Q4_K | 1.11 GB | 15.6% / - | 1.18 GiB | - | 7.5 / - |
-| `irodori-tts-v5-pdd4` | F16 | 2.85 GB | 2.2% / - | 2.80 GiB | - | 7.6 / - |
-| `irodori-tts-v5-pdd4` | Q8_0 | 1.76 GB | 1.2% / 1.2% | 1.78 GiB | 1.98 GiB | 7.7 / 15 |
-| `irodori-tts-v5-pdd4` | Q6_K | 1.50 GB | 2.0% / - | 1.54 GiB | - | 7.2 / - |
-| `irodori-tts-v5-pdd4` | Q5_K | 1.35 GB | 1.0% / - | 1.40 GiB | - | 7.2 / - |
-| `irodori-tts-v5-pdd4` | Q4_K | 1.22 GB | 1.3% / - | 1.28 GiB | - | 7.4 / - |
-| `irodori-tts-v5-pdd2` | F16 | 2.85 GB | 1.2% / - | 2.80 GiB | - | 8.1 / - |
-| `irodori-tts-v5-pdd2` | Q8_0 | 1.76 GB | 1.2% / 1.0% | 1.78 GiB | 1.98 GiB | 8.1 / 17 |
-| `irodori-tts-v5-pdd2` | Q6_K | 1.50 GB | 1.2% / - | 1.54 GiB | - | 8.1 / - |
-| `irodori-tts-v5-pdd2` | Q5_K | 1.35 GB | 1.0% / - | 1.40 GiB | - | 8.0 / - |
-| `irodori-tts-v5-pdd2` | Q4_K | 1.22 GB | 1.2% / - | 1.28 GiB | - | 8.0 / - |
+| `irodori-tts-v5-pdd4` | F16 | 2.85 GB | 2.2% / - | 2.80 GiB | - | 8.8 / - |
+| `irodori-tts-v5-pdd4` | Q8_0 | 1.76 GB | 1.2% / 1.2% | 1.78 GiB | 1.98 GiB | 8.9 / 15 |
+| `irodori-tts-v5-pdd4` | Q6_K | 1.50 GB | 2.0% / - | 1.53 GiB | - | 8.8 / - |
+| `irodori-tts-v5-pdd4` | Q5_K | 1.35 GB | 1.0% / - | 1.40 GiB | - | 8.8 / - |
+| `irodori-tts-v5-pdd4` | Q4_K | 1.22 GB | 1.3% / - | 1.27 GiB | - | 8.8 / - |
+| `irodori-tts-v5-pdd2` | F16 | 2.85 GB | 1.2% / - | 2.80 GiB | - | 9.4 / - |
+| `irodori-tts-v5-pdd2` | Q8_0 | 1.76 GB | 1.2% / 1.0% | 1.78 GiB | 1.98 GiB | 9.5 / 17 |
+| `irodori-tts-v5-pdd2` | Q6_K | 1.50 GB | 1.2% / - | 1.54 GiB | - | 9.4 / - |
+| `irodori-tts-v5-pdd2` | Q5_K | 1.35 GB | 1.0% / - | 1.40 GiB | - | 9.4 / - |
+| `irodori-tts-v5-pdd2` | Q4_K | 1.22 GB | 1.2% / - | 1.27 GiB | - | 9.4 / - |
 
 The CER of one type moves by a point or two from seed to seed and between the two machines, and more for
 `irodori-tts-mf`. Most of `irodori-tts-v5-mf`'s 15.6% in Q4_K is one long sentence, whose end `qwen3-asr-1.7b` heard
@@ -314,14 +314,18 @@ with the codec's own decoder and with `w384-48k`, the fastest of the distilled d
 | `irodori-tts-v5`, 40 steps | RTX 2080, Vulkan | 1.08 s | 2.13 s | 3.3 |
 | `irodori-tts-v5-mf` | Apple M5, Metal | 0.139 s | 0.224 s | 7.6 |
 | `irodori-tts-v5-mf` | RTX 2080, Vulkan | 0.125 s | 0.264 s | 12 |
-| `irodori-tts-v5-pdd4` | Apple M5, Metal | 0.148 s | 0.270 s | 7.8 |
+| `irodori-tts-v5-pdd4` | Apple M5, Metal | 0.122 s | 0.225 s | 8.9 |
 | `irodori-tts-v5-pdd4` | RTX 2080, Vulkan | 0.120 s | 0.187 s | 15 |
-| `irodori-tts-v5-pdd4`, `w384-48k` | Apple M5, Metal | 0.113 s | 0.214 s | 16 |
+| `irodori-tts-v5-pdd4`, `w384-48k` | Apple M5, Metal | 0.083 s | 0.185 s | 22 |
 | `irodori-tts-v5-pdd4`, `w384-48k` | RTX 2080, Vulkan | 0.101 s | 0.164 s | 28 |
-| `irodori-tts-v5-pdd2` | Apple M5, Metal | 0.111 s | 0.185 s | 8.0 |
+| `irodori-tts-v5-pdd2` | Apple M5, Metal | 0.092 s | 0.152 s | 9.5 |
 | `irodori-tts-v5-pdd2` | RTX 2080, Vulkan | 0.082 s | 0.137 s | 18 |
-| `irodori-tts-v5-pdd2`, `w384-48k` | Apple M5, Metal | 0.072 s | 0.137 s | 19 |
+| `irodori-tts-v5-pdd2`, `w384-48k` | Apple M5, Metal | 0.054 s | 0.115 s | 25 |
 | `irodori-tts-v5-pdd2`, `w384-48k` | RTX 2080, Vulkan | 0.062 s | 0.110 s | 38 |
+
+The PDD models' DiT takes as long a step as `irodori-tts-v5-mf`'s, which ran at an RTFx of 8.8 on the M5 the same day
+by the same steps (Q8_0, p50 0.124 s): their gain comes from the distilled decoders and, for `irodori-tts-v5-pdd2`, from
+the fewer steps.
 
 The official runtime runs `irodori-tts-large` in FP32 in 36 GB on the M5, at an RTFx of 0.31, and on the RTX 2080 only
 in BF16, at an RTFx of 0.03. It runs `irodori-tts-v5-mf` in FP32 on the M5 at an RTFx of 4.8, making each sentence
