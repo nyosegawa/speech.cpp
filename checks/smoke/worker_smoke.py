@@ -225,10 +225,10 @@ if irodori:
     if "codec_decoder" in takes:
         # Each distilled decoder speaks the seed's latent as long as the codec's own decoder, and a name the file does not
         # hold is refused.
-        own = speak("d0", text="はい。", seed=3)
+        decoded = speak("d0", text="はい。", seed=3)[0]
         for name in next(o["choices"] for o in info["options"] if o["name"] == "codec_decoder")[1:]:
-            other = speak("d-" + name, text="はい。", seed=3, codec_decoder=name)
-            assert len(other[0]) == len(own[0]) and other[0] != own[0], name
+            other = speak("d-" + name, text="はい。", seed=3, codec_decoder=name)[0]
+            assert len(other) == len(decoded) and other != decoded, name
         expect_error({"type": "synthesize", "id": "e23", "text": "あ。", "voice": voice, "codec_decoder": "w1536-48k"}, "out_of_range",
                      "codec_decoder")
         print("d: each distilled decoder spoke as long as the codec's own decoder, and one the file does not hold was refused")
