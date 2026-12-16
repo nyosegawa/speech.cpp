@@ -48,12 +48,14 @@ speech tts irodori-tts-v5-pdd4 --voice none --voice-caption "明るく元気な�
   `irodori-tts-v5` does, and neither a voice described in words (`voice_caption`) nor the guidance's settings.
 - `irodori-tts-v5-pdd4` and `irodori-tts-v5-pdd2` are DeNA's distillations of `irodori-tts-v5` into 4 and 2 steps, with
   the guidance learned into the model. They take everything `irodori-tts-v5` does but `steps` and the guidance's
-  settings, `voice_caption` included. `irodori-tts-v5-pdd4` reads as accurately as `irodori-tts-v5`; `irodori-tts-v5-pdd2`
-  is faster, sounds slightly less natural and slurs words where it continues a long stretch of speech, as it does in
-  the official runtime: a paragraph of 30 sentences, whose later pieces each continue the speech before them, was heard
-  at a CER of 19.9%, against 5.6% for `irodori-tts-v5-pdd4`, 6.9% for `irodori-tts-v5-mf` and 3.0% for
-  `irodori-tts-v5` (the voice none, seeds 1 to 6, Q8_0, as `qwen3-asr-1.7b` hears it). Their files also hold faster
-  decoders ([below](#decoders)).
+  settings, `voice_caption` included, and their files also hold faster decoders ([below](#decoders)).
+  `irodori-tts-v5-pdd4` reads as accurately as `irodori-tts-v5` and is the one to take; `irodori-tts-v5-pdd2` is for a
+  short text that should come a little sooner. `irodori-tts-v5-pdd2` sounds slightly less natural, and where it
+  continues a long stretch of speech it slurs words: a paragraph of 30 sentences, whose later pieces each continue the
+  speech before them, was heard at a CER of 19.9%, against 5.61% for `irodori-tts-v5-pdd4`, 6.89% for
+  `irodori-tts-v5-mf` and 2.97% for `irodori-tts-v5` (the voice none, seeds 1 to 6, Q8_0, as `qwen3-asr-1.7b` hears
+  it). The official runtime does the same: given 39 s of that speech to continue, it slurred the next five sentences,
+  and speech.cpp's audio of the same request lies 59.5 dB from the official's on the CPU.
 - It makes a whole sentence's speech at 48 kHz, its length predicted beforehand, and ends it where the model goes
   silent rather than at the predicted length.
 - Audio comes after the whole sentence is made, in windows: the first 0.48 s, then windows sized to stay ahead of
