@@ -134,12 +134,12 @@ void Inbox::finish(const Job & job, const std::string & line) {
 
 void Inbox::close_collecting() {
     std::lock_guard<std::mutex> lock(mutex_);
-    const bool enhancement = task_ == SPEECH_TASK_ENHANCEMENT;
+    const char * const message = task_ == SPEECH_TASK_ENHANCEMENT ? "stdin closed before the request's enhance line, so its audio was not enhanced"
+                                 : task_ == SPEECH_TASK_SYNTHESIS ? "stdin closed before the request's synthesize line, so no speech continued its audio"
+                                                                  : "stdin closed before the request's transcribe line, so its audio was not recognized";
     for (auto it = pending_.begin(); it != pending_.end();) {
         if (it->second.state == Pending::State::Collecting) {
-            reply_error(&it->first, speech_status_name(SPEECH_ERROR_INVALID_ARGUMENT), "",
-                        enhancement ? "stdin closed before the request's enhance line, so its audio was not enhanced"
-                                    : "stdin closed before the request's transcribe line, so its audio was not recognized");
+            reply_error(&it->first, speech_status_name(SPEECH_ERROR_INVALID_ARGUMENT), "", message);
             it = pending_.erase(it);
         } else {
             ++it;

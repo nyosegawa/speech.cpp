@@ -97,7 +97,7 @@ public:
     /** Sends the request's terminal message and forgets the request. */
     void finish(const Job & job, const std::string & line);
 
-    /** Answers each request still collecting chunks once stdin has closed, which no transcribe or enhance can follow. */
+    /** Answers each request still collecting chunks once stdin has closed, which no transcribe, enhance or synthesize can follow. */
     void close_collecting();
 
 private:

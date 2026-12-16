@@ -7,8 +7,9 @@ reported and repeats it too; cancels while a request waits, while it runs, of an
 a later request then reuses; a second request under an id in flight; each error with its code and option (members the
 message does not have, values of the wrong type, out of range or not taken, a missing text, lines that are not JSON
 objects or have no id or type, the other task's messages); for a model that continues audio, chunks of it before a
-synthesize with its text, repeated by their seed, a paragraph past one request spoken in one synthesize, and their
-missing rate and text refused, and for any other, chunks refused; add_voice, and a recording
+synthesize with its text, repeated by their seed, a paragraph past one request spoken in one synthesize, their
+missing rate and text refused, and chunks still collecting when stdin closes answered with an error that names the
+synthesize, and for any other, chunks refused; add_voice, and a recording
 refused by a model that takes voice files alone; for
 Irodori-TTS a fixed length, the progress of a long sampler, a paragraph past what one request speaks spoken in one
 synthesize, whose reported seed repeats it, and a run with no place to cut refused, naming it, for Drama 3 max_seconds,
@@ -329,10 +330,19 @@ if info["voice_files"]:
 else:
     expect_error({"type": "add_voice", "id": "v", "name": "x", "path": "x.wav"}, "unsupported", None)
 
-# Requests queued when stdin closes are answered before the worker exits with 0.
+# Requests queued when stdin closes are answered before the worker exits with 0, and one still collecting the audio it
+# continues gets an error that names the synthesize it lacks.
 w.request({"type": "synthesize", "id": "last", "text": "おしまい。", "voice": voice})
+continues = "original_text" in {o["name"] for o in info["options"]}
+if continues:
+    w.request({"type": "chunk", "id": "open", "seq": 0, "pcm": base64.b64encode(pcm_a[:3200]).decode()})
 rest = w.close()
-assert rest[-1]["type"] == "end" and rest[-1]["id"] == "last", short(rest[-1])
+last = [m for m in rest if m.get("id") == "last"][-1]
+assert last["type"] == "end", short(last)
+if continues:
+    open_ = [m for m in rest if m.get("id") == "open"]
+    assert len(open_) == 1 and open_[0]["type"] == "error" and "synthesize" in open_[0]["error"]["message"], [short(m) for m in open_]
+    print(f"stdin closed: the request collecting chunks got its error: {open_[0]['error']['message']}")
 
 # A request option given to the worker as a flag is the default of every request that does not set it, and one the model
 # does not take, or a value out of its range, ends the worker with fatal before ready.
