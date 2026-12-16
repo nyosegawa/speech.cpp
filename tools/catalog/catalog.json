@@ -118,6 +118,40 @@
       ]
     },
     {
+      "name": "irodori-tts-v5-pdd4",
+      "repository": "sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "68bd7c89f8c08a6e44bf02846cd36e8873aafe2b",
+      "task": "synthesis",
+      "languages": ["ja"],
+      "voice_files": true,
+      "files": [
+        {"type": "q8_0", "file": "Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf", "size": 1759757216, "sha256": "33b87bec3b9bcc7d777b7ecdaebd2b987584883098e119949f9aaf40cb3ad25d"},
+        {"type": "f16", "file": "Irodori-TTS-1.3B-PDD-4step-v5-F16.gguf", "size": 2849323584, "sha256": "bc472289b8f8222ed54980c2b4852696bf4addb71b70df8f77adfabf707f0b8a"},
+        {"type": "q6_k", "file": "Irodori-TTS-1.3B-PDD-4step-v5-Q6_K.gguf", "size": 1496309344, "sha256": "a5b950134805be4752911970ce8ae6a786783456181cea3bf28bcbf1db3e77dc"},
+        {"type": "q5_k", "file": "Irodori-TTS-1.3B-PDD-4step-v5-Q5_K.gguf", "size": 1351836704, "sha256": "471d753d9e657c7c18b84cf1d1660baf68b4e885e15998788554bfc55f8dc137"},
+        {"type": "q4_k", "file": "Irodori-TTS-1.3B-PDD-4step-v5-Q4_K.gguf", "size": 1215863200, "sha256": "dbd1248acc1fc572f4e1a7bfb4fe420e442d92b5580d2a4829a7555204791abf"}
+      ]
+    },
+    {
+      "name": "irodori-tts-v5-pdd2",
+      "repository": "sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF",
+      "type": "q8_0",
+      "start": [],
+      "revision": "95c8a4ed22a699635a7cae2fc8f9630fa8857206",
+      "task": "synthesis",
+      "languages": ["ja"],
+      "voice_files": true,
+      "files": [
+        {"type": "q8_0", "file": "Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf", "size": 1759669920, "sha256": "de80a83609274d9808ea59ddcafdf5ec6208b5e7c73aa273493a7b4250f59976"},
+        {"type": "f16", "file": "Irodori-TTS-1.3B-PDD-2step-v5-F16.gguf", "size": 2849159488, "sha256": "56568efbfcd651d05cb5449ecc1e63df684b8d9e1b86f37ed097d4f1ae0f9475"},
+        {"type": "q6_k", "file": "Irodori-TTS-1.3B-PDD-2step-v5-Q6_K.gguf", "size": 1496241888, "sha256": "a9a85e87d2cdbcd21ead4ef0568cdfa56c2125dfeaae84c769312fce03a7f576"},
+        {"type": "q5_k", "file": "Irodori-TTS-1.3B-PDD-2step-v5-Q5_K.gguf", "size": 1351780128, "sha256": "04a5d2107210572cfcffafd78b1d8939d44318b7d4dcf385dd95b5548ec3e070"},
+        {"type": "q4_k", "file": "Irodori-TTS-1.3B-PDD-2step-v5-Q4_K.gguf", "size": 1215816864, "sha256": "23985e7d3d11723b0cb9e29cd386b1e218d55aa24ef97ef78e417e9a6138362d"}
+      ]
+    },
+    {
       "name": "drama-3",
       "repository": "sakasegawa/drama-3-GGUF",
       "type": "q4_k",
