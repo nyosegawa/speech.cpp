@@ -519,8 +519,8 @@ static int check_irodori_longest(speech_model * model, const speech_model_info *
  * v5's voice caption, tags and continuations: a voice caption gives the voice none another voice and is refused beside
  * a reference, or is refused by what the file lacks where it holds no voice caption's encoder, as v5-Small-MF; an RF
  * file refuses a scale of what a request lacks while it takes the tags' scale for a text without them; a text with tags
- * speaks, and a request continues the audio it is given with its text, both or neither, at any rate. A file that
- * continues no audio refuses audio on a synthesis request.
+ * speaks, and a request continues the audio it is given with its text, both or neither, at any rate, and at least as
+ * long as its text alone. A file that continues no audio refuses audio on a synthesis request.
  */
 static int check_irodori_v5(speech_model * model, const speech_model_info * info, const char * voice) {
     int ok = 1;
@@ -599,6 +599,34 @@ static int check_irodori_v5(speech_model * model, const speech_model_info * info
     none.n = 0;
     ok &= expect(speak(r, &none, NULL, NULL), SPEECH_OK, NULL, "a continuation of audio at half the model's rate") && none.n > 0;
     if (ok) printf("a continuation spoke %.2f s after %.2f s of audio\n", (double) next.n / rate, (double) first.n / rate);
+
+    // A continuation speaks at least as long as its text alone. The frames the duration predictor gives the two texts
+    // joined, less those of the original text alone, fall short of that where the two texts' speech nears the training
+    // clip: after these ten sentences, 70 frames where the sentence alone takes 123 (v5-Small-MF in a woman's voice,
+    // 2026-12-16), and after 54.8 s of speech the sentence was cut off. The predictor reads the texts and not the audio, so a short audio stands for their speech.
+    static const char story[] =
+        "秋になると、稲が黄金色に実り、村じゅうで収穫を祝う祭りが開かれました。冬は雪が深く、人々は囲炉裏のそばで昔話を語り合いました。"
+        "ある年の冬、村にひとりの旅人がやってきました。旅人は、遠い海の向こうの町の話をして、子どもたちを驚かせました。"
+        "村の長老は、旅人を家に泊めて、温かい汁物をふるまいました。旅人は、そのお礼に、古い笛で静かな曲を吹きました。"
+        "その音色は、雪の夜の村に、いつまでも響いていたそうです。春が来ると、旅人はまた次の町へと旅立っていきました。"
+        "子どもたちは、峠の上まで旅人を見送り、大きく手を振りました。それから何年もたった今でも、村では冬になると、あの笛の曲が歌われています。";
+    static const char told[] = "村の人たちは、今もその旅人のことを覚えています。";
+    Audio alone = {NULL, 0, 0}, after = {NULL, 0, 0};
+    r = new_request(model, told, voice, 5);
+    speech_request_set_bool(r, SPEECH_OPT_KEEP_TAIL, 1);
+    ok &= expect(speak(r, &alone, NULL, NULL), SPEECH_OK, NULL, "a sentence with its tail kept");
+    r = new_request(model, told, voice, 5);
+    speech_request_set_bool(r, SPEECH_OPT_KEEP_TAIL, 1);
+    speech_request_set_string(r, SPEECH_OPT_ORIGINAL_TEXT, story);
+    speech_request_set_audio(r, first.samples, first.n, rate);
+    ok &= expect(speak(r, &after, NULL, NULL), SPEECH_OK, NULL, "the sentence continuing ten sentences");
+    printf("the sentence spoke %.2f s alone and %.2f s continuing ten sentences\n", (double) alone.n / rate, (double) after.n / rate);
+    if (after.n < alone.n) {
+        fprintf(stderr, "FAIL: a continuation after a long text is shorter than its text alone\n");
+        ok = 0;
+    }
+    free(alone.samples);
+    free(after.samples);
     free(half);
     free(first.samples);
     free(next.samples);

@@ -224,8 +224,9 @@ Synthesizer::Prepared Synthesizer::prepare(const Checked & k, const Voice & voic
     if (normalized.empty()) throw Error(Fault::InvalidArgument, "the text is empty after normalization; give a text to speak", "text");
     const int most = text_.max_tokens();
     // A continuation's model reads the original text and the text joined.
-    std::vector<int32_t> ids = tokens(normalized, most, "the text", "text");
-    if (continuation) ids = tokens(join_texts(original, text, normalizer_), most, "the original text and the text together", "original_text");
+    const std::vector<int32_t> own = tokens(normalized, most, "the text", "text");
+    const std::vector<int32_t> ids =
+        continuation ? tokens(join_texts(original, text, normalizer_), most, "the original text and the text together", "original_text") : own;
     c.text_tokens = (int) ids.size();
     // The text without its tags, for the branch of the guidance that leaves them out.
     std::vector<int32_t> untagged_ids;
@@ -264,9 +265,13 @@ Synthesizer::Prepared Synthesizer::prepare(const Checked & k, const Voice & voic
             // model makes of it after the audio it follows: chained a sentence at a time, each sentence ran past its
             // length and the last of a paragraph went unspoken (v5-Small, 6 paragraphs, 2 voices, 2 seeds on
             // 2026-12-08). The frames the predictor gives the two texts joined, less those of the original text
-            // alone, are its length within them, and lost no sentence.
+            // alone, are its length within them, and lost no sentence. The predictor gives a text fewer frames for each
+            // sentence the nearer its speech comes to the training clip, so that difference shrinks there: after
+            // 54.8 s of speech it gave two sentences 99 and 141 frames where each alone takes 123 and 187, and their
+            // ends were cut off (v5-Small-MF Q8_0, 2026-12-16). The longer of the two lengths is the continuation's.
             const std::vector<int32_t> before = tokens(normalize_text(original, normalizer_), most, "the original text", "original_text");
             run(before, text_.build(g, before));
+            run(own, text_.build(g, own));
         }
     }
     g.compute(backend_, allocr_);
@@ -285,7 +290,7 @@ Synthesizer::Prepared Synthesizer::prepare(const Checked & k, const Voice & voic
     }
     if (!durations.empty()) {
         p.predicted = duration_.predicted_sum(durations[0]);
-        if (durations.size() > 1) p.predicted -= duration_.predicted_sum(durations[1]);
+        if (continuation) p.predicted = std::max(p.predicted - duration_.predicted_sum(durations[1]), duration_.predicted_sum(durations[2]));
     }
     return p;
 }

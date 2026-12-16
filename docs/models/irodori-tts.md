@@ -109,6 +109,9 @@ The recording may be at any rate and of any length; the model hears its last 60 
 speech. Its words must be what it says: the model reads them before the new text. The audio and the words go together,
 and one without the other is refused.
 
+The model reads all the words, also those of the audio it does not hear, and then speaks some of them again in place of
+the new text. Give a long recording's last sentences, as many as fit 60 s with the new speech, and their words alone.
+
 ## Long text on v4
 
 - A request speaks at most 30 s. A text whose speech the model predicts to last longer is refused with `out_of_range`

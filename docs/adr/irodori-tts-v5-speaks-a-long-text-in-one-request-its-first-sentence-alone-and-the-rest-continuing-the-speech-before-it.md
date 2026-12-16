@@ -17,12 +17,18 @@ by Qwen3-ASR 1.7B (M5, MPS, December 2026), with the CER that accepts other spel
 | a sentence at a time, each pass on its own | 0.16%, the voice of `voice none` changing at each sentence |
 | a sentence at a time, each continuing the last, the length from the new text | 7.65% |
 | the first sentence, then the rest continuing it, the length from the new text | 1.76% |
-| the first sentence, then the rest continuing it, the length below | 0.26% |
+| the first sentence, then the rest continuing it, the context's length below | 0.26% |
 
 A continuation whose length comes from the new text alone is too short: the model pauses at the join and speaks a little
 slower, so a sentence runs out of time, its end is spoken at the start of the next pass, and the last sentence is never
 spoken. A fixed factor of 1.3 on that length spoke every word but one sentence's end and stretched the pauses from
 0.46 s to 1.15 s, since the model fills the length it is given.
+
+The duration predictor gives a text fewer frames for each sentence the nearer its speech comes to the clip, so the
+context's length shrinks there. Continuing 54.8 s of speech, two sentences got 99 and 141 frames where each alone takes
+123 and 187, and Qwen3-ASR 1.7B heard 55.13% of their characters wrong, their ends cut off; at their own lengths it heard
+5.13%. Continuing 42.2 s, the context gave them 163 and 211 frames, and 3.85% (v5-Small-MF Q8_0, one voice, three
+seeds, M5, Metal, December 2026).
 
 ## Decision
 
@@ -32,8 +38,9 @@ spoken. A fixed factor of 1.3 on that length spoke every word but one sentence's
   it: in one pass if its speech fits a continuation's longest (the clip less the frames the target keeps for the
   history), otherwise in pieces of at most 30 s, so that each continues at least 30 s of the speech before it. A text
   of one sentence is one pass.
-- **A continuation's length is the context's**: the frames the duration predictor gives the preceding text and the new
-  text together, less those it gives the preceding text alone, scaled by the request's `speed` and `duration_scale`.
+- **A continuation's length is the longer of the context's and the new text's own**, scaled by the request's `speed`
+  and `duration_scale`. The context's is the frames the duration predictor gives the preceding text and the new text
+  together, less those it gives the preceding text alone; the new text's own is the runtime's length.
 - **A text is cut only between sentences, and never inside a scoped tag** such as `<whisper>…</whisper>`, whose
   sentences stay in one piece.
 - **Every piece is planned before any audio is made**, since the lengths depend on the text alone, and **every pass
@@ -51,6 +58,8 @@ The alternatives were turned down:
   length, `voice none` still lost words (3.99%).
 - The new text's own length, as the official runtime predicts it, or that length times a fixed factor. The first drops
   sentences without a word, and the second slows the speech.
+- The context's length alone. It falls below the new text's own as the speech before it nears the clip, and the speech
+  is cut off.
 - Cutting in the tools, as for v4. A caller of the C API would have to rebuild the chaining.
 
 ## Consequences
