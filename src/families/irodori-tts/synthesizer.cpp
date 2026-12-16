@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 #include "error.h"
@@ -300,7 +301,7 @@ std::vector<Synthesizer::Piece> Synthesizer::plan(const Request & r, const Check
     const bool continues = !r.history.empty();
     const auto whole = [&] {
         Prepared prepared = prepare(k, voice, r.original_text, r.text, !r.length.fixed());
-        Piece p{{0, r.text.size()}, std::move(prepared.c), prepared.predicted, {}};
+        Piece p{{0, r.text.size()}, std::move(prepared.c), prepared.predicted, {}, continues ? 1u : 0u};
         p.length = duration_.length(r.length, p.predicted, continues);
         return std::vector<Piece>{std::move(p)};
     };
@@ -309,38 +310,69 @@ std::vector<Synthesizer::Piece> Synthesizer::plan(const Request & r, const Check
     if (!has_prefix() || r.length.fixed() || !r.noise.empty()) return whole();
     const std::vector<TextSpan> spans = sentences(r.text);
     if (spans.size() <= 1) return whole();
-    // The model reads at most its tokens of the original text and the text together, which the last piece reads.
+    // A request takes at most the tokens one pass reads of the original text and the text together, since every piece
+    // is planned before the first audio, in time that grows with the text.
     tokens(continues ? join_texts(r.original_text, r.text, normalizer_) : normalize_text(r.text, normalizer_), text_.max_tokens(),
            continues ? "the original text and the text together" : "the text", continues ? "original_text" : "text");
-    const auto piece = [&](size_t first, size_t end) {
-        const TextSpan span{spans[first].begin, spans[end - 1].end};
-        const std::string before = r.original_text + r.text.substr(0, span.begin);
+    const int clip = (int) model_->u32("irodori-tts.prefix.clip_frames");
+    // The frames a piece speaks, where its length is within the bounds.
+    const auto frames = [&](const Piece & p) { return std::max<double>(duration_.shortest_frames(), duration_.scaled_frames(r.length, p.predicted)); };
+    std::vector<Piece> out;
+    // The frames of each part of the audio before the next piece: the request's own, then each piece's length, which
+    // bounds the audio the piece keeps.
+    std::vector<double> spoken;
+    if (continues) spoken.push_back((double) (r.history.size() / codec_.latent_dim()));
+    const auto last = [&](size_t parts) { return std::accumulate(spoken.end() - (std::ptrdiff_t) parts, spoken.end(), 0.0); };
+    // A piece continues the most recent parts whose audio fits the training clip whole with its own, and reads their text
+    // alone. Given the text of audio cut from the history, the model speaks some of it again in place of its own: a story
+    // of 14 sentences, 99.8 s, each later piece reading all the text before it, was heard with a CER of 49.29%, and of
+    // 17.35% reading the text of what it heard alone (v5-Small-MF Q8_0, eight seeds, 2026-12-16). The part just before
+    // the piece is heard however long, cut as the runtime cuts a history: the request's own audio before the first
+    // sentence, and a piece only where the sizes below meet a sentence longer than half the clip.
+    const auto piece = [&](TextSpan span, size_t heard) {
+        const bool own = continues && heard == spoken.size();
+        const size_t begin = own ? 0 : heard == 0 ? span.begin : out[out.size() - heard].span.begin;
+        const std::string before = (own ? r.original_text : std::string()) + r.text.substr(begin, span.begin - begin);
         Prepared prepared = prepare(k, voice, before, r.text.substr(span.begin, span.end - span.begin), true);
-        return Piece{span, std::move(prepared.c), prepared.predicted, {}};
+        return Piece{span, std::move(prepared.c), prepared.predicted, {}, heard};
     };
-    const auto frames = [&](const Piece & p) { return duration_.scaled_frames(r.length, p.predicted); };
+    // A piece is sized hearing the part before it alone. It then hears the most parts that fit the clip with the length
+    // it takes after them, which the predictor gives anew from their text.
+    const auto add = [&](Piece p) {
+        size_t heard = p.heard;
+        while (heard < spoken.size() && last(heard + 1) + frames(p) <= clip) heard++;
+        for (; heard > p.heard; heard--) {
+            Piece more = piece(p.span, heard);
+            if (last(heard) + frames(more) > clip) continue;
+            p = std::move(more);
+            break;
+        }
+        p.length = duration_.length(r.length, p.predicted, continues || !out.empty());
+        spoken.push_back(p.length.frames);
+        out.push_back(std::move(p));
+    };
+    const auto between = [&](size_t first, size_t end) { return TextSpan{spans[first].begin, spans[end - 1].end}; };
     // The first sentence is spoken alone, so that its audio comes as soon as one sentence's; each later piece continues
-    // the audio before it, all the rest at once where its length leaves the shortest history room in the training clip,
-    // and otherwise in pieces of at most half the clip, each of which then keeps at least as much history.
-    std::vector<Piece> out{piece(0, 1)};
-    const double half = model_->u32("irodori-tts.prefix.clip_frames") / 2.0;
+    // the audio before it, all the rest at once where it fits the clip with the piece before it, and otherwise in pieces
+    // of at most half the clip, each of which then hears the piece before it whole.
+    add(piece(between(0, 1), spoken.size()));
+    const double half = clip / 2.0;
     for (size_t next = 1; next < spans.size();) {
-        Piece rest = piece(next, spans.size());
+        Piece rest = piece(between(next, spans.size()), 1);
         size_t end = spans.size();
-        if (frames(rest) > duration_.longest_frames(true)) {
+        if (frames(rest) > duration_.longest_frames(true) || last(1) + frames(rest) > clip) {
             end = next + 1;
-            rest = piece(next, end);
+            rest = piece(between(next, end), 1);
             while (end < spans.size()) {
-                Piece longer = piece(next, end + 1);
+                Piece longer = piece(between(next, end + 1), 1);
                 if (frames(longer) > half) break;
-                rest = longer;
+                rest = std::move(longer);
                 end++;
             }
         }
-        out.push_back(rest);
+        add(std::move(rest));
         next = end;
     }
-    for (size_t i = 0; i < out.size(); i++) out[i].length = duration_.length(r.length, out[i].predicted, continues || i > 0);
     return out;
 }
 
@@ -433,11 +465,15 @@ size_t Synthesizer::synthesize(const Request & r, const Voice & voice, const Aud
     st = Stats{};
     const auto start = std::chrono::steady_clock::now();
     const std::vector<Piece> pieces = plan(r, k, voice, st);
-    std::vector<float> preceding = r.history;
+    // The latent of each part of the audio before the next piece: the request's own, then each piece's.
+    std::vector<std::vector<float>> spoken;
+    if (!r.history.empty()) spoken.push_back(r.history);
     for (size_t i = 0; i < pieces.size(); i++) {
-        const std::vector<float> x = pass(r, k, voice, pieces[i], preceding, i == 0, sink, st, start);
+        std::vector<float> preceding;
+        for (size_t j = spoken.size() - pieces[i].heard; j < spoken.size(); j++) preceding.insert(preceding.end(), spoken[j].begin(), spoken[j].end());
+        std::vector<float> x = pass(r, k, voice, pieces[i], preceding, i == 0, sink, st, start);
         if (x.empty()) break;
-        preceding.insert(preceding.end(), x.begin(), x.end());
+        spoken.push_back(std::move(x));
     }
     st.tokens = (int) tokenizer_.encode(normalize_text(r.text, normalizer_)).size();
     return st.samples;

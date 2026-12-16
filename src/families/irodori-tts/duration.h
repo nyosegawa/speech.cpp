@@ -109,6 +109,8 @@ public:
 
     /** The most frames a request speaks, or a continuation, which leaves room for the shortest history. */
     int longest_frames(bool continuation) const { return continuation ? continued_max_frames_ : max_frames_; }
+    /** The fewest frames a request speaks, which a shorter prediction at a scale and a speed of 1 is raised to. */
+    int shortest_frames() const { return min_frames_; }
 
 private:
     const ModelFile & m_;

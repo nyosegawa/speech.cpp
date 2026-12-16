@@ -30,23 +30,35 @@ context's length shrinks there. Continuing 54.8 s of speech, two sentences got 9
 5.13%. Continuing 42.2 s, the context gave them 163 and 211 frames, and 3.85% (v5-Small-MF Q8_0, one voice, three
 seeds, M5, Metal, December 2026).
 
+The model reads all the words before the new text, also those of audio cut from its history, and speaks some of them
+again in place of its own. A story of 14 sentences (99.8 s) and directions of 20 (114 s), each later piece reading all
+the text before it, were heard with 49.29% and 56.07% of their characters wrong, sentences spoken twice. With each
+piece hearing the most recent pieces that fit the clip whole and reading their text alone, every sentence was spoken
+once and in order, and 17.35% and 9.91% were heard wrong, slurred words; paragraphs of the same texts within 60 s give
+11.53% and 2.86% (three seeds). Hearing the piece before alone gave 15.50% and 10.37% (v5-Small-MF Q8_0, one voice,
+eight seeds, M5, Metal, December 2026).
+
 ## Decision
 
 - **The library speaks a text of any length in one request**, so that every caller of the C API gets it, not only the
   tools.
 - **The first sentence is spoken alone**, so that its audio passes on before the rest is made, and the rest continues
-  it: in one pass if its speech fits a continuation's longest (the clip less the frames the target keeps for the
-  history), otherwise in pieces of at most 30 s, so that each continues at least 30 s of the speech before it. A text
-  of one sentence is one pass.
+  it: in one pass if its speech fits the clip with the first sentence's, otherwise in pieces of at most 30 s, so that
+  each fits the clip with the piece before it. A text of one sentence is one pass.
+- **A piece hears the most recent audio before it that fits the clip whole with its own speech, and reads that audio's
+  text alone**: the pieces before it and the request's own audio, as many as fit, and at least the audio just before
+  it, cut as the runtime cuts a history where it does not fit: the caller's recording before the first sentence, and a
+  piece only where a sentence runs past 30 s. A piece is sized hearing the piece before it, and then hears as many more
+  as fit with the length it takes after them.
 - **A continuation's length is the longer of the context's and the new text's own**, scaled by the request's `speed`
-  and `duration_scale`. The context's is the frames the duration predictor gives the preceding text and the new text
-  together, less those it gives the preceding text alone; the new text's own is the runtime's length.
+  and `duration_scale`. The context's is the frames the duration predictor gives the text the piece reads before its
+  own and the new text together, less those it gives the first alone; the new text's own is the runtime's length.
 - **A text is cut only between sentences, and never inside a scoped tag** such as `<whisper>…</whisper>`, whose
   sentences stay in one piece.
 - **Every piece is planned before any audio is made**, since the lengths depend on the text alone, and **every pass
   takes the request's seed**, so that the seed repeats the whole text.
-- **The whole text, with any original text, must fit the text encoder's tokens**, since a continuation reads them
-  together.
+- **The whole text, with any original text, must fit the text encoder's tokens**, since every piece is planned before
+  the first audio, in time that grows with the text.
 - This holds for a file with the preceding audio's encoder, a length the library predicts and no fixed noise. A request
   with `seconds` speaks its text in one pass of that length.
 
@@ -60,6 +72,10 @@ The alternatives were turned down:
   sentences without a word, and the second slows the speech.
 - The context's length alone. It falls below the new text's own as the speech before it nears the clip, and the speech
   is cut off.
+- Each piece reading all the text before it, with the most recent audio that fits the clip, as the runtime reads a
+  long `continuation_wav`'s transcript. The model speaks the words of the audio it does not hear again.
+- Each piece hearing the piece before it alone. From the second piece on, the speech no longer hears the caller's
+  recording, which it continues in voice and manner, and it was heard no better.
 - Cutting in the tools, as for v4. A caller of the C API would have to rebuild the chaining.
 
 ## Consequences

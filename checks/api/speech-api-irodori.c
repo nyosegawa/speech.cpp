@@ -625,6 +625,34 @@ static int check_irodori_v5(speech_model * model, const speech_model_info * info
         fprintf(stderr, "FAIL: a continuation after a long text is shorter than its text alone\n");
         ok = 0;
     }
+
+    // A later piece of a request hears the most recent audio before it that fits the training clip whole with it, and
+    // reads that audio's text alone: given the text of audio it does not hear, the model speaks that text again. After a
+    // recording longer than the clip, the second sentence hears the first sentence's audio alone, so its length, which
+    // the predictor gives from the texts it reads, is the one it takes after the first sentence with no recording.
+    static const char two[] = "村の人たちは、今もその旅人のことを覚えています。冬の夜には、子どもたちがあの笛の曲を口ずさみます。";
+    const size_t copies = (size_t) (61.0 * rate / (double) first.n) + 1;
+    float * recording = (float *) malloc(copies * first.n * sizeof(float));
+    for (size_t i = 0; i < copies; i++) memcpy(recording + i * first.n, first.samples, first.n * sizeof(float));
+    Audio fresh = {NULL, 0, 0}, continued = {NULL, 0, 0};
+    r = new_request(model, two, voice, 5);
+    speech_request_set_bool(r, SPEECH_OPT_KEEP_TAIL, 1);
+    ok &= expect(speak(r, &fresh, NULL, NULL), SPEECH_OK, NULL, "two sentences with their tail kept");
+    r = new_request(model, two, voice, 5);
+    speech_request_set_bool(r, SPEECH_OPT_KEEP_TAIL, 1);
+    speech_request_set_string(r, SPEECH_OPT_ORIGINAL_TEXT, story);
+    speech_request_set_audio(r, recording, copies * first.n, rate);
+    ok &= expect(speak(r, &continued, NULL, NULL), SPEECH_OK, NULL, "two sentences continuing a recording past the clip");
+    free(recording);
+    const double second_fresh = (double) (fresh.n - alone.n) / rate, second_continued = (double) (continued.n - after.n) / rate;
+    printf("the second sentence spoke %.2f s after the first and %.2f s after the first and %.1f s of recording\n", second_fresh, second_continued,
+           (double) (copies * first.n) / rate);
+    if (fresh.n < alone.n || continued.n < after.n || fresh.n - alone.n != continued.n - after.n) {
+        fprintf(stderr, "FAIL: a later piece reads the text of audio it does not hear\n");
+        ok = 0;
+    }
+    free(fresh.samples);
+    free(continued.samples);
     free(alone.samples);
     free(after.samples);
     free(half);

@@ -127,8 +127,10 @@ public:
     /**
      * Speaks `r.text` in `voice`, passing the audio to `sink` window by window. Returns the samples. A v5 request of
      * several sentences, with a predicted length and no noise given, speaks its first sentence alone and the rest as
-     * continuations of the audio before them: all of it at once where it fits the training clip with the shortest
-     * history, and otherwise in pieces of at most half the clip. A piece never ends inside an annotation.
+     * continuations of the audio before them: all of it at once where it fits the training clip with the first
+     * sentence's audio, and otherwise in pieces of at most half the clip. A piece continues the most recent pieces whose
+     * audio fits the clip whole with its own, at least the piece before it, and reads their text alone. A piece never
+     * ends inside an annotation.
      */
     size_t synthesize(const Request & r, const Voice & voice, const AudioSink & sink, Stats * stats = nullptr);
 
@@ -174,13 +176,15 @@ private:
     };
     /**
      * A piece of a request's text, spoken in one pass, with its conditions, encoded once for its length and its
-     * sampling, its predicted frames and its length.
+     * sampling, its predicted frames, its length, and how many parts of the audio before it it continues, the most
+     * recent: the request's own audio and each piece's.
      */
     struct Piece {
         TextSpan span;
         Conditions c;
         float predicted = 0;
         Length length;
+        size_t heard = 0;
     };
 
     Checked check(const Request & r, const Voice & voice) const;
@@ -189,8 +193,8 @@ private:
     /** The pieces a request speaks, each with its length, before any audio, so that a length refused stops it at once. */
     std::vector<Piece> plan(const Request & r, const Checked & k, const Voice & voice, Stats & st);
     /**
-     * Speaks `piece` after the latent `preceding` of the audio before it, empty for a first pass, passing its audio to
-     * `sink`. Returns the latent of the audio kept, or nothing once the request stops.
+     * Speaks `piece` after the latent `preceding` of the audio it continues, empty for a first pass, passing its audio
+     * to `sink`. Returns the latent of the audio kept, or nothing once the request stops.
      */
     std::vector<float> pass(const Request & r, const Checked & k, const Voice & voice, const Piece & piece, const std::vector<float> & preceding,
                             bool first, const AudioSink & sink, Stats & st, std::chrono::steady_clock::time_point start);

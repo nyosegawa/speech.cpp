@@ -88,9 +88,10 @@ speech voice Irodori-TTS-859M-v4.1-F16.gguf my-speaker.speaker.safetensors my-sp
   `irodori-tts-v5-mf` takes `instructions` alone and refuses `voice_caption` with `unsupported`, since it was not
   trained with voice captions: give it a reference, or make one with `irodori-tts-v5` and its `voice_caption`.
 - **A paragraph is one request.** Its first sentence is spoken alone, so that its audio comes after one sentence's
-  sampling, and the rest is spoken as speech that continues it, in one pass up to 59 s and in pieces of at most
-  30 s past that. A text is never cut inside a scoped tag. The text, with any `original_text`, may be up to 1024
-  tokens.
+  sampling, and the rest is spoken as speech that continues it, in one pass where it fits 60 s with the first
+  sentence, and in pieces of at most 30 s past that. Each piece hears the speech before it that fits 60 s whole with
+  its own, and reads the words of that speech alone. A text is never cut inside a scoped tag. The text, with any
+  `original_text`, may be up to 1024 tokens.
 
 ### Continuing speech
 
@@ -107,7 +108,8 @@ each request the speech before it.
 
 The recording may be at any rate and of any length; the model hears its last 60 s at most, less the length of the new
 speech. Its words must be what it says: the model reads them before the new text. The audio and the words go together,
-and one without the other is refused.
+and one without the other is refused. In a text of several sentences, the first sentence continues the recording, and
+a later piece hears the recording and reads its words only where they fit 60 s whole with the speech after them.
 
 The model reads all the words, also those of the audio it does not hear, and then speaks some of them again in place of
 the new text. Give a long recording's last sentences, as many as fit 60 s with the new speech, and their words alone.
