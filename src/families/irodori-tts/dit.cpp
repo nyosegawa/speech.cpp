@@ -14,8 +14,13 @@ namespace irodori {
  * audio's keys, at each patch's first frame. The other conditions' keys and values carry no position.
  */
 
+Flow flow_of(const ModelFile & m) {
+    const std::string flow = m.one_of("irodori-tts.flow", {"rf_velocity", "meanflow", "pdd"});
+    return flow == "meanflow" ? Flow::MeanFlow : flow == "pdd" ? Flow::Pdd : Flow::Rf;
+}
+
 Dit::Dit(const ModelFile & m, ggml_backend_t backend, std::optional<Attention> attention) : m_(m) {
-    meanflow_ = m.one_of("irodori-tts.flow", {"meanflow", "rf_velocity"}) == "meanflow";
+    flow_ = flow_of(m);
     dim_ = (int) m.u32("irodori-tts.dit.dim");
     heads_ = (int) m.u32("irodori-tts.dit.num_heads");
     layers_ = (int) m.u32("irodori-tts.dit.num_layers");
@@ -39,7 +44,7 @@ std::vector<float> timestep_embedding(float t, int dim) {
     return out;
 }
 
-ggml_tensor * Dit::build(Graph & g, const std::vector<float> & x_in, int frames, float t, float delta, const Conditions & c,
+ggml_tensor * Dit::build(Graph & g, const std::vector<float> & x_in, int frames, const Step & step, const Conditions & c,
                          const std::vector<Branch> & branch_list, const SpeakerScale & scale, std::vector<ggml_tensor *> * blocks,
                          ggml_tensor ** cond_out) const {
     ggml_context * ctx = g.ctx();
@@ -61,8 +66,8 @@ ggml_tensor * Dit::build(Graph & g, const std::vector<float> & x_in, int frames,
         x = ggml_silu(ctx, mul_mat(ctx, m_.tensor(prefix + ".1"), x));
         return mul_mat(ctx, m_.tensor(prefix + ".2"), x);
     };
-    ggml_tensor * cond = mlp3("dit.cond", g.input(timestep_embedding(t, timestep_dim_), timestep_dim_));
-    if (meanflow_) cond = ggml_add(ctx, cond, mlp3("dit.delta_cond", g.input(timestep_embedding(delta, timestep_dim_), timestep_dim_)));
+    ggml_tensor * cond = mlp3("dit.cond", g.input(timestep_embedding(step.t, timestep_dim_), timestep_dim_));
+    if (meanflow()) cond = ggml_add(ctx, cond, mlp3("dit.delta_cond", g.input(timestep_embedding(step.delta, timestep_dim_), timestep_dim_)));
     if (cond_out) *cond_out = cond;
     auto chunk = [&](int k) { return ggml_view_1d(ctx, cond, dim_, (size_t) k * dim_ * ggml_element_size(cond)); };
 
@@ -186,7 +191,14 @@ ggml_tensor * Dit::build(Graph & g, const std::vector<float> & x_in, int frames,
         x = ggml_add(ctx, x, ggml_mul(ctx, l.swiglu(h, b), gate));
         if (blocks) blocks->push_back(x);
     }
-    return l.linear(l.rms(x, "dit.out_norm"), "dit.out_proj");
+    x = l.rms(x, "dit.out_norm");
+    if (flow_ != Flow::Pdd) return l.linear(x, "dit.out_proj");
+    // PDD's output channel s * latent_dim + d is channel d of step s's velocity, so a step multiplies by its head's rows
+    // alone.
+    ggml_tensor * w = m_.tensor("dit.out_proj.weight"), * bias = m_.tensor("dit.out_proj.bias");
+    const size_t first = (size_t) step.head * latent_dim_;
+    ggml_tensor * head = ggml_view_2d(ctx, w, w->ne[0], latent_dim_, w->nb[1], first * w->nb[1]);
+    return ggml_add(ctx, mul_mat(ctx, head, x), ggml_view_1d(ctx, bias, latent_dim_, first * ggml_element_size(bias)));
 }
 
 }  // namespace irodori

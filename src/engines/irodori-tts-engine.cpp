@@ -12,6 +12,7 @@
 #include "engine.h"
 #include "python-round.h"
 #include "error.h"
+#include "irodori-tts/codec.h"
 #include "irodori-tts/synthesizer.h"
 #include "irodori-tts/text-normalizer.h"
 #include "irodori-tts/voice-file.h"
@@ -26,7 +27,8 @@ constexpr int kWarmUpFrames = 25;
 
 /**
  * The sampler's steps of a warm-up. Two run both of its graphs: RF guides its first step, at t 0.999, and not its
- * second, at 0.4995, below the irodori-tts.sampler.cfg_min_t of 0.5 that the RF file gives; MeanFlow has one graph.
+ * second, at 0.4995, below the irodori-tts.sampler.cfg_min_t of 0.5 that the RF file gives; MeanFlow has one graph. PDD
+ * takes its own steps alone.
  */
 constexpr int kWarmUpSteps = 2;
 
@@ -47,12 +49,15 @@ public:
             r.history = synth_.encode_history(preceding, synth_.sample_rate());
         }
         r.seed = (uint64_t) values.integer(SPEECH_OPT_SEED);
-        r.steps = (int) values.integer(SPEECH_OPT_STEPS);
+        // A PDD file has a head for each of its steps and declares no steps.
+        if (values.has(SPEECH_OPT_STEPS)) r.steps = (int) values.integer(SPEECH_OPT_STEPS);
         r.length.seconds = values.has(SPEECH_OPT_SECONDS) ? values.number(SPEECH_OPT_SECONDS) : 0;
         r.length.duration_scale = values.number(SPEECH_OPT_DURATION_SCALE);
         r.length.speed = values.number(SPEECH_OPT_SPEED);
         // An RF file alone declares the guidance, and with it a default of every option of it that has one.
         if (values.has(SPEECH_OPT_CFG_SCALE_TEXT)) r.guidance = guidance(values);
+        // A file with distilled decoders declares the choice of decoder.
+        if (values.has(SPEECH_OPT_CODEC_DECODER)) r.decoder = synth_.codec().decoder_index(values.string(SPEECH_OPT_CODEC_DECODER));
         r.tail.emplace();
         r.tail->keep = values.boolean(SPEECH_OPT_KEEP_TAIL);
         r.tail->window = (int) values.integer(SPEECH_OPT_TAIL_WINDOW_SIZE);
@@ -71,12 +76,14 @@ public:
 
     void warm_up() override {
         // The first synthesis compiles the GPU kernels, which on Vulkan takes seconds; a short and a longer text run
-        // through every stage and both sizes of the decoder's windows.
+        // through every stage and both sizes of the decoder's windows, the longer one through each decoder.
         const irodori::Voice silence = synth_.voice_from_latent(std::vector<float>((size_t) kWarmUpFrames * synth_.codec().latent_dim(), 0.0f));
-        for (const char * text : {"あ。", "明日の東京は晴れで、最高気温は二十四度の予報です。"}) {
+        const int decoders = (int) synth_.codec().decoders().size();
+        for (int i = -1; i < decoders; i++) {
             irodori::Request warmup;
-            warmup.text = text;
-            warmup.steps = kWarmUpSteps;
+            warmup.text = i < 0 ? "あ。" : "明日の東京は晴れで、最高気温は二十四度の予報です。";
+            warmup.decoder = std::max(i, 0);
+            if (!synth_.fixed_steps()) warmup.steps = kWarmUpSteps;
             synth_.synthesize(warmup, silence, [](const float *, size_t) { return true; });
         }
     }
@@ -155,7 +162,9 @@ struct TokenCounter {
  * where the file holds the null speaker; a request otherwise speaks in a voice added since loading. Its one language
  * is checked and not used. It fixes the length before it makes the speech, so it takes seconds and a scale of the
  * predicted length rather than max_seconds. An RF model takes the official runtime's guidance, schedule and scaling of
- * the speaker, which a MeanFlow model folded into its training or ignores and does not take. A v4 file with the caption's
+ * the speaker, which a MeanFlow or PDD model folded into its training or ignores and does not take; a PDD model also
+ * takes only the steps it has a head of its output for, and no steps. A file with distilled decoders takes the choice of
+ * decoder, the codec's own by default. A v4 file with the caption's
  * encoder takes instructions, the runtime's caption, and an RF one the caption's scale. v5 takes a voice caption for the
  * voice none where its file holds the voice caption's encoder, and instructions as its style caption, each with its
  * scale and the start of its range, the scale and range of the guidance by the tags, and the original text of the audio
@@ -181,8 +190,11 @@ FamilyInfo describe_irodori_tts(const std::shared_ptr<const ModelFile> & file) {
         {SPEECH_OPT_SPEED, false, true, 1.0, m.f32("irodori-tts.length.min_speed"), m.f32("irodori-tts.length.max_speed")},
         {SPEECH_OPT_SECONDS, false, true, std::nullopt, m.f32("irodori-tts.length.min_seconds"), m.f32("irodori-tts.length.max_seconds")},
         {SPEECH_OPT_DURATION_SCALE, false, true, 1.0, 0, INFINITY, true},
-        {SPEECH_OPT_STEPS, false, true, (int64_t) m.u32("irodori-tts.sampler.default_steps"), 1, (double) INT_MAX},
     };
+    const irodori::Flow flow = irodori::flow_of(m);
+    if (flow != irodori::Flow::Pdd) {
+        info.options.push_back({SPEECH_OPT_STEPS, false, true, (int64_t) m.u32("irodori-tts.sampler.default_steps"), 1, (double) INT_MAX});
+    }
     const bool caption = m.boolean("irodori-tts.caption_condition"), style = m.boolean("irodori-tts.style_condition");
     if (caption || style) {
         info.options.push_back({SPEECH_OPT_INSTRUCTIONS, false, true, std::string()});
@@ -191,7 +203,7 @@ FamilyInfo describe_irodori_tts(const std::shared_ptr<const ModelFile> & file) {
                               m.path() + " has layout " + std::to_string(m.layout_version()) +
                                   ", which lacks the caption's encoder that instructions need; " + m.remedy()});
     }
-    const bool rf = m.one_of("irodori-tts.flow", {"meanflow", "rf_velocity"}) == "rf_velocity";
+    const bool rf = flow == irodori::Flow::Rf;
     const std::string s = "irodori-tts.sampler.";
     if (rf) {
         std::vector<std::string> modes(std::begin(irodori::kGuidanceModes), std::end(irodori::kGuidanceModes));
@@ -251,6 +263,9 @@ FamilyInfo describe_irodori_tts(const std::shared_ptr<const ModelFile> & file) {
         });
     }
     if (m.boolean("irodori-tts.prefix_condition")) info.options.push_back({SPEECH_OPT_ORIGINAL_TEXT, false, true, std::string()});
+    std::vector<std::string> decoders = {irodori::kOwnDecoder};
+    for (const std::string & name : m.str_array("irodori-tts.codec.distilled_decoders")) decoders.push_back(name);
+    if (decoders.size() > 1) info.options.push_back({SPEECH_OPT_CODEC_DECODER, false, true, decoders[0], -INFINITY, INFINITY, false, decoders});
     const auto counter = std::make_shared<Lazy<TokenCounter>>(file);
     info.count_tokens = [counter](const std::string & text) { return counter->get().count(text); };
     return info;

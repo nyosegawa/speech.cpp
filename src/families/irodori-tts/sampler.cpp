@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <random>
+#include <stdexcept>
 
 #include "error.h"
 #include "python-round.h"
@@ -35,7 +36,8 @@ std::string number(double v) {
 
 Sampler::Sampler(const Dit & dit, const ModelFile & m, ggml_backend_t backend) : dit_(dit), backend_(backend) {
     default_steps_ = (int) m.u32("irodori-tts.sampler.default_steps");
-    if (!dit.meanflow()) {
+    if (dit.flow() == Flow::Pdd) intervals_ = (int) m.u32("irodori-tts.sampler.pdd_intervals");
+    if (dit.guided()) {
         // The times as the official code writes them, which the runtime compares in double precision.
         const std::string p = "irodori-tts.sampler.";
         guidance_.text = m.f32(p + "cfg_text");
@@ -67,6 +69,10 @@ Sampler::~Sampler() {
 }
 
 Guidance Sampler::check(const Guidance & g, int steps, Present present) const {
+    if (fixed_steps() && steps != default_steps_) {
+        throw std::logic_error("a PDD model has a head for each of its " + std::to_string(default_steps_) + " steps and was asked for " +
+                               std::to_string(steps));
+    }
     // v4's caption is a request's instructions; v5's is its voice caption, and its style the instructions.
     const bool v5 = voice_caption_;
     struct Idle {
@@ -196,6 +202,16 @@ Guidance Sampler::check(const Guidance & g, int steps, Present present) const {
 
 std::vector<float> Sampler::schedule(int steps, float sway) const {
     if (dit_.meanflow()) return linspace(1.0f, 0.0f, (int64_t) steps + 1);
+    if (fixed_steps()) {
+        // PDD's grid, cos(k pi / (2 intervals)) in double precision with its ends set to 1 and 0, rounded to float32, at
+        // the first time of each of the steps' blocks of intervals and the last.
+        constexpr double kPi = 3.141592653589793;
+        std::vector<float> t;
+        for (int k = 0; k <= intervals_; k += intervals_ / steps) {
+            t.push_back(k == 0 ? 1.0f : k == intervals_ ? 0.0f : (float) std::cos((double) k * kPi / (2.0 * intervals_)));
+        }
+        return t;
+    }
     // Sway Sampling (F5-TTS) as the runtime bends the linear schedule, in float32: a coefficient of 0 leaves each time
     // as it is. RF then starts just short of pure noise.
     std::vector<float> t = linspace(0.0f, 1.0f, (int64_t) steps + 1);
@@ -222,7 +238,7 @@ float Sampler::tag_coefficient(const Guidance & g, float t) {
 std::vector<Branch> Sampler::branches(int step, float t, const Guidance & g, bool tags, std::vector<float> * scales) const {
     std::vector<Branch> out(1);
     if (scales) scales->clear();
-    if (dit_.meanflow()) return out;
+    if (!dit_.guided()) return out;
     enum class Condition { Text, Speaker, Caption, Style, Tag };
     struct Guide {
         Condition condition;
@@ -297,7 +313,7 @@ std::vector<float> Sampler::velocity(const Conditions & c, const std::vector<flo
     std::vector<float> scales;
     const std::vector<Branch> b = branches(step, t, g, c.untagged_tokens > 0, &scales);
     Graph graph;
-    ggml_tensor * result = dit_.build(graph, x, frames, t, t - t_next, c, b, speaker_scale(g, times, step));
+    ggml_tensor * result = dit_.build(graph, x, frames, {t, t - t_next, fixed_steps() ? step : 0}, c, b, speaker_scale(g, times, step));
     graph.output(result);
     graph.compute(backend_, allocr_);
     std::vector<float> v = Graph::read(result);

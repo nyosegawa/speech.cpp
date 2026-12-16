@@ -70,6 +70,39 @@ void add_residual_units(std::vector<TensorSpec> & t, const std::string & prefix,
 }
 
 /**
+ * The tensors of a decoder, "<prefix>*": the projection of the latent of `latent` channels to the codec's `codec_latent`,
+ * a first convolution to the width of <prefix>conv_in.weight, a block for each of `rates`, each halving the channels, and
+ * the last Snake and convolution to the waveform.
+ */
+void add_decoder(std::vector<TensorSpec> & t, const ModelFile & m, const std::string & prefix, int64_t latent, int64_t codec_latent,
+                 const std::vector<int32_t> & rates) {
+    const int64_t width = m.width(prefix + "conv_in.weight", 1);
+    std::vector<int64_t> channels = {width};
+    for (size_t b = 0; b < rates.size(); b++) {
+        require(channels.back() % 2 == 0, m,
+                prefix + "conv_in.weight has " + std::to_string(width) + " outputs, which the decoder's blocks cannot each halve");
+        channels.push_back(channels.back() / 2);
+    }
+    const int64_t out = channels.back();
+    add_block(t, prefix,
+              {{"in_proj.weight", {latent, codec_latent, 1}, kF32},
+               {"in_proj.bias", {codec_latent}, kF32},
+               {"conv_in.weight", {codec_latent, width, kConvWidth}, kF32},
+               {"conv_in.bias", {width}, kF32},
+               {"out_snake.alpha", {out}, kF32},
+               {"out_snake.inv_alpha", {out}, kF32},
+               {"conv_out.weight", {out, 1, kConvWidth}, kF32},
+               {"conv_out.bias", {1}, kF32}});
+    for (size_t b = 0; b < rates.size(); b++) {
+        const int64_t in = channels[b], o = channels[b + 1];
+        const std::string block = prefix + "blk." + std::to_string(b) + ".";
+        add_block(t, block,
+                  {{"snake.alpha", {in}, kF32}, {"snake.inv_alpha", {in}, kF32}, {"up.weight", {in, o, 2 * (int64_t) rates[b]}, kF32}, {"up.bias", {o}, kF32}});
+        add_residual_units(t, block, o);
+    }
+}
+
+/**
  * A condition made of ModernBERT's `hidden` channels by a PretrainedConditionProjector, "<prefix>proj.*", whose residual
  * MLP is `width` wide, to `out` channels, and its norm, "<prefix>norm".
  */
@@ -126,7 +159,8 @@ void add_latent_encoder(std::vector<TensorSpec> & t, const std::string & prefix,
 std::vector<TensorSpec> model_tensors(const ModelFile & m) {
     check_model_keys(m, "synthesis", "checked");
     const std::string p = "irodori-tts.";
-    const bool meanflow = m.one_of(p + "flow", {"meanflow", "rf_velocity"}) == "meanflow";
+    const std::string flow = m.one_of(p + "flow", {"rf_velocity", "meanflow", "pdd"});
+    const bool rf = flow == "rf_velocity", meanflow = flow == "meanflow", pdd = flow == "pdd";
     const int latent = m.size(p + "latent_dim");
     m.f32(p + "norm_eps");
     m.f32(p + "rope_theta");
@@ -200,8 +234,12 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
         require(most <= clip && room < clip, m,
                 "irodori-tts.prefix.max_frames is past prefix.clip_frames, or prefix.min_frames leaves no room for a target in it");
     }
-    m.size(p + "sampler.default_steps");
-    if (!meanflow) {
+    const int steps = m.size(p + "sampler.default_steps");
+    if (pdd) {
+        require(m.size(p + "sampler.pdd_intervals") % steps == 0, m,
+                "irodori-tts.sampler.pdd_intervals does not split into irodori-tts.sampler.default_steps blocks of equal intervals");
+    }
+    if (rf) {
         for (const char * key : {"cfg_text", "cfg_speaker", "cfg_min_t", "cfg_max_t", "speaker_kv_min_t"}) m.f32(p + "sampler." + key);
         m.boolean(p + "sampler.joint_guidance");
         if (caption) {
@@ -256,29 +294,31 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
     const std::vector<int32_t> encoder_rates = strides(m, p + "codec.encoder_rates", hop);
     const std::vector<int32_t> decoder_rates = strides(m, p + "codec.decoder_rates", hop);
     require(m.str(p + "codec.sha256").size() == 64, m, "irodori-tts.codec.sha256 is not a SHA-256 in hexadecimal");
+    const std::vector<std::string> distilled = m.str_array(p + "codec.distilled_decoders");
+    for (size_t i = 0; i < distilled.size(); i++) {
+        require(valid_decoder_name(distilled[i]) && std::count(distilled.begin(), distilled.end(), distilled[i]) == 1, m,
+                "irodori-tts.codec.distilled_decoders holds a name that is empty, the codec's own, repeated, or of other characters than "
+                "letters, digits and hyphens");
+    }
 
     // The widths of the feed-forward layers of ModernBERT, its projectors, the speaker encoder and the DiT, of the
-    // duration predictor, of the rank of the DiT's AdaLN, and of the codec's first convolution, its latent and its
+    // duration predictor, of the rank of the DiT's AdaLN, and of the codec's first convolution, its latent and each
     // decoder have no key: each is the width of one tensor, which the others are checked against.
     const int64_t text_ffn = m.width(gemma ? "text.blk.0.ffn_gate" : "text.blk.0.ffn_act", 1), projector = m.width("text.proj.res_up.weight", 1);
     const int64_t prefix_ffn = prefix ? m.width("prefix.blk.0.ffn_gate", 1) : 0;
     const int64_t speaker_ffn = m.width("speaker.blk.0.ffn_gate", 1), duration = m.width("duration.in_proj.weight", 1);
     const int64_t dit_ffn = m.width("dit.blk.0.ffn_gate", 1), rank = m.width("dit.blk.0.attn_ada.shift.down", 1);
     const int64_t first = m.width("codec.enc.conv_in.weight", 1), codec_latent = m.width("codec.enc.conv_out.weight", 1);
-    const int64_t decoder = m.width("codec.dec.conv_in.weight", 1);
-    std::vector<int64_t> encoder_channels = {first}, decoder_channels = {decoder};
+    std::vector<int64_t> encoder_channels = {first};
     for (int32_t r : encoder_rates) {
         require(encoder_channels.back() <= INT_MAX / r, m,
                 "codec.enc.conv_in.weight has " + std::to_string(first) + " outputs, which the encoder's blocks widen past any tensor's");
         encoder_channels.push_back(2 * encoder_channels.back());
     }
-    for (size_t b = 0; b < decoder_rates.size(); b++) {
-        require(decoder_channels.back() % 2 == 0, m,
-                "codec.dec.conv_in.weight has " + std::to_string(decoder) + " outputs, which the decoder's blocks cannot each halve");
-        decoder_channels.push_back(decoder_channels.back() / 2);
-    }
 
     const int64_t th = text_hidden, td = text_dim, cd = caption_dim, sd = speaker_dim, xd = dit_dim, ld = latent;
+    // PDD's output holds a velocity for each step, one after another.
+    const int64_t out_heads = pdd ? steps : 1;
     std::vector<TensorSpec> t = {{"duration.in_proj.weight", {td, duration}, kMatrix},
                                  {"duration.in_proj.bias", {duration}, kF32},
                                  {"duration.out_norm", {duration}, kF32},
@@ -287,8 +327,8 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
                                  {"dit.in_proj.weight", {ld, xd}, kF32},
                                  {"dit.in_proj.bias", {xd}, kF32},
                                  {"dit.out_norm", {xd}, kF32},
-                                 {"dit.out_proj.weight", {xd, ld}, kMatrix},
-                                 {"dit.out_proj.bias", {ld}, kF32}};
+                                 {"dit.out_proj.weight", {xd, out_heads * ld}, kMatrix},
+                                 {"dit.out_proj.bias", {out_heads * ld}, kF32}};
     add_projector(t, "text.", th, projector, td);
     if (caption) add_projector(t, "caption.", th, m.width("caption.proj.res_up.weight", 1), cd);
     if (style) add_projector(t, "style.", th, m.width("style.proj.res_up.weight", 1), cd);
@@ -364,7 +404,7 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
         }
     }
 
-    const int64_t e = encoder_channels.back(), out = decoder_channels.back();
+    const int64_t e = encoder_channels.back();
     add_block(t, "codec.",
               {{"enc.conv_in.weight", {1, first, kConvWidth}, kF32},
                {"enc.conv_in.bias", {first}, kF32},
@@ -373,15 +413,7 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
                {"enc.conv_out.weight", {e, codec_latent, kEncoderOutWidth}, kF32},
                {"enc.conv_out.bias", {codec_latent}, kF32},
                {"bottleneck.mean.weight", {codec_latent, ld}, kF32},
-               {"bottleneck.mean.bias", {ld}, kF32},
-               {"dec.in_proj.weight", {ld, codec_latent, 1}, kF32},
-               {"dec.in_proj.bias", {codec_latent}, kF32},
-               {"dec.conv_in.weight", {codec_latent, decoder, kConvWidth}, kF32},
-               {"dec.conv_in.bias", {decoder}, kF32},
-               {"dec.out_snake.alpha", {out}, kF32},
-               {"dec.out_snake.inv_alpha", {out}, kF32},
-               {"dec.conv_out.weight", {out, 1, kConvWidth}, kF32},
-               {"dec.conv_out.bias", {1}, kF32}});
+               {"bottleneck.mean.bias", {ld}, kF32}});
     for (size_t b = 0; b < encoder_rates.size(); b++) {
         // A block's strided convolution is stored as its two halves, [s * in, out] each.
         const int64_t c = encoder_channels[b], s = encoder_rates[b];
@@ -394,16 +426,9 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
                    {"down.bias", {2 * c}, kF32}});
         add_residual_units(t, prefix, c);
     }
-    for (size_t b = 0; b < decoder_rates.size(); b++) {
-        const int64_t in = decoder_channels[b], o = decoder_channels[b + 1];
-        const std::string prefix = "codec.dec.blk." + std::to_string(b) + ".";
-        add_block(t, prefix,
-                  {{"snake.alpha", {in}, kF32},
-                   {"snake.inv_alpha", {in}, kF32},
-                   {"up.weight", {in, o, 2 * (int64_t) decoder_rates[b]}, kF32},
-                   {"up.bias", {o}, kF32}});
-        add_residual_units(t, prefix, o);
-    }
+    // The distilled decoders take the codec's latent and strides with their own widths.
+    add_decoder(t, m, decoder_prefix(""), ld, codec_latent, decoder_rates);
+    for (const std::string & name : distilled) add_decoder(t, m, decoder_prefix(name), ld, codec_latent, decoder_rates);
     return t;
 }
 
@@ -423,6 +448,9 @@ std::vector<TensorSpec> model_tensors(const ModelFile & m) {
  *
  * Layout 5 lets the style caption stand without the voice caption, which a layout 4 file holds whenever it holds the
  * style, so a layout 4 file is read as it is.
+ *
+ * Layout 6 adds PDD's flow with the intervals of its grid, which no file of an earlier layout has, and distilled decoders
+ * beside the codec's own, which a file of an earlier layout holds none of.
  */
 void upgrade(ModelFile & m) {
     const std::string p = "irodori-tts.";
@@ -434,6 +462,7 @@ void upgrade(ModelFile & m) {
     }
     m.upgrade_str(p + "text.backbone", "modernbert");
     m.upgrade_str(p + "tokenizer.model", "unigram");
+    if (m.layout_version() < 6) m.upgrade_str_array(p + "codec.distilled_decoders", {});
     if (m.layout_version() < 4) {
         m.upgrade_bool(p + "pad_last_patch", false);
         m.upgrade_str(p + "text.normalizer", "v4");
@@ -469,7 +498,7 @@ void voice_upgrade(ModelFile & m) {
 
 }  // namespace
 
-const Layout model_layout = {"irodori-tts", 5,
+const Layout model_layout = {"irodori-tts", 6,
                              "convert it again with reference/irodori-tts/convert.py, or reference/irodori-tts-v5/convert.py for v5, "
                              "or download it again from its Hugging Face repository",
                              model_tensors, upgrade};

@@ -59,7 +59,8 @@ struct Guidance {
 /**
  * The official samplers. A MeanFlow model takes `steps` equal steps from time 1 to 0, each told its interval. An RF
  * model takes Euler steps from 0.999 to 0 on a schedule that Sway Sampling may bend and, while t is in the request's
- * guidance range, adds the guidance against branches of the batch without a condition.
+ * guidance range, adds the guidance against branches of the batch without a condition. A PDD model takes Euler steps
+ * from 1 to 0 over equal blocks of a cosine grid, one step per head of its output, as the model card's sample_pdd().
  */
 class Sampler {
 public:
@@ -128,6 +129,8 @@ public:
     static bool tags_guided(const Guidance & g);
 
     int default_steps() const { return default_steps_; }
+    /** Whether the model takes its default steps alone, as PDD, which has a head of its output for each. */
+    bool fixed_steps() const { return dit_.flow() == Flow::Pdd; }
     /** Whether the model takes v4's joint guidance. */
     bool joint() const { return joint_; }
 
@@ -139,6 +142,8 @@ private:
     ggml_backend_t backend_;
     ggml_gallocr_t allocr_ = nullptr;
     int default_steps_;
+    /** The intervals of PDD's cosine grid, which its steps take in equal blocks. */
+    int intervals_ = 0;
     bool joint_ = false;
     /** Whether the caption is v5's voice caption, beside a style, rather than v4's caption of both. */
     bool voice_caption_ = false;

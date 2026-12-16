@@ -1,7 +1,8 @@
 /*
- * The checks of speech-api-check that Irodori-TTS alone takes: the length's rules and the longest speech, the steps and
- * the progress, the options of the official runtime's request, the voice none, instructions, v5's voice caption, tags
- * and continuations, and voice files of several references, of another loudness and of an embedding.
+ * The checks of speech-api-check that Irodori-TTS alone takes: the length's rules and the longest speech, the steps, or
+ * their refusal by a PDD file, the progress, the distilled decoders a file holds, the options of the official runtime's
+ * request, the voice none, instructions, v5's voice caption, tags and continuations, and voice files of several
+ * references, of another loudness and of an embedding.
  */
 
 #include <math.h>
@@ -60,10 +61,17 @@ static int check_irodori_tts(speech_model * model, const speech_model_info * inf
     Progress progress;
     memset(&progress, 0, sizeof progress);
     r = new_request(model, SENTENCE, voice, 5);
-    speech_request_set_int(r, SPEECH_OPT_STEPS, 2);
+    // A PDD file has a head of its output for each of its own steps, and declares no steps.
+    const int steps = speech_model_info_takes(info, SPEECH_OPT_STEPS);
+    if (steps) {
+        speech_request_set_int(r, SPEECH_OPT_STEPS, 2);
+    } else {
+        ok &= expect(speech_request_set_int(r, SPEECH_OPT_STEPS, 2), SPEECH_ERROR_UNSUPPORTED, "steps", "steps on a file of fixed steps");
+    }
     speech_request_set_progress(r, record_progress, &progress);
     audio.n = 0;
-    ok &= expect(speak(r, &audio, NULL, NULL), SPEECH_OK, NULL, "two steps") && progress.n == 3 && progress_rises(&progress, 1, "two steps");
+    ok &= expect(speak(r, &audio, NULL, NULL), SPEECH_OK, NULL, steps ? "two steps" : "the file's steps") && (steps ? progress.n == 3 : progress.n >= 3) &&
+          progress_rises(&progress, 1, steps ? "two steps" : "the file's steps");
     memset(&progress, 0, sizeof progress);
     progress.stop_at = 0.5;
     r = new_request(model, SENTENCE, voice, 5);
@@ -73,6 +81,29 @@ static int check_irodori_tts(speech_model * model, const speech_model_info * inf
     ok &= expect(speak(r, &audio, &stop, NULL), SPEECH_CANCELLED, NULL, "a progress callback that stops at 0.5") && audio.n == 0 &&
           stop == SPEECH_STOP_CANCELLED;
     free(audio.samples);
+
+    // A file with distilled decoders: each turns the same latent into audio of the same length and other samples, and a
+    // name the file does not hold is refused.
+    if (speech_model_info_takes(info, SPEECH_OPT_CODEC_DECODER)) {
+        Audio own = {NULL, 0, 0};
+        r = new_request(model, SENTENCE, voice, 5);
+        ok &= expect(speak(r, &own, NULL, NULL), SPEECH_OK, NULL, "the codec's own decoder") && own.n > 0;
+        for (size_t i = 1; i < speech_model_info_option_choice_count(info, SPEECH_OPT_CODEC_DECODER); i++) {
+            const char * name = speech_model_info_option_choice(info, SPEECH_OPT_CODEC_DECODER, i);
+            Audio other = {NULL, 0, 0};
+            r = new_request(model, SENTENCE, voice, 5);
+            speech_request_set_string(r, SPEECH_OPT_CODEC_DECODER, name);
+            ok &= expect(speak(r, &other, NULL, NULL), SPEECH_OK, NULL, name) && other.n == own.n &&
+                  memcmp(other.samples, own.samples, own.n * sizeof(float)) != 0;
+            printf("codec_decoder %s: %.2f s of audio, as long as the codec's own decoder's\n", name, (double) other.n / rate);
+            free(other.samples);
+        }
+        r = new_request(model, SENTENCE, voice, 5);
+        ok &= expect(speech_request_set_string(r, SPEECH_OPT_CODEC_DECODER, "w1536-48k"), SPEECH_ERROR_OUT_OF_RANGE, "codec_decoder",
+                     "a decoder the file does not hold");
+        speech_request_free(r);
+        free(own.samples);
+    }
 
     size_t tokens = 0, unit = 0;
     const char * word = "あいうえお、";

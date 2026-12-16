@@ -183,17 +183,21 @@ if irodori:
     pcm, end = speak("s", text="三つ目です。", seconds=1)
     assert end["samples"] <= rate, short(end)
     print(f"s: a length of 1 s gave {end['samples'] / rate:.3f} s")
-    # A sampler of many steps passes no audio for seconds, and the worker reports its progress at most once a second.
-    w.request({"type": "synthesize", "id": "p", "text": "あ。", "voice": voice, "steps": 160})
-    messages = w.until("p")
-    progress = [m for m in messages if m["type"] == "progress"]
-    assert messages[-1]["type"] == "end" and progress, [short(m) for m in messages if m["type"] != "chunk"]
-    done = [m["done"] for m in progress]
-    gaps = [b["_at"] - a["_at"] for a, b in zip(progress, progress[1:])]
-    assert done == sorted(done) and 0 <= done[0] and done[-1] <= 1 and all(g > 0.9 for g in gaps), (done, gaps)
-    print(f"p: 160 steps, {len(progress)} progress messages ({', '.join(f'{d:.2f}' for d in done)}) at least a second apart")
-    # The official runtime's settings that the file declares, each taken once and refused where it has no effect.
     takes = {o["name"] for o in info["options"]}
+    if "steps" in takes:
+        # A sampler of many steps passes no audio for seconds, and the worker reports its progress at most once a second.
+        w.request({"type": "synthesize", "id": "p", "text": "あ。", "voice": voice, "steps": 160})
+        messages = w.until("p")
+        progress = [m for m in messages if m["type"] == "progress"]
+        assert messages[-1]["type"] == "end" and progress, [short(m) for m in messages if m["type"] != "chunk"]
+        done = [m["done"] for m in progress]
+        gaps = [b["_at"] - a["_at"] for a, b in zip(progress, progress[1:])]
+        assert done == sorted(done) and 0 <= done[0] and done[-1] <= 1 and all(g > 0.9 for g in gaps), (done, gaps)
+        print(f"p: 160 steps, {len(progress)} progress messages ({', '.join(f'{d:.2f}' for d in done)}) at least a second apart")
+    else:
+        # A PDD file has a head of its output for each of its own steps.
+        expect_error({"type": "synthesize", "id": "e18", "text": "あ。", "voice": voice, "steps": 4}, "unsupported", "steps")
+    # The official runtime's settings that the file declares, each taken once and refused where it has no effect.
     speak("k", text="はい。", keep_tail=True, seconds=2)
     expect_error({"type": "synthesize", "id": "e15", "text": "あ。", "voice": voice, "keep_tail": True, "tail_window_size": 5},
                  "invalid_argument", "tail_window_size")
@@ -218,6 +222,16 @@ if irodori:
     if "instructions" in takes:
         expect_error({"type": "synthesize", "id": "e17", "text": "あ。", "voice": voice, "instructions": "声、" * 600}, "out_of_range",
                      "instructions")
+    if "codec_decoder" in takes:
+        # Each distilled decoder speaks the seed's latent as long as the codec's own decoder, and a name the file does not
+        # hold is refused.
+        own = speak("d0", text="はい。", seed=3)
+        for name in next(o["choices"] for o in info["options"] if o["name"] == "codec_decoder")[1:]:
+            other = speak("d-" + name, text="はい。", seed=3, codec_decoder=name)
+            assert len(other[0]) == len(own[0]) and other[0] != own[0], name
+        expect_error({"type": "synthesize", "id": "e23", "text": "あ。", "voice": voice, "codec_decoder": "w1536-48k"}, "out_of_range",
+                     "codec_decoder")
+        print("d: each distilled decoder spoke as long as the codec's own decoder, and one the file does not hold was refused")
     print("k, g and none: the runtime's settings the file declares were taken, and settings without effect and a caption past the "
           "file's longest refused")
 elif drama3:

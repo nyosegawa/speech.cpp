@@ -104,7 +104,7 @@ int main(int argc, char ** argv) {
             const int frames = (int) noise.shape[0], steps = (int) times.shape[0];
             const size_t n = (size_t) frames * dit.latent_dim();
             std::printf("%s (%d frames, %d steps)\n", d.dir().filename().u8string().c_str(), frames, steps);
-            const Guidance guidance = sampler.check(dit.meanflow() ? sampler.guidance() : d.guidance(sampler.guidance(), style), steps, present);
+            const Guidance guidance = sampler.check(dit.guided() ? d.guidance(sampler.guidance(), style) : sampler.guidance(), steps, present);
             // The dump's times and the 0 the last step ends at.
             std::vector<float> dumped = times.f32;
             dumped.push_back(0.0f);
@@ -134,7 +134,7 @@ int main(int argc, char ** argv) {
             Graph g;
             std::vector<ggml_tensor *> hidden;
             ggml_tensor * cond_out = nullptr;
-            g.output(dit.build(g, x0, frames, t0, t0 - t1, c, sampler.branches(0, t0, guidance, c.untagged_tokens > 0), sampler.speaker_scale(guidance, dumped, 0), &hidden,
+            g.output(dit.build(g, x0, frames, {t0, t0 - t1}, c, sampler.branches(0, t0, guidance, c.untagged_tokens > 0), sampler.speaker_scale(guidance, dumped, 0), &hidden,
                                &cond_out));
             g.output(cond_out);
             for (ggml_tensor * h : hidden) g.output(h);
@@ -229,7 +229,7 @@ int main(int argc, char ** argv) {
             // Metal while each step lies 48.6 and 30.1 dB from it (2026-12-08). Qwen3-ASR 1.7B hears the same
             // sentence in the official's audio and in Metal's.
             ok = ok && df.snr_db > (d.dir().filename() == "ref-tags" ? 5 : 15);
-            if (!dit.meanflow() && d.sets_guidance()) {
+            if (dit.guided() && d.sets_guidance()) {
                 // The request's guidance must move the latent further from the default's than the port is from the
                 // runtime, or a port that ignored it would pass.
                 Conditions plain = c;

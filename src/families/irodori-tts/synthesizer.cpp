@@ -180,7 +180,8 @@ std::vector<TextSpan> sentences(const std::string & text) {
 }  // namespace
 
 Synthesizer::Checked Synthesizer::check(const Request & r, const Voice & voice) const {
-    if (r.guidance && dit_.meanflow()) throw std::logic_error("a MeanFlow model takes no guidance, and the options of its file offer none");
+    if (r.guidance && !dit_.guided()) throw std::logic_error("a MeanFlow or PDD model takes no guidance, and the options of its file offer none");
+    if (r.decoder < 0 || r.decoder >= (int) codec_.decoders().size()) throw std::logic_error("a decoder the file does not hold");
     Checked k;
     k.reference = voice.speaker_tokens > 0;
     if (!k.reference && !has_null_speaker()) throw std::logic_error("a voice without a reference reached a file without the null speaker");
@@ -207,7 +208,7 @@ Synthesizer::Checked Synthesizer::check(const Request & r, const Voice & voice) 
     k.steps = r.steps > 0 ? r.steps : sampler_.default_steps();
     duration_.check(r.length, continuation);
     // The tags' branch reads the text the model is conditioned on, a continuation's original text included.
-    const bool tags = !dit_.meanflow() && model_->boolean("irodori-tts.text.tags") &&
+    const bool tags = dit_.guided() && model_->boolean("irodori-tts.text.tags") &&
                       strip_tags(continuation ? join_texts(r.original_text, r.text, normalizer_) : normalize_text(r.text, normalizer_)).has_value();
     k.guidance = sampler_.check(r.guidance ? *r.guidance : sampler_.guidance(), k.steps, {k.reference, !k.caption.empty(), !k.style.empty(), tags});
     tail_.check(k.tail);
@@ -231,7 +232,7 @@ Synthesizer::Prepared Synthesizer::prepare(const Checked & k, const Voice & voic
     c.text_tokens = (int) ids.size();
     // The text without its tags, for the branch of the guidance that leaves them out.
     std::vector<int32_t> untagged_ids;
-    if (!dit_.meanflow() && model_->boolean("irodori-tts.text.tags") && Sampler::tags_guided(k.guidance)) {
+    if (dit_.guided() && model_->boolean("irodori-tts.text.tags") && Sampler::tags_guided(k.guidance)) {
         const std::optional<std::string> untagged = strip_tags(continuation ? join_texts(original, text, normalizer_) : normalized);
         if (untagged) untagged_ids = tokens(*untagged, most, "the text without its tags", "text");
     }
@@ -440,7 +441,7 @@ std::vector<float> Synthesizer::pass(const Request & r, const Checked & k, const
         latent.insert(latent.end(), x.begin(), x.end());
         int64_t skip = (int64_t) context * codec_.hop();
         bool stopped = false;
-        const WindowRule rule = window_rule(codec_.hop(), codec_.sample_rate(), codec_.decoder_margin());
+        const WindowRule rule = window_rule(codec_.hop(), codec_.sample_rate(), codec_.decoder_margin(r.decoder));
         codec_.decode(latent, skip + samples, [&](const DecodeProgress & p) { return next_window(rule, p); }, [&](const float * s, size_t n) {
             const size_t skipped = (size_t) std::min<int64_t>(skip, (int64_t) n);
             skip -= (int64_t) skipped;
@@ -449,7 +450,7 @@ std::vector<float> Synthesizer::pass(const Request & r, const Checked & k, const
             st.samples += n - skipped;
             stopped = !sink(s + skipped, n - skipped);
             return !stopped;
-        });
+        }, r.decoder);
         if (stopped) return {};
     }
     st.frames += frames;

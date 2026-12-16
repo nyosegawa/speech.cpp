@@ -42,6 +42,11 @@ double least_snr_db(const std::string & dump) {
     // and 28 dB from it on Metal. Each of its DiT steps, run on Metal from the dump's own inputs, lies 42 dB or more from
     // the official's, the least at t 0.32, the last guided step, and ReazonSpeech hears the same sentence in both audios.
     if (dump == "rf-weather-cfg") return 5;
+    // PDD's four large steps carry the rounding of a continuation of the voice none as far: pdd4-continuation-latent's
+    // audio lies 7.8 dB from the official on Metal with the two products, 17.7 dB with flash attention and 58.7 dB on
+    // the CPU, while each of its DiT steps, run on Metal from the dump's own inputs, lies 43 dB or more from the
+    // official's, and Qwen3-ASR 1.7B hears the same sentence in the three audios (Apple M5, 2026-12-16).
+    if (dump == "pdd4-continuation-latent") return 5;
     return 10;
 }
 
@@ -75,7 +80,7 @@ int main(int argc, char ** argv) {
         const bool cpu = ggml_backend_dev_type(ggml_backend_get_device(backend)) == GGML_BACKEND_DEVICE_TYPE_CPU;
         Synthesizer synth(args[1], backend, forced_attention(args, 4));
         std::printf("DiT: %s\n", attention_name(synth.attention()));
-        const bool meanflow = synth.model().str("irodori-tts.flow") == "meanflow";
+        const bool guided = synth.model().str("irodori-tts.flow") == "rf_velocity";
         const std::vector<IrodoriDump> dumps = irodori_dumps(args[2], synth.model().str("general.source.repo_url"), "audio.npy");
         bool ok = !dumps.empty();
         for (const IrodoriDump & d : dumps) {
@@ -110,7 +115,7 @@ int main(int argc, char ** argv) {
                 const Codec & codec = synth.codec();
                 r.length.seconds = d.number("latent_frames", 0) * codec.hop() / codec.sample_rate();
             }
-            if (!meanflow) r.guidance = d.guidance(synth.default_guidance(), v5);
+            if (guided) r.guidance = d.guidance(synth.default_guidance(), v5);
             r.tail = d.tail(synth.default_tail());
             r.noise = read_npy(d.file("noise.npy").u8string()).f32;
             if (d.has("speaker_noise.npy")) r.speaker_noise = read_npy(d.file("speaker_noise.npy").u8string()).f32;

@@ -72,13 +72,15 @@ struct Request {
     std::string original_text;
     std::vector<float> history;
     uint64_t seed = 0;
-    /** The sampler's steps; 0 takes the model's default (4 for MeanFlow, 40 for RF). */
+    /** The sampler's steps; 0 takes the model's default (4 for MeanFlow, 40 for RF, PDD's own steps, which it alone takes). */
     int steps = 0;
     LengthOptions length;
     /** The RF sampler's guidance and schedule; none takes the model file's. A MeanFlow model takes none. */
     std::optional<Guidance> guidance;
     /** The cut at the tail; none takes the model file's settings. */
     std::optional<TailCut> tail;
+    /** The decoder that turns the latent into audio, by its index in the codec's decoders(); 0 is the codec's own. */
+    int decoder = 0;
     /** The sampler's draw of noise, row-major [frames, latent_dim], instead of one from the seed. */
     std::vector<float> noise;
     /** With `noise`, the draw that the guidance's speaker noise is made of, of the voice's speaker condition's size. */
@@ -142,6 +144,8 @@ public:
     /** The guidance and the cut at the tail of a request that asks for none of its own. */
     const Guidance & default_guidance() const { return sampler_.guidance(); }
     const TailCut & default_tail() const { return tail_; }
+    /** Whether a request takes the model's default steps alone, as a PDD model's does. */
+    bool fixed_steps() const { return sampler_.fixed_steps(); }
     /** Whether the file holds the null speaker, which a voice without a reference speaks with. */
     bool has_null_speaker() const { return model_->boolean("irodori-tts.duration.null_speaker"); }
     /** Whether the file holds the caption's encoder, which a request with a caption needs. */

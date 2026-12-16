@@ -59,32 +59,51 @@ struct SpeakerScale {
 };
 
 /**
+ * What a model's DiT gives a sampler step: RF's velocity at a time, which a request's guidance combines over branches;
+ * MeanFlow's mean velocity over the step's interval; or PDD's velocity over one block of a fixed schedule, from the
+ * output's head of that block. MeanFlow and PDD were distilled with the guidance and take none.
+ */
+enum class Flow { Rf, MeanFlow, Pdd };
+
+/** The flow of the file `m`, by irodori-tts.flow. */
+Flow flow_of(const ModelFile & m);
+
+/** A sampler step as the DiT takes it: its time, its interval for MeanFlow, and for PDD the head its velocity comes from. */
+struct Step {
+    float t = 0;
+    float delta = 0;
+    int head = 0;
+};
+
+/**
  * The text-to-latent DiT of Irodori-TTS: blocks of joint attention over the latent and the conditions,
  * each modulated by the step's time through a low-rank AdaLN. A MeanFlow model also takes the step's
- * interval.
+ * interval; a PDD model's output holds a head for each of its steps.
  */
 class Dit {
 public:
     /** The DiT of `m` on `backend`, attending as `attention` says or, without it, as attention_on() chooses. */
     Dit(const ModelFile & m, ggml_backend_t backend, std::optional<Attention> attention = std::nullopt);
 
-    bool meanflow() const { return meanflow_; }
+    Flow flow() const { return flow_; }
+    bool meanflow() const { return flow_ == Flow::MeanFlow; }
+    /** Whether a request's guidance runs, which only RF's sampler takes. */
+    bool guided() const { return flow_ == Flow::Rf; }
     Attention attention() const { return attention_; }
     int latent_dim() const { return latent_dim_; }
 
     /**
-     * The velocity [latent_dim, frames, branches] of the latent x (row-major [frames, latent_dim]) at time t, with
-     * `delta` the step's interval for a MeanFlow model, for each of `branches`, which form the batch, with the speaker's
-     * keys and values scaled by `scale` in the branches it reaches. `blocks`, when given, receives each block's output
-     * and `cond` the timestep condition.
+     * The velocity [latent_dim, frames, branches] of the latent x (row-major [frames, latent_dim]) at the step `step`,
+     * for each of `branches`, which form the batch, with the speaker's keys and values scaled by `scale` in the branches
+     * it reaches. `blocks`, when given, receives each block's output and `cond` the timestep condition.
      */
-    ggml_tensor * build(Graph & g, const std::vector<float> & x, int frames, float t, float delta, const Conditions & c,
+    ggml_tensor * build(Graph & g, const std::vector<float> & x, int frames, const Step & step, const Conditions & c,
                         const std::vector<Branch> & branches, const SpeakerScale & scale = {}, std::vector<ggml_tensor *> * blocks = nullptr,
                         ggml_tensor ** cond = nullptr) const;
 
 private:
     const ModelFile & m_;
-    bool meanflow_;
+    Flow flow_;
     int dim_, heads_, layers_, latent_dim_, timestep_dim_;
     float eps_, theta_;
     Attention attention_;

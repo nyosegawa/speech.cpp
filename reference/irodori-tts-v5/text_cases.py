@@ -1,7 +1,7 @@
 """Writes the cases the C++ text normalization, tag removal, captions, tokenizer and text encoders of v5 are checked
 against.
 
-usage: uv run python text_cases.py small <prompts.json> <out dir>
+usage: uv run python text_cases.py (small | small-mf | small-pdd4 | small-pdd2) <prompts.json> <out dir>
 
   text-cases.tsv     one line per text: the text's UTF-8 in hex, a tab, the official normalize_text(preserve_tags=True)
                      of it, stripped as resolve_text() and the tokenizer take it, in hex, a tab, and the ids the runtime
@@ -33,11 +33,12 @@ from irodori_tts import inference_runtime as ir
 from irodori_tts.request import SamplingRequest, conditioning_text
 from irodori_tts.text_normalization import normalize_text, tag_dropout_text
 
-from pins import CODEC, MODELS, model_files, snapshot
+from pins import CODEC, MODELS, card_code, model_files, snapshot
 
 name, prompts_path, out_dir = sys.argv[1:4]
 os.makedirs(out_dir, exist_ok=True)
 torch.set_grad_enabled(False)
+card_code(name)
 ir.SilentCipherWatermarker._load_backend = staticmethod(lambda **_: None)
 runtime = ir.InferenceRuntime.from_key(ir.RuntimeKey(checkpoint=os.path.join(model_files(name), "model.safetensors"),
                                                      model_device="cpu", codec_repo=os.path.join(snapshot(CODEC), "weights.pth"),

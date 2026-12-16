@@ -1,19 +1,23 @@
-"""Converts the pinned official Irodori-TTS v5-Small or v5-Small-MF with its codec to the one GGUF file the C++ port
-reads.
+"""Converts the pinned official Irodori-TTS v5-Small, v5-Small-MF or one of DeNA's PDD distillations of v5-Small with its
+codec to the one GGUF file the C++ port reads.
 
-usage: uv run python convert.py (small | small-mf) <out dir>
+usage: uv run python convert.py (small | small-mf | small-pdd4 | small-pdd2) <out dir>
 
 Writes the model's file, named under GGUF's naming convention from its identity and the parameters of its tensors, in
 the layout of reference/irodori-tts/parts.py, which v4's converter shares: the tokenizer with v5's control tokens,
 ModernBERT-ja and the projector of the text, a second ModernBERT-ja of the captions with the projectors of the voice
 caption and of the style caption, the speaker encoder, the encoder of the preceding audio, the duration predictor with
 its tags, the DiT with the keys and values of every condition, and Semantic-DACVAE-Japanese-32dim, the codec, with every
-constant the C++ reads.
+constant the C++ reads, and the decoders DeNA distilled from the codec's at its 48 kHz, which a request may choose.
 
 The voice caption keeps the names of v4's caption (caption.*, the DiT's attn_k_caption), as the official model keeps
 caption_encoder and caption_norm for it, so that one reader serves both. v5-Small-MF was distilled without voice
 captions, which the official runtime refuses for it: its voice caption's projector, norm and DiT keys and values are
 the teacher's, never trained, and are left out with caption_condition false.
+
+A PDD distillation is v5-Small with its DiT distilled: its configuration is v5-Small's, and its output layer holds a
+velocity head for each of its steps, which its model card's sample_pdd() takes on a cosine grid without guidance. The
+card's code, which replaces the runtime's model and sampler, is the official implementation of that sampler.
 """
 
 import argparse
@@ -21,6 +25,7 @@ import dataclasses
 import inspect
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -36,7 +41,7 @@ from irodori_tts.guidance import CfgGuidance
 from irodori_tts.layers import precompute_freqs_cis
 from safetensors import safe_open
 
-from pins import CODEC, MODELS, model_files, snapshot
+from pins import CODEC, MODELS, distilled_decoders, model_files, snapshot
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "irodori-tts"))
 import parts  # noqa: E402
@@ -44,7 +49,9 @@ from parts import LAYOUT, P, RELEASES  # noqa: E402
 
 # The finetune names the distillation, as v4.1-Small-MF's file does.
 NAMES = {"small": {"basename": "Irodori-TTS", "finetune": None, "version": "v5"},
-         "small-mf": {"basename": "Irodori-TTS", "finetune": "MF", "version": "v5"}}
+         "small-mf": {"basename": "Irodori-TTS", "finetune": "MF", "version": "v5"},
+         "small-pdd4": {"basename": "Irodori-TTS", "finetune": "PDD-4step", "version": "v5"},
+         "small-pdd2": {"basename": "Irodori-TTS", "finetune": "PDD-2step", "version": "v5"}}
 # The bounds of OpenAI's speed, as for v4 (reference/irodori-tts/convert.py says where they come from).
 MIN_SPEED, MAX_SPEED = 0.25, 4.0
 
@@ -65,7 +72,8 @@ text_config = json.loads(checkpoint.metadata()["text_encoder_config_json"])
 assert text_config["model_type"] == "modernbert"
 assert config.get("text_encoder_type", "pretrained") == "pretrained" and config.get("pretrained_projector_type", "residual_mlp") == "residual_mlp"
 assert config.get("latent_patch_size", 1) == 1
-card = yaml.safe_load(open(os.path.join(model_dir, "README.md"), encoding="utf-8").read().split("---\n")[1])
+readme = open(os.path.join(model_dir, "README.md"), encoding="utf-8").read()
+card = yaml.safe_load(readme.split("---\n")[1])
 codec, sha256 = parts.load_codec(os.path.join(snapshot(CODEC), "weights.pth"), config["latent_dim"])
 hop, sample_rate = int(codec.hop_length), int(codec.sample_rate)
 assert official_codec.FRAMES_PER_SECOND * hop == sample_rate
@@ -76,6 +84,19 @@ defaults = {f.name: f.default for f in dataclasses.fields(request.SamplingReques
 limits = InferenceDefaults.from_train_config(config)
 meanflow = config.get("flow_parameterization", "rf_velocity") == "meanflow"
 default_steps = request.DEFAULT_MEANFLOW_STEPS if meanflow else request.DEFAULT_RF_STEPS
+# A PDD distillation's output layer holds STEPS heads of latent_dim channels, step after step, which the card's
+# sample_pdd() takes from times on the cosine grid of 128 intervals, the first of every 128 // STEPS.
+heads = checkpoint.get_slice("out_proj.weight").get_shape()[0] // int(config["latent_dim"])
+pdd = heads > 1
+if pdd:
+    assert not meanflow and re.search(rf"^STEPS = {heads}$", readme, re.M), "the card's STEPS is not the output's heads"
+    assert "grid = torch.cos(torch.arange(129, dtype=torch.float64) * math.pi / 256)" in readme
+    assert "grid[0], grid[-1] = 1.0, 0.0" in readme and "return grid.float()[:: 128 // steps]" in readme
+    assert "velocity = out.reshape(*x.shape[:2], STEPS, x.shape[2])[:, :, i].float()" in readme
+    assert "x = x + (times[i + 1] - times[i]) * velocity" in readme
+    PDD_INTERVALS = 128
+    default_steps = heads
+assert pdd == args.model.startswith("small-pdd")
 guidance = CfgGuidance()
 assert defaults["cfg_scale_tag"] == guidance.scale_tag and defaults["cfg_min_t_tag"] == guidance.min_t_tag
 # The longest request is one pass over a training clip (resolve_duration_bounds()), which a continuation shares with its
@@ -95,7 +116,7 @@ w.add_string("speech.task", "synthesis")
 w.add_uint32("speech.sample_rate", sample_rate)
 w.add_string("speech.language_use", "checked")
 
-w.add_string(P + "flow", "meanflow" if meanflow else "rf_velocity")
+w.add_string(P + "flow", "pdd" if pdd else "meanflow" if meanflow else "rf_velocity")
 w.add_uint32(P + "latent_dim", int(config["latent_dim"]))
 w.add_float32(P + "norm_eps", float(config["norm_eps"]))
 # The RoPE base of the latent encoders, which call precompute_freqs_cis() without one, and of the DiT, whose rotary()
@@ -180,9 +201,12 @@ w.add_uint32(P + "dit.num_heads", int(config["num_heads"]))
 w.add_uint32(P + "dit.timestep_dim", int(config["timestep_embed_dim"]))
 
 # RF's guidance: a scale and the earliest time of each condition's, all up to one latest time, the scale and earliest
-# time of the tags', and no joint guidance; MeanFlow folded the guidance into its training and takes none.
+# time of the tags', and no joint guidance; MeanFlow and PDD folded the guidance into their training and take none. PDD
+# takes the steps it has heads for, over equal blocks of its grid's intervals.
 w.add_uint32(P + "sampler.default_steps", default_steps)
-if not meanflow:
+if pdd:
+    w.add_uint32(P + "sampler.pdd_intervals", PDD_INTERVALS)
+if not meanflow and not pdd:
     w.add_float32(P + "sampler.cfg_text", float(defaults["cfg_scale_text"]))
     w.add_float32(P + "sampler.cfg_speaker", float(defaults["cfg_scale_speaker"]))
     w.add_float32(P + "sampler.cfg_min_t", float(defaults["cfg_min_t"]))
@@ -280,7 +304,7 @@ out.add("dit.out_norm", out.tensor("out_norm.weight"))
 out.add("dit.out_proj.weight", out.tensor("out_proj.weight"))
 out.add("dit.out_proj.bias", out.tensor("out_proj.bias"))
 
-parts.write_codec(out, codec, sha256)
+parts.write_codec(out, codec, sha256, distilled_decoders())
 out.check_converted()
 path = parts.write_identity_and_save(out, pin, card, NAMES[args.model], args.out_dir)
 print("wrote", path, "with the codec", sha256)

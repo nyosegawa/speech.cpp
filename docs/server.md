@@ -104,7 +104,7 @@ A speech request is a JSON object:
 | `response_format` | `wav` (the default) or `pcm`. `mp3` (OpenAI's default), `opus`, `aac` and `flac` are refused |
 | `stream_format` | `audio` (the default) or `sse`, which needs `pcm` |
 | `speed`, `instructions` | OpenAI's members, as the options of the same names |
-| `original_audio` | a WAV file as base64: the speech that this speech continues, whose text `original_text` gives, for a model that takes `original_text` (`irodori-tts-v5`, `irodori-tts-v5-mf`) |
+| `original_audio` | a WAV file as base64: the speech that this speech continues, whose text `original_text` gives, for a model that takes `original_text` (the Irodori-TTS v5 models) |
 | any other option | every option of the vocabulary by its name ([c-api.md](c-api.md#options)), such as `language`, `seed`, `steps` or `temperature`, which the model checks |
 
 - A member speech.cpp does not take is refused rather than ignored, and so is `instructions` for a model that takes

@@ -1,13 +1,16 @@
 """Runs the official Irodori-TTS v5 on the CPU in float32 and saves the tensors the C++ port is checked against.
 
-usage: uv run python dump.py (small | small-mf) <out dir> <text> (<reference.wav>... | --no-ref) [--seed n] [--steps n]
+usage: uv run python dump.py (small | small-mf | small-pdd4 | small-pdd2) <out dir> <text> (<reference.wav>... | --no-ref)
+                             [--seed n] [--steps n]
                              [--seconds s | --duration-scale x] [--speed x]
                              [--original-text t (--continuation-wav f | --continuation-latent f.npy)] [request options]
 
 small runs 40 Euler steps unless --steps says otherwise, with the runtime's default guidance (text 3, speaker 5,
 voice 3, style 5 and tags 5, the first two while t >= 0.5 and the others while t >= 0.7), independent unless
 --cfg-guidance-mode alternating. small-mf runs 4 MeanFlow steps unless --steps says otherwise, without guidance, and
-takes none of the RF options or a voice caption, which the runtime would ignore or refuse.
+takes none of the RF options or a voice caption, which the runtime would ignore or refuse. small-pdd4 and small-pdd2 run
+the model card's sample_pdd(), taken from the pinned card and run as it is, in the steps they have heads for, without
+guidance, and take none of the RF options or --steps, which it ignores.
 
 --seconds fixes the length and --duration-scale scales the predicted one; --speed is OpenAI's speed, which
 Irodori-TTS-Server divides both by. --no-ref speaks without a reference (speech.cpp's voice none). Several references
@@ -60,7 +63,7 @@ then recomputed from those inputs and asserted to give the same. Writes <out dir
   dit_branches           the DiT output of each branch of the guided steps, one step after another, the branch with
                          every condition first, [rows, S, 32]; meta.json's "branches" names, step by step, the condition
                          each other branch leaves out (text, speaker, voice, style, or tag for the text without its tags)
-  dit_velocity           the velocity of each step after guidance and rescaling, [steps, S, 32]
+  dit_velocity           the velocity of each step after guidance and rescaling, or PDD's head of the step, [steps, S, 32]
   dit_x                  the latent after each step, [steps, S, 32]
   dit_step0_blocks       each DiT block's output in the first step, [12, branches, S, 1280]
   dit_cond               the timestep condition of each step, its interval's added for small-mf, [steps, 3840]
@@ -83,7 +86,7 @@ from irodori_tts.codec import DACVAECodec
 from irodori_tts.layers import masked_mean, patch_sequence_with_mask
 from irodori_tts.text_normalization import normalize_text
 
-from pins import CODE, CODEC, MODELS, model_files, snapshot
+from pins import CODE, CODEC, MODELS, card_code, model_files, snapshot
 
 parser = argparse.ArgumentParser()
 parser.add_argument("model", choices=sorted(MODELS))
@@ -122,6 +125,11 @@ assert bool(args.references) + args.no_ref == 1, "give references or --no-ref"
 assert bool(args.original_text) == bool(args.continuation_wav or args.continuation_latent), "a continuation takes --original-text and its audio"
 assert not (args.continuation_wav and args.continuation_latent), "give --continuation-wav or --continuation-latent, not both"
 options = {name: getattr(args, name) for name in OPTIONS if getattr(args, name) is not None}
+card = card_code(args.model)
+pdd = card is not None
+if pdd:
+    pdd_steps = card["STEPS"]
+    assert not set(options) & set(RF_OPTIONS) and args.steps is None, "sample_pdd() takes none of the RF options or steps"
 if args.keep_tail:
     options["keep_tail"] = True
 os.makedirs(args.out_dir, exist_ok=True)
@@ -366,7 +374,8 @@ for i, group in enumerate(steps):
             outs.append(out[row : row + 1])
             names.append(branch_name(row, c))
     assert names[0] is None and None not in names[1:]
-    v = outs[0]
+    # PDD's output holds a head for each step, and its step takes its own.
+    v = outs[0].reshape(1, S, pdd_steps, -1)[:, :, i] if pdd else outs[0]
     for name, branch in zip(names[1:], outs[1:]):
         v = v + (tag_coefs[i] if name == "tag" else scales[name]) * (outs[0] - branch)
     if len(outs) > 1:
@@ -416,7 +425,7 @@ save("audio", result.audio.reshape(-1))
 for name, array in saved.items():
     np.save(os.path.join(args.out_dir, f"{name}.npy"), array)
 meta = {
-    "code": CODE, "model": MODELS[args.model], "codec": CODEC, "seed": args.seed,
+    "code": CODE, "model": MODELS[args.model], "codec": CODEC, "seed": args.seed, "pdd": pdd,
     "text": args.text, "normalized_text": normalize_text(args.text, preserve_tags=True).strip(), "tokens": n,
     "original_text": args.original_text,
     "reference": None if args.no_ref else (os.path.basename(args.references[0]) if len(args.references) == 1

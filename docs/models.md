@@ -17,6 +17,8 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`irodori-tts-large`](https://huggingface.co/sakasegawa/Irodori-TTS-v4-Large-GGUF) | synthesis | ja | `Irodori-TTS-3.4B-v4-Q8_0.gguf`, 3.88 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Irodori-TTS](models/irodori-tts.md) |
 | [`irodori-tts-v5`](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-GGUF) | synthesis | ja | `Irodori-TTS-1.3B-v5-Q8_0.gguf`, 1.66 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Irodori-TTS](models/irodori-tts.md) |
 | [`irodori-tts-v5-mf`](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-MF-GGUF) | synthesis | ja | `Irodori-TTS-1.3B-MF-v5-Q8_0.gguf`, 1.65 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Irodori-TTS](models/irodori-tts.md) |
+| [`irodori-tts-v5-pdd4`](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF) | synthesis | ja | `Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf`, 1.76 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Irodori-TTS](models/irodori-tts.md) |
+| [`irodori-tts-v5-pdd2`](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF) | synthesis | ja | `Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf`, 1.76 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Irodori-TTS](models/irodori-tts.md) |
 | [`drama-3`](https://huggingface.co/sakasegawa/drama-3-GGUF) | synthesis | 83 languages | `Drama-35B-A3B-v3-Q4_K.gguf`, 20.8 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Drama 3](models/drama3.md), built with Fish Audio |
 | [`qwen3-asr-0.6b`](https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF) | recognition | 30 languages | `Qwen3-ASR-0.6B-Q8_0.gguf`, 0.84 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-ASR](models/qwen3-asr.md) |
 | [`qwen3-asr-1.7b`](https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF) | recognition | 30 languages | `Qwen3-ASR-1.7B-Q8_0.gguf`, 2.18 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-ASR](models/qwen3-asr.md) |
@@ -142,7 +144,9 @@ speech.cpp is under the MIT License. The weights are their authors', under these
 | `irodori-tts-mf`, `irodori-tts` | Aratako | MIT License, with the ethical restrictions of their model cards: no voice cloning without consent, no deepfakes or misinformation |
 | `irodori-tts-large` | Aratako | Gemma Terms of Use, since its text encoder derives from Google's T5Gemma 2, with the same ethical restrictions |
 | `irodori-tts-v5`, `irodori-tts-v5-mf` | Aratako | MIT License, with the ethical restrictions of their model cards |
+| `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` | DeNA, from Aratako's `irodori-tts-v5` | MIT License, with the ethical restrictions of their model cards |
 | the codec in the Irodori-TTS files, Semantic-DACVAE-Japanese-32dim | Aratako, from Meta's facebook/dacvae-watermarked | MIT License; Meta's model is under the Apache License 2.0 |
+| the distilled decoders in the files of `irodori-tts-v5-pdd4` and `irodori-tts-v5-pdd2` | DeNA, from the codec's decoder | MIT License |
 | `drama-3` | Fish Audio | Fish Audio Community License 1.0: research and non-commercial use is free, commercial use is allowed below USD 500,000 of yearly revenue, and a speech or voice-cloning service for others needs a separate license. Built with Fish Audio |
 | `reazonspeech-v2` | reazon-research | Apache License 2.0 |
 | `parakeet-tdt_ctc-0.6b-ja`, `parakeet-tdt-0.6b-v3` | NVIDIA | CC-BY-4.0 |

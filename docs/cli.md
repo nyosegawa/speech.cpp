@@ -123,7 +123,8 @@ speech tts MODEL -o FILE|- [options] [TEXT]
   of text with neither that is still too long fails. Irodori-TTS v5 speaks a text whole, its first sentence alone and
   the rest continuing it. Qwen3-TTS speaks a text whole, up to 24565 tokens.
 - `--original-audio` and `--original-text` give the speech a text continues and its words, for a model that takes
-  `original_text` (`irodori-tts-v5`, `irodori-tts-v5-mf`), so that the text keeps that speech's voice and way of speaking.
+  `original_text` (`irodori-tts-v5`, `irodori-tts-v5-mf`, `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2`), so
+  that the text keeps that speech's voice and way of speaking.
 - `--seed` applies to every text and every sentence. Without it, each text draws its own seed, which `-v` reports. The
   same seed gives the same audio on the same device.
 - A request that stops at `--max-seconds`, or at the longest speech the model makes (655 s for Qwen3-TTS), is reported

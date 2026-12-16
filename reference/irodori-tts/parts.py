@@ -28,7 +28,7 @@ ARCH = "irodori-tts"
 P = f"{ARCH}."
 # Each layout the converters of Irodori-TTS have written, with the first release of speech.cpp whose reader takes it;
 # they write the last.
-RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.8.7", 4: "0.15.0", 5: "0.16.0"}
+RELEASES = {1: "0.7.0", 2: "0.8.0", 3: "0.8.7", 4: "0.15.0", 5: "0.16.0", 6: "0.19.0"}
 LAYOUT = max(RELEASES)
 # The SPDX identifier of each license a model card names.
 LICENSES = {"mit": "MIT", "gemma": "gemma"}
@@ -90,9 +90,9 @@ def load_codec(weights, latent_dim):
     return codec, sha256
 
 
-def write_codec(out, codec, sha256):
+def write_codec(out, codec, sha256, distilled=None):
     """The codec's keys and tensors: the encoder and the mean of the bottleneck, which turn a reference voice into the
-    latent the speaker encoder reads, and the decoder."""
+    latent the speaker encoder reads, the decoder, and the decoders distilled from it in `distilled`, by name."""
     w = out.w
     encoder_rates = [int(r) for r in codec.encoder_rates]
     decoder_rates = [int(r) for r in codec.decoder_rates]
@@ -170,6 +170,33 @@ def write_codec(out, codec, sha256):
     watermark = codec.decoder.wm_model.encoder_block.pre
     snake("dec.out_snake", watermark[0])
     conv("dec.conv_out", watermark[1])
+
+    # DeNA's decoders distilled from the codec's own, at its strides and rate: the same layers with fewer channels, each
+    # with its own projection of the latent in place of the quantizer's out_proj, without weight normalization, and a
+    # tanh at the end as the codec's.
+    distilled = distilled or {}
+    out.array(P + "codec.distilled_decoders", list(distilled), GGUFValueType.STRING)
+    for name, d in distilled.items():
+        e = f"distilled.{name}"
+        conv(e + ".in_proj", d.projection)
+        conv(e + ".conv_in", d.intro)
+        assert len(d.blocks) == len(decoder_rates) and isinstance(d.post[2], torch.nn.Tanh)
+        for i, (block, stride) in enumerate(zip(d.blocks, decoder_rates)):
+            b = f"{e}.blk.{i}"
+            snake(b + ".snake", block[0])
+            up = block[1]
+            assert up.stride[0] == stride and up.kernel_size[0] == 2 * stride and up.padding[0] == stride // 2 and up.output_padding[0] == 0
+            add(b + ".up.weight", np.transpose(array(up.weight), (2, 1, 0)))
+            add(b + ".up.bias", array(up.bias))
+            for j in range(3):
+                layers = block[2 + j].layers
+                assert layers[1].dilation[0] == 3**j
+                snake(f"{b}.res.{j}.snake1", layers[0])
+                conv(f"{b}.res.{j}.conv1", layers[1])
+                snake(f"{b}.res.{j}.snake2", layers[2])
+                conv(f"{b}.res.{j}.conv2", layers[3])
+        snake(e + ".out_snake", d.post[0])
+        conv(e + ".conv_out", d.post[1])
 
 
 def write_tokenizer(out, folder):
