@@ -189,6 +189,9 @@ most of its experts on the CPU.
 | `irodori-tts-large`, Q8_0, 16 steps | 2.2 s / 1.25 s | 1.7 / 3.3 | 5.4% / 5.5% |
 | `irodori-tts-v5`, Q8_0 | 1.22 s / 1.08 s | 2.5 / 3.3 | 2.2% / 2.2% |
 | `irodori-tts-v5-mf`, Q8_0 | 0.139 s / 0.125 s | 7.6 / 12 | 2.9% / 3.7% |
+| `irodori-tts-v5-pdd4`, Q8_0 | 0.148 s / 0.120 s | 7.8 / 15 | 1.3% / 1.2% |
+| `irodori-tts-v5-pdd4`, Q8_0, `w384-48k` | 0.113 s / 0.101 s | 16 / 28 | 2.0% / 1.0% |
+| `irodori-tts-v5-pdd2`, Q8_0 | 0.111 s / 0.082 s | 8.0 / 18 | 1.6% / 2.0% |
 | `drama-3`, Q4_K | 0.28 s / 0.57 s | 1.1 / 0.55 | 1.8% / 2.3% |
 
 Recognition: the CER on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench), 23 hours of
