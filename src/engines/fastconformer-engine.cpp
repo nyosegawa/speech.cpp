@@ -28,11 +28,12 @@ public:
         const std::vector<float> projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames);
         if (!run.progress(2.0 / 3)) return {};
         const std::string & name = values.has(SPEECH_OPT_DECODING) ? values.string(SPEECH_OPT_DECODING) : recognizer_.decodings().front();
+        const int mode = recognizer_.modes().empty() ? 0 : recognizer_.mode(values.string(SPEECH_OPT_TRANSCRIPT_MODE));
         const fastconformer::DecodeOn on = recognizer_.transducer() && values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? fastconformer::DecodeOn::Cpu
                                                                                                                 : fastconformer::DecodeOn::Device;
         const auto progress = [&](double done) { return run.progress((2 + done) / 3); };
-        if (vocabulary) return with_keywords(*vocabulary, values, samples, projected, name, on, progress, run);
-        const fastconformer::Decoding found = recognizer_.decoding(projected, name, on, progress);
+        if (vocabulary) return with_keywords(*vocabulary, values, samples, projected, name, mode, on, progress, run);
+        const fastconformer::Decoding found = recognizer_.decoding(projected, name, on, progress, mode);
         if (run.stopped()) return {};
         const fastconformer::Detokenizer & detokenizer = recognizer_.detokenizer();
         Recognized out;
@@ -126,12 +127,12 @@ private:
                       [&] { return fastconformer::Vocabulary(keywords, alpha, recognizer_.words()->default_alpha()); });
     }
 
-    /** A recognition with the custom vocabulary of the request's keywords: its text alone. */
+    /** A recognition with the custom vocabulary of the request's keywords, in the transcript mode `mode`: its text alone. */
     Recognized with_keywords(const fastconformer::Vocabulary & vocabulary, const RequestValues & values, const std::vector<float> & samples,
-                             const std::vector<float> & projected, const std::string & name, fastconformer::DecodeOn on,
+                             const std::vector<float> & projected, const std::string & name, int mode, fastconformer::DecodeOn on,
                              const fastconformer::DecodingProgress & progress, Run & run) {
         const fastconformer::WordsText found = recognizer_.words()->recognize(recognizer_, vocabulary, values.boolean(SPEECH_OPT_KEYWORDS_GUARD),
-                                                                              samples, projected, name, on, progress);
+                                                                              samples, projected, name, on, progress, mode);
         if (run.stopped()) return {};
         Recognized out;
         out.text = found.text;
@@ -154,7 +155,8 @@ private:
  * time than a GPU's round trip, and on the GPU where they are F16 or F32: on an i9-9900K with 4 threads, a step of
  * parakeet-tdt-0.6b-v3 took 228 us in Q8_0 and 562 us in F16, where a graph's round trip on Vulkan takes 0.6 to 0.7 ms
  * and Metal's 0.3 ms (2026-10-13). A CTC model's decoding takes the argmax of the logits of the encoder's graph on the
- * host, wherever the model is, so that it takes no such option.
+ * host, wherever the model is, so that it takes no such option. A model with transcript modes (Haas-ja-v1.5) takes the
+ * mode, its default the first, which Haas-ASR's ModeTransducerModel takes when a call names none.
  */
 FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file) {
     FamilyInfo info;
@@ -168,6 +170,12 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
         OptionSpec decoding{SPEECH_OPT_DECODING, false, true, decodings.front()};
         decoding.choices = decodings;
         info.options.push_back(decoding);
+    }
+    const std::vector<std::string> modes = file->str_array("fastconformer.decoder.modes");
+    if (!modes.empty()) {
+        OptionSpec mode{SPEECH_OPT_TRANSCRIPT_MODE, false, true, modes.front()};
+        mode.choices = modes;
+        info.options.push_back(mode);
     }
     if (fastconformer::transducer(*file)) {
         info.options.push_back({SPEECH_OPT_DECODE_ON_CPU, false, true, fastconformer::quantized_decoding(*file)});

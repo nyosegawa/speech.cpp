@@ -1,5 +1,7 @@
 #include "transducer.h"
 
+#include <algorithm>
+#include <stdexcept>
 #include <string>
 
 #include "kda.h"
@@ -83,8 +85,11 @@ bool quantized_decoding(const ModelFile & m) {
     return true;
 }
 
-PredictionNetwork::PredictionNetwork(const ModelFile & m)
-    : m_(m), layers_(make_prediction_layers(m)), hidden_((int) m.tensor("pred.embed.weight")->ne[0]) {}
+PredictionNetwork::PredictionNetwork(const ModelFile & m, int mode)
+    : m_(m), layers_(make_prediction_layers(m)), hidden_((int) m.tensor("pred.embed.weight")->ne[0]), mode_(mode) {
+    const size_t modes = m.str_array("fastconformer.decoder.modes").size();
+    if (mode < 0 || (size_t) mode >= std::max<size_t>(modes, 1)) throw std::logic_error("a FastConformer model has no transcript mode " + std::to_string(mode));
+}
 
 PredictionNetwork::Step PredictionNetwork::build(Graph & g, int32_t label, const PredictionState & state) const {
     return build(g, g.input(std::vector<int32_t>{label}, 1), g.input(state, (int64_t) state.size()));
@@ -93,7 +98,12 @@ PredictionNetwork::Step PredictionNetwork::build(Graph & g, int32_t label, const
 PredictionNetwork::Step PredictionNetwork::build(Graph & g, ggml_tensor * label, ggml_tensor * state) const {
     ggml_context * ctx = g.ctx();
     ggml_tensor * next = nullptr;
-    ggml_tensor * output = layers_->build(ctx, ggml_get_rows(ctx, m_.tensor("pred.embed.weight"), label), state, &next);
+    ggml_tensor * x = ggml_get_rows(ctx, m_.tensor("pred.embed.weight"), label);
+    if (mode_ > 0) {
+        ggml_tensor * modes = m_.tensor("pred.modes");
+        x = ggml_add(ctx, x, ggml_view_1d(ctx, modes, hidden_, (size_t) (mode_ - 1) * modes->nb[1]));
+    }
+    ggml_tensor * output = layers_->build(ctx, x, state, &next);
     return {output, next};
 }
 

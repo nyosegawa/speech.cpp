@@ -109,6 +109,13 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
         m.size(p + "decoder.rnnt.max_symbols");
     }
     const int prediction_layers = ctc ? 0 : m.count(p + "decoder.prediction_layers");
+    // The transcript modes, the default first, which a transducer's prediction network may take: none, or two or more.
+    const std::vector<std::string> modes = m.str_array(p + "decoder.modes");
+    require(modes.empty() || (!ctc && modes.size() >= 2), m, "fastconformer.decoder.modes holds a mode alone, or modes for a CTC model");
+    for (size_t i = 0; i < modes.size(); i++) {
+        require(!modes[i].empty() && std::find(modes.begin(), modes.begin() + (std::ptrdiff_t) i, modes[i]) == modes.begin() + (std::ptrdiff_t) i, m,
+                "fastconformer.decoder.modes holds an empty or repeated mode");
+    }
     const bool kda = !ctc && m.one_of(p + "decoder.prediction", {"lstm", "kda"}) == "kda";
     int64_t kda_heads = 0;
     bool final_norm = false;
@@ -191,6 +198,8 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                           {"joint.pred.bias", {joint}, kF32},
                           {"joint.out.weight", {joint, outputs}, kMatrix},
                           {"joint.out.bias", {outputs}, kF32}});
+        // The vector each mode after the default adds to the prediction network's input.
+        if (!modes.empty()) add_block(t, "", {{"pred.modes", {predicted, (int64_t) modes.size() - 1}, kF32}});
     }
     for (int i = 1; i < halvings; i++) {
         add_block(t, "sub.conv." + std::to_string(i) + ".",
@@ -277,9 +286,11 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
  * transcribe() hears as it is. Layout 8 holds the settings of Haas-ASR 1.5's custom vocabulary, which speech.cpp follows
  * for every Haas model: a file of an earlier layout that offers it holds those of Haas-ASR before 1.5, a depth scaling
  * of 1 and an alpha of 2 whatever the number of words, and takes 1.5's in their place, a depth scaling of 0.5 and the
- * alpha of default_alpha() in haas_asr/vocabulary.py, 2 up to 20 words, falling to 1.25 at 500, in hundredths.
+ * alpha of default_alpha() in haas_asr/vocabulary.py, 2 up to 20 words, falling to 1.25 at 500, in hundredths. It also
+ * adds the transcript modes, which no model before it has.
  */
 void upgrade(ModelFile & m) {
+    if (m.layout_version() < 8) m.upgrade_str_array("fastconformer.decoder.modes", {});
     if (m.layout_version() >= 4 && m.layout_version() < 8 && m.one_of("fastconformer.vocabulary.kind", {"none", "haas-asr"}) == "haas-asr") {
         m.upgrade_f32("fastconformer.vocabulary.depth_scaling", 0.5f);
         m.upgrade_f32("fastconformer.vocabulary.alpha", 2.0f);

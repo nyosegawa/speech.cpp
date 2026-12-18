@@ -596,15 +596,16 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 # The checks of FastConformer's stages.
-foreach(stage frontend encoder transducer ctc times sentencepiece)
+foreach(stage frontend encoder ctc sentencepiece)
     add_executable(fastconformer-${stage}-check checks/fastconformer/fastconformer-${stage}-check.cpp)
     target_include_directories(fastconformer-${stage}-check PRIVATE checks)
     target_link_libraries(fastconformer-${stage}-check PRIVATE fastconformer)
 endforeach()
-# Haas-ASR's custom vocabulary, on the cases of reference/fastconformer/vocabulary_cases.py, the recognition with it, on
-# the dumps of dump.py --words, and the cache-aware streaming encoder and its decoding, on the dumps of
-# dump_streaming.py, which all read with the JSON reader of `speech`.
-foreach(stage vocabulary words streaming)
+# The transducer and the times, whose dumps' meta.json names their transcript mode, Haas-ASR's custom vocabulary, on the
+# cases of reference/fastconformer/vocabulary_cases.py, the recognition with it, on the dumps of dump.py --words, and the
+# cache-aware streaming encoder and its decoding, on the dumps of dump_streaming.py, which all read with the JSON reader
+# of `speech`.
+foreach(stage transducer times vocabulary words streaming)
     add_executable(fastconformer-${stage}-check checks/fastconformer/fastconformer-${stage}-check.cpp tools/common/json-reader.cpp)
     target_include_directories(fastconformer-${stage}-check PRIVATE checks tools/common)
     target_link_libraries(fastconformer-${stage}-check PRIVATE fastconformer)

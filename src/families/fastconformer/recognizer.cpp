@@ -12,13 +12,18 @@
 
 namespace fastconformer {
 
-Recognizer::Transducer::Transducer(const ModelFile & m, const std::vector<std::string> & names) : prediction(m), joint(m), names(names) {
-    for (const std::string & name : names) decoders.push_back(make_decoder(m, prediction, joint, name));
+Recognizer::Transducer::Transducer(const ModelFile & m, const std::vector<std::string> & names) : joint(m), names(names) {
+    const size_t modes = std::max<size_t>(m.str_array("fastconformer.decoder.modes").size(), 1);
+    for (size_t mode = 0; mode < modes; mode++) {
+        predictions.push_back(std::make_unique<PredictionNetwork>(m, (int) mode));
+        for (const std::string & name : names) decoders.push_back(make_decoder(m, *predictions.back(), joint, name));
+    }
 }
 
-const Decoder & Recognizer::Transducer::decoder(const std::string & name) const {
+const Decoder & Recognizer::Transducer::decoder(const std::string & name, int mode) const {
+    if (mode < 0 || (size_t) mode >= predictions.size()) throw std::logic_error("a FastConformer model has no transcript mode " + std::to_string(mode));
     for (size_t i = 0; i < names.size(); i++) {
-        if (names[i] == name) return *decoders[i];
+        if (names[i] == name) return *decoders[(size_t) mode * names.size() + i];
     }
     throw std::logic_error("a FastConformer model has no decoding named " + name);
 }
@@ -39,6 +44,7 @@ Recognizer::Recognizer(const std::string & path, ggml_backend_t backend, int thr
       edge_(model_.u32("fastconformer.audio.edge_silence_samples")),
       encoder_(model_, backend),
       decoding_names_(fastconformer::decodings(model_)),
+      modes_(model_.str_array("fastconformer.decoder.modes")),
       detokenizer_(model_),
       separators_(model_.str_array("fastconformer.segment.separators")),
       breaks_(model_.str_array("fastconformer.segment.breaks")),
@@ -58,9 +64,16 @@ Recognizer::~Recognizer() {
     ggml_gallocr_free(allocr_);
 }
 
-const PredictionNetwork & Recognizer::prediction() const {
+const PredictionNetwork & Recognizer::prediction(int mode) const {
     if (!device_) throw std::logic_error("a CTC model has no prediction network");
-    return device_->prediction;
+    if (mode < 0 || (size_t) mode >= device_->predictions.size()) throw std::logic_error("a FastConformer model has no transcript mode " + std::to_string(mode));
+    return *device_->predictions[(size_t) mode];
+}
+
+int Recognizer::mode(const std::string & name) const {
+    const auto it = std::find(modes_.begin(), modes_.end(), name);
+    if (it == modes_.end()) throw std::logic_error("a FastConformer model has no transcript mode " + name);
+    return (int) (it - modes_.begin());
 }
 
 const Joint & Recognizer::joint() const {
@@ -73,9 +86,9 @@ const CtcHead & Recognizer::ctc() const {
     return *ctc_;
 }
 
-const Decoder & Recognizer::decoder(const std::string & name) const {
-    if (device_) return device_->decoder(name);
-    if (name != decoding_names_.front()) throw std::logic_error("a CTC model has no decoding named " + name);
+const Decoder & Recognizer::decoder(const std::string & name, int mode) const {
+    if (device_) return device_->decoder(name, mode);
+    if (name != decoding_names_.front() || mode != 0) throw std::logic_error("a CTC model has no decoding named " + name + " in mode " + std::to_string(mode));
     return *ctc_greedy_;
 }
 
@@ -261,11 +274,11 @@ std::vector<std::string> Recognizer::languages(const Decoding & decoding) const 
     return {};
 }
 
-Transcript Recognizer::recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on) {
+Transcript Recognizer::recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on, int mode) {
     int64_t frames = 0;
     const std::vector<float> features = this->features(samples, frames);
     Transcript t;
-    t.decoding = decoding(streaming() ? encode(features, frames, default_streaming()) : encode(features, frames), name, on);
+    t.decoding = decoding(streaming() ? encode(features, frames, default_streaming()) : encode(features, frames), name, on, {}, mode);
     t.text = text(t.decoding);
     return t;
 }
@@ -276,17 +289,17 @@ Recognizer::OnCpu & Recognizer::cpu() {
 }
 
 Decoding Recognizer::decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on,
-                              const DecodingProgress & progress) {
-    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name).decode(projected, backend_, progress);
+                              const DecodingProgress & progress, int mode) {
+    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name, mode).decode(projected, backend_, progress);
     OnCpu & copy = cpu();
-    return copy.transducer.decoder(name).decode(projected, copy.backend.get(), progress);
+    return copy.transducer.decoder(name, mode).decode(projected, copy.backend.get(), progress);
 }
 
 Decoding Recognizer::decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on,
-                              const DecodingProgress & progress, const Boost & boost) {
-    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name).decode(projected, backend_, progress, boost);
+                              const DecodingProgress & progress, const Boost & boost, int mode) {
+    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name, mode).decode(projected, backend_, progress, boost);
     OnCpu & copy = cpu();
-    return copy.transducer.decoder(name).decode(projected, copy.backend.get(), progress, boost);
+    return copy.transducer.decoder(name, mode).decode(projected, copy.backend.get(), progress, boost);
 }
 
 std::vector<Segment> Recognizer::segments(const Decoding & decoding) const {

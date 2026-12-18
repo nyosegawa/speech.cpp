@@ -68,6 +68,14 @@ MODELS = {
         "sha256": "c03ff845976a8eb31f5ee6a653dd5f2cf471d4f416730b59c2c2d249820b337d",
         "environment": "haas",
     },
+    "Haas-ja-v1.5": {
+        "repository": "third-intelligence/Haas-ja-v1.5",
+        "revision": "faed245a74b5757815076e6b4b9d4314f400b69a",
+        "file": "Haas-ja-v1.5.nemo",
+        "size": 1285447680,
+        "sha256": "1c1f202b7d832883c6e12e4866ef90cf3d4c1e30a46ce4f0a4616b5b7c81289d",
+        "environment": "haas",
+    },
     "KLab-ASR-v1.0": {
         "repository": "TUT-SLP-lab/KLab-ASR-v1.0",
         "revision": "558b8782878e52f3405bbf4347846ad752acf875",

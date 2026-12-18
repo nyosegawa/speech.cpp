@@ -7,7 +7,8 @@
 // dump.py --texts writes. The
 // dumps are those of the model, in <reference out dir>/<its general.name>/: the model's default decoding is checked
 // against the dump's own tokens and text, and each other one against those in the dump's folder of its name, which
-// dump.py --greedy writes for an RNN-T's greedy decoding.
+// dump.py --greedy writes for an RNN-T's greedy decoding. A dump in a transcript mode other than the default, which its
+// meta.json names, is checked in that mode.
 //
 // usage: fastconformer-transducer-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
@@ -20,6 +21,7 @@
 #include "args.h"
 #include "backend.h"
 #include "compare.h"
+#include "dump-mode.h"
 #include "reference-dumps.h"
 #include "fastconformer/layout.h"
 #include "fastconformer/recognizer.h"
@@ -90,10 +92,9 @@ int main(int argc, char ** argv) {
         bool ok = true;
         {
             Recognizer recognizer(args[1], backend, default_threads());
-            const PredictionNetwork & prediction = recognizer.prediction();
             const Joint & joint = recognizer.joint();
             const std::vector<std::string> & decodings = recognizer.decodings();
-            const int hidden = prediction.hidden(), outputs = joint.outputs(), blank = recognizer.decoder(decodings.front()).blank();
+            const int hidden = recognizer.prediction().hidden(), outputs = joint.outputs(), blank = recognizer.decoder(decodings.front()).blank();
             const bool tdt = recognizer.model().str("fastconformer.decoder.kind") == "tdt";
             std::vector<DecodeOn> places{DecodeOn::Cpu};
             if (!recognizer.on_cpu()) places.push_back(DecodeOn::Device);
@@ -118,6 +119,8 @@ int main(int argc, char ** argv) {
                 const Npy joint_steps = read_npy((d / "joint_steps.npy").u8string());
                 const Npy joint_output = read_npy((d / "joint_output.npy").u8string());
                 const Npy audio = read_npy((d / "audio.npy").u8string());
+                const int mode = dump_mode(recognizer, d);
+                const PredictionNetwork & prediction = recognizer.prediction(mode);
                 // NeMo's tokens and text of each decoding of the model, in its order.
                 std::vector<std::vector<int32_t>> want_ids;
                 std::vector<std::string> want_text;
@@ -126,8 +129,9 @@ int main(int argc, char ** argv) {
                     want_ids.push_back(read_npy((from / "ids.npy").u8string()).i32);
                     want_text.push_back(dump_text(from / "text.txt"));
                 }
-                std::printf("%s (%.2f s, %zu prediction steps, %zu joint evaluations)\n", d.filename().u8string().c_str(),
-                            (double) audio.f32.size() / recognizer.sample_rate(), pred_labels.i32.size(), joint_frames.i32.size());
+                std::printf("%s%s (%.2f s, %zu prediction steps, %zu joint evaluations)\n", d.filename().u8string().c_str(),
+                            mode ? (", " + recognizer.modes()[(size_t) mode]).c_str() : "", (double) audio.f32.size() / recognizer.sample_rate(),
+                            pred_labels.i32.size(), joint_frames.i32.size());
 
                 // The prediction network on the dump's labels, each step from the state of the step it continues: the
                 // one before it in greedy TDT decoding, the step of its hypothesis' labels in RNN-T's beam search.
@@ -186,7 +190,7 @@ int main(int argc, char ** argv) {
                 const std::vector<float> dump_projected = Graph::read(projected);
                 for (size_t k = 0; k < decodings.size(); k++) {
                     for (const DecodeOn on : places) {
-                        const Decoding decoding = recognizer.decoding(dump_projected, decodings[k], on);
+                        const Decoding decoding = recognizer.decoding(dump_projected, decodings[k], on, {}, mode);
                         const std::string text = recognizer.detokenizer().text(decoding.ids);
                         std::printf("  %s decoding on the %s: ids %s, text %s, %zu graphs\n", decodings[k].c_str(), place_name(on),
                                     decoding.ids == want_ids[k] ? "equal" : "DIFFER", text == want_text[k] ? "equal" : "DIFFERS", decoding.graphs);
@@ -199,8 +203,8 @@ int main(int argc, char ** argv) {
                 }
 
                 // The whole path with each decoding, timed after a first run that builds Metal's pipelines.
-                for (const std::string & name : decodings) recognizer.recognize(audio.f32, name);
-                for (const std::string & name : decodings) recognizer.decoding(dump_projected, name, DecodeOn::Device);
+                for (const std::string & name : decodings) recognizer.recognize(audio.f32, name, DecodeOn::Cpu, mode);
+                for (const std::string & name : decodings) recognizer.decoding(dump_projected, name, DecodeOn::Device, {}, mode);
                 const auto t0 = Clock::now();
                 int64_t frames = 0;
                 const std::vector<float> features = recognizer.features(audio.f32, frames);
@@ -211,7 +215,7 @@ int main(int argc, char ** argv) {
                 for (size_t k = 0; k < decodings.size(); k++) {
                     for (const DecodeOn on : places) {
                         const auto t3 = Clock::now();
-                        const Decoding decoding = recognizer.decoding(path_projected, decodings[k], on);
+                        const Decoding decoding = recognizer.decoding(path_projected, decodings[k], on, {}, mode);
                         const auto t4 = Clock::now();
                         const std::string text = recognizer.detokenizer().text(decoding.ids);
                         std::printf("    %s decoding on the %s: ids %s, text %s; %.1f ms, %zu graphs\n", decodings[k].c_str(), place_name(on),

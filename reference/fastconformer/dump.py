@@ -1,12 +1,14 @@
 """Runs a pinned NeMo FastConformer on the CPU in float32 and saves the tensors the C++ port is checked against.
 
-usage: uv run python dump.py <model> <out dir> <audio.wav>...
+usage: uv run python dump.py [--mode <mode>] <model> <out dir> <audio.wav>...
        uv run python dump.py --times <model> <out dir>
        uv run python dump.py --greedy <model> <out dir>
        uv run python dump.py --texts <model> <out dir>
        uv run python dump.py --words <words.json> <model> <out dir>
 
-Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/. The model hears
+Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/, or for a transcript
+mode other than the model's default, which --mode names for a model that has modes (Haas-ja-v1.5), to
+<out dir>/<model>/<mode>/<file name without .wav>/, decoded and timed in that mode. The model hears
 it with the silence its pin's edge_silence_seconds gives on either side, as the checkpoint's own package pads it, and
 NeMo's transcribe() reads that from a WAVE file of float32 samples. The
 stages are those of the official forward pass and of the default decoding of its transducer (greedy TDT, or beam
@@ -36,7 +38,8 @@ or for a CTC head
   frame_labels   the label greedy decoding takes on each frame, its argmax, [T]
   ids            the token ids of the decoding, each run of a token in frame_labels once, without the blank, [m]
 
-text.txt holds the text in UTF-8 without a newline, and meta.json the same text and the lengths. The text of the
+text.txt holds the text in UTF-8 without a newline, and meta.json the same text, the lengths and the transcript mode,
+or null for a model without modes. The text of the
 stages is asserted to equal what the official transcribe() returns with the model's default decoding.
 
 Then each file goes through transcribe(timestamps=True), whose ids and text are asserted to be the stages', and the
@@ -112,6 +115,7 @@ parser.add_argument("--times", action="store_true", help="add the times to the m
 parser.add_argument("--greedy", action="store_true", help="add NeMo's greedy decoding to the model's existing dumps")
 parser.add_argument("--texts", action="store_true", help="write NeMo's texts of token sequences with byte pieces")
 parser.add_argument("--words", help="add Haas-ASR's recognition with each custom vocabulary of this JSON file to the dumps")
+parser.add_argument("--mode", help="the transcript mode to decode the WAVE files in, of a model that has modes")
 parser.add_argument("model", choices=sorted(MODELS))
 parser.add_argument("out_dir")
 parser.add_argument("audio", nargs="*")
@@ -120,9 +124,19 @@ if args.times + args.greedy + args.texts + bool(args.words) > 1:
     parser.error("give one of --times, --greedy, --texts and --words")
 if (args.times or args.greedy or args.texts or bool(args.words)) == bool(args.audio):
     parser.error("give WAVE files, or --times, --greedy, --texts or --words without them")
+if args.mode and not args.audio:
+    parser.error("--mode takes WAVE files")
 
 pin = MODELS[args.model]
 model = restore(pin)
+modes = list(getattr(model, "modes", []))
+if args.mode:
+    if args.mode not in modes:
+        parser.error(f"{args.model} has the transcript modes {modes}, not {args.mode!r}")
+    # Haas-ASR's ModeTransducerModel decodes every later call in the mode set, transcribe() and the decoding alike.
+    model.set_mode(args.mode)
+mode = model.mode if modes else None
+mode_dir = [mode] if modes and mode != modes[0] else []
 ctc = isinstance(model, EncDecCTCModel)
 if ctc and (args.greedy or args.texts or args.words):
     parser.error(f"{args.model} decodes with a CTC head; --greedy, --texts and --words take a transducer")
@@ -243,7 +257,7 @@ def dump_stages(path):
     samples, rate = soundfile.read(path, dtype="float32")
     assert rate == sample_rate and samples.ndim == 1, f"{path} is not mono at {sample_rate} Hz"
     name = os.path.splitext(os.path.basename(path))[0]
-    out = os.path.join(args.out_dir, args.model, name)
+    out = os.path.join(args.out_dir, args.model, *mode_dir, name)
     os.makedirs(out, exist_ok=True)
     saved = {"audio": samples}
     # transcribe() ends with the encoder's unfreeze(), which puts it in training: dropout would run, and every
@@ -277,7 +291,7 @@ def dump_stages(path):
     meta = {
         "nemo": NEMO, "model": pin, "audio": os.path.basename(path), "samples": int(samples.shape[0]),
         "seconds": samples.shape[0] / sample_rate, "edge_silence_samples": edge, "frames": frames, "encoded_frames": t,
-        "text": text,
+        "mode": mode, "text": text,
     }
     if not ctc:
         meta.update(prediction_steps=len(saved["pred_labels"]), joint_evaluations=len(saved["joint_frames"]))

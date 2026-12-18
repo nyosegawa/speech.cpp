@@ -50,11 +50,13 @@ bool quantized_decoding(const ModelFile & m);
  * NeMo's RNNTDecoder (nemo/collections/asr/modules/rnnt.py) with the blank as the embedding's padding: an
  * embedding of the tokens and the blank, whose blank row is zero, then the layers of make_prediction_layers(). One step
  * takes the last label and the state and gives the last layer's output. The blank fed first is the start of the
- * sequence.
+ * sequence. In a transcript mode after the default of fastconformer.decoder.modes, the mode's vector of pred.modes is
+ * added to the embedding at every step, the blank's included, as Haas-ASR's ModeTransducerModel adds it.
  */
 class PredictionNetwork {
 public:
-    explicit PredictionNetwork(const ModelFile & m);
+    /** The network of the file `m` in the transcript mode `mode`, an index of fastconformer.decoder.modes, 0 without modes. */
+    PredictionNetwork(const ModelFile & m, int mode);
 
     /** The tensors of one step: the output [hidden] and the next state [state_size()]. */
     struct Step {
@@ -80,6 +82,8 @@ private:
     const ModelFile & m_;
     std::unique_ptr<PredictionLayers> layers_;
     int hidden_;
+    /** The index of the transcript mode in fastconformer.decoder.modes, whose row of pred.modes is mode_ - 1. */
+    int mode_;
 };
 
 /**

@@ -54,12 +54,13 @@ public:
 
     /**
      * Haas-ASR's text of `samples` with `vocabulary`'s words, from `projected`, their encoder's output, by the decoding
-     * `name` computed where `on` says: the plain decoding's text where the audio has no speech, and otherwise, decoded
+     * `name` in the transcript mode `mode` computed where `on` says: the plain decoding's text where the audio has no speech, and otherwise, decoded
      * again with the words boosted at `vocabulary`'s alpha, the boosted text where it differs, guarded where `guard` is
      * set, with the words in their written forms. `progress` hears the two decodings in turn, as halves.
      */
     WordsText recognize(Recognizer & recognizer, const Vocabulary & vocabulary, bool guard, const std::vector<float> & samples,
-                        const std::vector<float> & projected, const std::string & name, DecodeOn on, const DecodingProgress & progress) const;
+                        const std::vector<float> & projected, const std::string & name, DecodeOn on, const DecodingProgress & progress,
+                        int mode) const;
 
     /** The alpha of a vocabulary whose request gives none, by its number of words. */
     const DefaultAlpha & default_alpha() const { return default_alpha_; }

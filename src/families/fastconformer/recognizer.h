@@ -61,8 +61,17 @@ public:
     /** The names of the model's decodings, the default first (fastconformer::decodings()). */
     const std::vector<std::string> & decodings() const { return decoding_names_; }
 
-    /** The text of mono samples at sample_rate(), decoded with the decoding of decodings() named `name` where `on` says. */
-    Transcript recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on = DecodeOn::Cpu);
+    /** The transcript modes of the model, the default first, or none (fastconformer.decoder.modes). */
+    const std::vector<std::string> & modes() const { return modes_; }
+
+    /** The index in modes() of the transcript mode `name`, which the model has. */
+    int mode(const std::string & name) const;
+
+    /**
+     * The text of mono samples at sample_rate(), decoded with the decoding of decodings() named `name` where `on` says,
+     * in the transcript mode of modes() at index `mode`.
+     */
+    Transcript recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on = DecodeOn::Cpu, int mode = 0);
     /** The same with the default decoding. */
     Transcript recognize(const std::vector<float> & samples) { return recognize(samples, decodings().front()); }
 
@@ -141,13 +150,14 @@ public:
 
     /**
      * The tokens of encode()'s output with the frames they were emitted on, by the decoding of decodings() named
-     * `name`, computed where `on` says, telling `progress` how far it has come.
+     * `name` in the transcript mode of modes() at index `mode`, computed where `on` says, telling `progress` how far it
+     * has come.
      */
     Decoding decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on = DecodeOn::Cpu,
-                      const DecodingProgress & progress = {});
+                      const DecodingProgress & progress = {}, int mode = 0);
     /** The same with `boost`'s words boosted, by a decoding that boosts them (TdtDecoder). */
     Decoding decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on, const DecodingProgress & progress,
-                      const Boost & boost);
+                      const Boost & boost, int mode = 0);
     /** The same with the default decoding. */
     Decoding decoding(const std::vector<float> & projected) { return decoding(projected, decodings().front()); }
 
@@ -181,13 +191,13 @@ public:
     const Encoder & encoder() const { return encoder_; }
     /** Whether the model decodes with a transducer (fastconformer::transducer()). */
     bool transducer() const { return device_ != nullptr; }
-    /** A transducer's prediction network and joint on the model's device. */
-    const PredictionNetwork & prediction() const;
+    /** A transducer's prediction network in the transcript mode of modes() at index `mode`, and its joint, on the model's device. */
+    const PredictionNetwork & prediction(int mode = 0) const;
     const Joint & joint() const;
     /** A CTC model's head. */
     const CtcHead & ctc() const;
-    /** The decoding of decodings() named `name` on the model's device. */
-    const Decoder & decoder(const std::string & name) const;
+    /** The decoding of decodings() named `name` in the transcript mode `mode` on the model's device. */
+    const Decoder & decoder(const std::string & name, int mode = 0) const;
     const Detokenizer & detokenizer() const { return detokenizer_; }
     /** Whether the model is on the CPU, where DecodeOn::Device decodes too. */
     bool on_cpu() const { return on_cpu_; }
@@ -195,17 +205,21 @@ public:
     const WordsModel * words() const { return words_.get(); }
 
 private:
-    /** The prediction network, the joint and the decoders of decodings() over the tensors of one model file. */
+    /**
+     * The prediction network in each transcript mode, the joint and the decoders of decodings() in each mode over the
+     * tensors of one model file.
+     */
     struct Transducer {
         Transducer(const ModelFile & m, const std::vector<std::string> & names);
         Transducer(const Transducer &) = delete;
         Transducer & operator=(const Transducer &) = delete;
-        const Decoder & decoder(const std::string & name) const;
+        const Decoder & decoder(const std::string & name, int mode) const;
 
-        PredictionNetwork prediction;
+        /** The network in each mode of fastconformer.decoder.modes, or in the one mode of a model without modes. */
+        std::vector<std::unique_ptr<PredictionNetwork>> predictions;
         Joint joint;
         const std::vector<std::string> & names;
-        /** The decoders of `names`, in their order. */
+        /** The decoders of `names` in their order, for each mode in turn. */
         std::vector<std::unique_ptr<Decoder>> decoders;
     };
 
@@ -242,6 +256,7 @@ private:
     size_t edge_;
     Encoder encoder_;
     std::vector<std::string> decoding_names_;
+    std::vector<std::string> modes_;
     /** A transducer's decoding on the model's device, or none for a CTC model, which has ctc_ and ctc_greedy_. */
     std::unique_ptr<Transducer> device_;
     std::unique_ptr<CtcHead> ctc_;

@@ -4,10 +4,11 @@ reads.
 usage: uv run python convert.py <model> <out dir>
 
 Writes parakeet-tdt_ctc-0.6B-ja-F32.gguf, parakeet-tdt-0.6B-v3-F32.gguf, reazonspeech-nemo-619M-v2-F32.gguf,
-Haas-616M-ja-v1.0-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
+Haas-616M-ja-v1.0-F32.gguf, Haas-<size>-ja-v1.5-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
 fine-tune of one of them, named under GGUF's naming convention, in layout 8: the frontend's window and mel filterbank,
 the silence the model hears around its audio, the subsampling, the conformer layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and
-the joint, or a CTC checkpoint's head, with the SentencePiece pieces the token ids name and which of them stand for
+the joint, the vectors Haas-ja-v1.5 adds to the prediction network's input for each transcript mode but its default,
+or a CTC checkpoint's head, with the SentencePiece pieces the token ids name and which of them stand for
 bytes, the settings of the decoding transcribe() runs (greedy TDT's durations and limit, the beam and length of RNN-T's
 alignment-length synchronous beam search, or greedy RNN-T's limit) and, for RNN-T's beam search, the limit of the greedy
 decoding NeMo also runs on it, for Haas the settings of Haas-ASR's custom vocabulary with what SentencePiece encodes a
@@ -54,6 +55,7 @@ LANGUAGES = {
                              "lt", "mt", "pl", "pt", "ro", "sk", "sl", "sv", "ru", "uk"],
     "Haas-ja-v1.0": ["ja"],
     "Haas-ja-v1.0-dialogue": ["ja"],
+    "Haas-ja-v1.5": ["ja"],
     # The languages of the 19 locales the card calls transcription-ready and the 13 it calls broad-coverage, which it
     # says transcribe out of the box; its 8 adaptation-ready locales need fine-tuning first.
     "nemotron-3.5-asr-streaming-0.6b": ["en", "es", "fr", "it", "pt", "nl", "de", "tr", "ru", "ar", "hi", "ja", "ko", "vi",
@@ -82,7 +84,7 @@ DEFAULT_CHUNK_FRAMES = {"nemotron-3.5-asr-streaming-0.6b": 14, "nemotron-3.5-asr
 # general.license.link.
 LICENSES = {"parakeet-tdt_ctc-0.6b-ja": "CC-BY-4.0", "parakeet-tdt_ctc-0.6b-ja-dialogue": "CC-BY-4.0",
             "parakeet-tdt-0.6b-v3": "CC-BY-4.0", "reazonspeech-nemo-v2": "Apache-2.0", "Haas-ja-v1.0": "Apache-2.0",
-            "Haas-ja-v1.0-dialogue": "Apache-2.0", "nemotron-3.5-asr-streaming-0.6b": "LicenseRef-OpenMDW-1.1",
+            "Haas-ja-v1.0-dialogue": "Apache-2.0", "Haas-ja-v1.5": "Apache-2.0", "nemotron-3.5-asr-streaming-0.6b": "LicenseRef-OpenMDW-1.1",
             "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": "LicenseRef-OpenMDW-1.1", "KLab-ASR-v1.0": "CC-BY-NC-4.0"}
 LICENSE_REFS = {"LicenseRef-OpenMDW-1.1": ("OpenMDW-1.1", "https://openmdw.ai/license/1-1/")}
 # The parts of each model's name under GGUF's naming convention (ggml's docs/gguf.md): its line, its size where the name
@@ -96,6 +98,7 @@ NAMES = {
     "reazonspeech-nemo-v2": {"basename": "reazonspeech-nemo", "size_label": None, "finetune": None, "version": "v2"},
     "Haas-ja-v1.0": {"basename": "Haas", "size_label": None, "finetune": "ja", "version": "v1.0"},
     "Haas-ja-v1.0-dialogue": {"basename": "Haas", "size_label": None, "finetune": "ja-dialogue", "version": "v1.0"},
+    "Haas-ja-v1.5": {"basename": "Haas", "size_label": None, "finetune": "ja", "version": "v1.5"},
     "nemotron-3.5-asr-streaming-0.6b": {"basename": "nemotron-3.5-asr-streaming", "size_label": "0.6B", "finetune": None,
                                         "version": None},
     "nemotron-3.5-asr-streaming-0.6b-ja-dialogue": {"basename": "nemotron-3.5-asr-streaming", "size_label": "0.6B",
@@ -219,8 +222,10 @@ else:
 
         assert type(model) is EncDecRNNTBPEModelWithPrompt and model.concat
     else:
-        assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel)
-        assert type(model) is EncDecRNNTBPEModel or model.cur_decoder == "rnnt"
+        # Haas-ja-v1.5 is Haas-ASR's UnifiedTransducerModel, an EncDecRNNTBPEModel with transcript modes, whose
+        # transcribe() without a voiceprint and outside a stream runs the plain encoder and decoder.
+        assert type(model) in (EncDecRNNTBPEModel, EncDecHybridRNNTCTCBPEModel) or type(model).__name__ == "UnifiedTransducerModel"
+        assert isinstance(model, EncDecRNNTBPEModel) or model.cur_decoder == "rnnt"
     if streaming:
         # The streaming script's decoding: RNNTDecodingConfig's defaults with fused_batch_size -1.
         model.change_decoding_strategy(OmegaConf.structured(RNNTDecodingConfig(fused_batch_size=-1)), verbose=False)
@@ -395,6 +400,14 @@ if not ctc and prediction == "kda":
 
     w.add_float32("fastconformer.decoder.kda.qk_norm_eps", float(_kda_torch.QK_L2NORM_EPS))
     w.add_bool("fastconformer.decoder.kda.final_norm", network.final_norm is not None)
+# The transcript modes, the default first, whose vector is zero: Haas-ASR's ModeTransducerModel adds the learned
+# vector of each other mode to the prediction network's input at every step of the decoding, the blank it starts with
+# included (haas_asr.modes). Every other checkpoint has none.
+modes = [] if ctc else list(getattr(model, "modes", []))
+assert not modes or (modes[0] == model.default_mode and modes[1:] == model.mode_tag_names and len(set(modes)) == len(modes) > 1)
+if modes:
+    assert tuple(model.mode_tags.prednet_term.shape) == (len(modes) - 1, dec.pred_hidden)
+add_array("fastconformer.decoder.modes", modes, GGUFValueType.STRING)
 if decoder == "tdt":
     add_array("fastconformer.decoder.tdt.durations", durations, GGUFValueType.INT32)
     # The most tokens emitted on one frame before the decoding moves to the next.
@@ -592,6 +605,9 @@ else:
         expected |= {f"final_norm.{part}" for part in ("weight", "bias")} if network.final_norm is not None else set()
         present = {k[len("decoder.prediction.dec_rnn."):] for k in sd if k.startswith("decoder.prediction.dec_rnn.")}
         assert present == expected, sorted(present ^ expected)
+    if modes:
+        # [modes - 1, hidden], a row per mode after the default.
+        add("pred.modes", sd["mode_tags.prednet_term"])
     for x in ("enc", "pred"):
         add(f"joint.{x}.weight", sd[f"joint.{x}.weight"])
         add(f"joint.{x}.bias", sd[f"joint.{x}.bias"])
