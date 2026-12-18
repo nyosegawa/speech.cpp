@@ -57,7 +57,7 @@ void add_speaker(std::vector<TensorSpec> & t, const ModelFile & m) {
     const int n_fft = m.size(p + "frontend.n_fft");
     // The front end's real FFT packs the frame's values in pairs.
     require(n_fft % 2 == 0, m, "fastconformer.speaker.frontend.n_fft is odd");
-    m.size(p + "frontend.hop_length");
+    const int hop = m.size(p + "frontend.hop_length");
     for (const char * key : {"frontend.preemphasis", "frontend.eps", "norm_guard", "layer_norm_eps", "group_norm_eps", "pool_std_guard"}) {
         const float value = m.f32(p + key);
         require(value >= 0 && std::isfinite(value), m, p + key + " is negative or not finite");
@@ -125,6 +125,11 @@ void add_speaker(std::vector<TensorSpec> & t, const ModelFile & m) {
                        {"pw.weight", {hidden, hidden}, kSpeakerMatrix}, {"pw.bias", {hidden}, kF32}});
         }
     }
+    // The shortest enrollment has frames enough for the last stage and for the pooling's unbiased variance, two or more
+    // after the frames the network drops (SpectralFeaturesTF pads hop_length / 2 zeros on either side).
+    const int64_t frames = ((int64_t) min_samples + 2 * (hop / 2) - window) / hop + 1;
+    require((int64_t) min_samples >= window && frames / stride * stride >= std::max<int64_t>(2, stride), m,
+            "fastconformer.speaker.min_samples gives the speaker network too few frames");
     const int64_t heads_out = m.width("spk.head.weight", 1), pooled = heads_out * f;
     const int64_t bottleneck = m.width("spk.pool.att1.weight", 1), dim = m.width("spk.out.weight", 1);
     add_block(t, "spk.", {{"mix", {width, (int64_t) blocks.size() + 1}, kF32},
