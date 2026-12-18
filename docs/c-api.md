@@ -152,7 +152,8 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
   refused.
 - **Voices.** `speech_voice_add()` adds a voice to a loaded model from a voice file, or from a reference WAVE file at any
   rate where `speech_model_info_voice_recordings()` says so. `speech_voice_make()` writes a voice file from a reference,
-  reading only the codec from the model file. `speech_voice_make_from()` writes one from the parameters
+  reading only the codec from the model file, or for Haas-ja-v1.5 its speaker network, whose voiceprint a recognition
+  with `voice` follows ([models/haas.md](models/haas.md#focus-mode)). `speech_voice_make_from()` writes one from the parameters
   `speech_voice_params_new()` makes: several references (`speech_voice_params_add_reference()`), another loudness
   (`speech_voice_params_set_loudness()`) or the recordings' own (`speech_voice_params_keep_loudness()`), or a
   speaker-inversion embedding instead (`speech_voice_params_set_embedding()`); for Drama 3, each reference's words
@@ -417,7 +418,7 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 
 | Option | Type | Neutral | Taken by |
 |---|---|---|---|
-| `voice` | string | none | [Qwen3-TTS](models/qwen3-tts.md#options), [Irodori-TTS](models/irodori-tts.md#options), [Drama 3](models/drama3.md#options); required; Haru, a voice added from a recording or a voice file |
+| `voice` | string | none | [Qwen3-TTS](models/qwen3-tts.md#options), [Irodori-TTS](models/irodori-tts.md#options), [Drama 3](models/drama3.md#options); required; Haru and [Haas-ja-v1.5](models/haas.md#focus-mode), a voice added from a recording or a voice file |
 | `language` | string | `auto` | every model but Silero VAD, Nemotron 3 Diarization and RE-USE, which take `auto` alone |
 | `seed` | int | none | Qwen3-TTS, Irodori-TTS, Drama 3, Haru |
 | `speed`, `seconds`, `duration_scale`, `steps` | float, float, float, int | 1, none, 1, none | Irodori-TTS |
@@ -517,7 +518,8 @@ loaded on Metal, with two of its nine voices and four of its options shown:
   file or a recording says none, but for Drama 3, whose description names the voice's speakers (`speakers 0 and 1`). A
   model of another task than synthesis has no `voices`, `incremental` or `max_text_tokens`.
 - `voice_files` is true for a model that takes voices made from recordings; `voice_codec` then follows it, the hash a
-  voice file must carry. `voice_recordings` is true for a model that adds a voice from a WAVE file as well (Irodori-TTS, Haru),
+  voice file must carry: of the codec, or of Haas-ja-v1.5's speaker network. `voice_recordings` is true for a model
+  that adds a voice from a WAVE file as well (Irodori-TTS, Haru, Haas-ja-v1.5),
   and false for one that needs a voice file (Drama 3, whose voice files hold each recording's words).
 - An option has `type` (`string`, `int`, `float`, `bool`), `required`, `steers`, and where they apply `default`,
   `minimum` or `exclusive_minimum`, `maximum`, and `choices`.

@@ -107,12 +107,13 @@ A synthesis request needs a `voice`; a conversation takes one or none.
 | Irodori-TTS | the voice of a reference recording you add, as a WAVE file or a voice file, or `none`, with which the model chooses a voice ([Voices](models/irodori-tts.md#voices)) |
 | Drama 3 | `none`, with which the model chooses a voice for each speaker, or the voices of a voice file made from recordings and their transcripts ([Voices](models/drama3.md#voices)); it takes a voice file, not a WAVE file |
 | Haru | the voice of a recording of one speaker you add, as a WAVE file or a voice file, or a voice of its own ([Voices](models/haru.md#voices)) |
+| Haas-ja-v1.5 | a recognition takes one or none: the voice of a recording of one speaker you add, as a WAVE file or a voice file, whose speaker it follows ([Focus mode](models/haas.md#focus-mode)) |
 
 A WAVE file is encoded each time it is added; `speech voice` encodes it once into a voice file.
 
 | Entry point | How to add a voice |
 |---|---|
-| `speech tts`, `speech talk` | `--add-voice NAME=FILE`, repeatable |
+| `speech tts`, `speech talk`, `speech asr` | `--add-voice NAME=FILE`, repeatable |
 | `speech worker` | `--add-voice NAME=FILE`, or the request `add_voice` |
 | `speech serve` | `--add-voice NAME=FILE`, or a recording on the page (Irodori-TTS, Haru) |
 | C API | `speech_voice_add()` |

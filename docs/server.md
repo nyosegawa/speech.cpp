@@ -57,7 +57,7 @@ machines, the client's address.
 | `--port N` | the port, 8080 unless given, or 0 for any free one |
 | `--open` | open the page in the browser once the server listens; without a MODEL the server starts with none |
 | `--cors-origin ORIGIN` | an origin a web page may call the server from, such as `http://localhost:5173`, or `*` for any; repeatable |
-| `--add-voice NAME=FILE` | add a voice to the synthesis model and the dialogue model, where given, from a voice file or a WAVE file; repeatable |
+| `--add-voice NAME=FILE` | add a voice to the synthesis model, the dialogue model and a recognition model with focus mode (Haas-ja-v1.5), where given, from a voice file or a WAVE file; repeatable |
 | `--device`, `--threads`, `--no-warmup` | as for the worker, for every model the server loads, the page's included, but the detection model, which runs on the CPU with one thread |
 | a request option, such as `--steps 8` or `--language ja` | the default of every request that does not set it, for each model given that takes it ([cli.md](cli.md#speech-serve-and-speech-worker)). The detection model's options, such as `--threshold`, replace OpenAI's `server_vad` defaults in `chunking_strategy` and Realtime turn detection |
 | `--tts.`, `--asr.`, `--vad.`, `--diarize.`, `--enhance.` or `--talk.` and a request option, such as `--asr.language en` | the same for the synthesis, recognition, detection, diarization, enhancement or dialogue model alone. A model the page loads later keeps its own defaults |
@@ -175,6 +175,7 @@ A transcription request is a `multipart/form-data` form, as OpenAI's API takes i
 | `timestamp_granularities[]` | `segment`, `word` or both, with `verbose_json`; a model that gives no times refuses it |
 | `decoding` | speech.cpp's own: `beam` (the default) or `greedy`, for a model that takes it (`reazonspeech-v2`) |
 | `transcript_mode` | speech.cpp's own: `verbatim` (the default), or `clean` (Cohere Transcribe) or `intended` (Haas-ja-v1.5), without fillers and repetitions, for a model that takes it |
+| `voice` | speech.cpp's own: a voice of `--add-voice`, whose speaker a model with focus mode (Haas-ja-v1.5) follows ([models/haas.md](models/haas.md#focus-mode)) |
 | `chunking_strategy` | `auto`, or OpenAI's `server_vad` object: recognize each region where the detection model finds that someone speaks ([below](#by-regions)) |
 | `noise_reduction` | speech.cpp's own, named after the Realtime session's member: `near_field` or `far_field`, both of which enhance the file whole with the enhancement model before `chunking_strategy` and the recognition. Left out, the file is recognized as it is. A server without an enhancement model refuses it (400, `param` `noise_reduction`) |
 

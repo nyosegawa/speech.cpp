@@ -50,6 +50,28 @@ speech asr haas-ja-v1.5 --transcript-mode intended meeting.wav
 
 Haas-ja-v1.0 and its dialogue fine-tune have no modes and refuse the option.
 
+## Focus mode
+
+Haas-ja-v1.5 can follow one speaker in noise and under other talkers. Make a voice of that speaker from a recording of
+them alone, 0.5 to 60 s, and name it with `voice`:
+
+```sh
+speech voice haas-ja-v1.5 alice.wav alice.gguf                                # alice's voiceprint, made once
+speech asr haas-ja-v1.5 --add-voice alice=alice.gguf --voice alice meeting.wav   # the text alice speaks
+speech serve haas-ja-v1.5 --add-voice alice=alice.gguf                          # then the form field voice=alice
+```
+
+- The voice file holds the voiceprint the model's speaker network makes of the recording: 192 numbers, which work with
+  every weight type of Haas-ja-v1.5. Several recordings of the speaker (`speech voice haas-ja-v1.5 a.wav b.wav
+  alice.gguf`) make one voiceprint of them all. The recordings are taken as recorded, without a loudness.
+- `--add-voice` also takes the WAVE file itself, which the model turns into a voiceprint as it loads.
+- A request without `voice` follows no speaker.
+- Focus keeps the text to the speaker's speech more often; it does not guarantee that other voices are left out.
+- The worker's `transcribe` takes `voice` and `add_voice` adds one ([worker.md](../worker.md)); over HTTP the
+  transcription form takes the field `voice` ([server.md](../server.md)).
+
+Haas-ja-v1.0 and its dialogue fine-tune have no focus mode and refuse voices.
+
 ## A custom vocabulary
 
 Both Haas models take the custom vocabulary of Haas's Python package, Haas-ASR. You list names and terms the model
@@ -79,6 +101,7 @@ use one.
 | `timestamps` | false | add the tokens and segments with their times in seconds. A segment ends at a full stop, a question mark or an exclamation mark. Refused with `keywords` |
 | `decode_on_cpu` | true for Q8_0 and K-quant files, false for F16 and F32 | for a model on a GPU, decode on the CPU (true) or on the GPU (false). A model on the CPU decodes there either way |
 | `transcript_mode` | `verbatim` | Haas-ja-v1.5 only: `verbatim` or `intended` ([Transcript modes](#transcript-modes)) |
+| `voice` | none | Haas-ja-v1.5 only: a voice added with `--add-voice`, whose speaker the model follows ([Focus mode](#focus-mode)) |
 | `keywords` | `""` | the custom vocabulary, one keyword a line: its written form, then `=` and the readings Haas would write for it, usually in kana, separated by commas (`Haas=ハース,ハウス`). `＝`, `、` and `，` work as `=` and `,`. A keyword Haas already writes as listed needs no readings (`AIモデル`) |
 | `keywords_alpha` | 2 for up to 20 keywords, falling to 1.25 at 500 | how strongly the keywords are boosted. Larger fixes more missed words and writes more words where they were not said |
 | `keywords_guard` | true | also decode without the keywords, and keep a change the keywords made only where it holds a whole keyword |
@@ -92,6 +115,8 @@ Every stage is checked against NeMo's tensors on utterances of FLEURS' test spli
 | `haas-ja-v1.0`, 5 ja_jp utterances, 6 to 26 s, two of them with characters it writes from their bytes, on the CPU in F32 and F16 and on Metal | NeMo's text on all five |
 | `haas-ja-v1.0-dialogue`, 11 ja_jp utterances, 6 to 26 s, on the CPU in F32 and on Metal | NeMo's text on all eleven |
 | `haas-ja-v1.5`, 11 ja_jp utterances, 6 to 26 s, and 2 synthesized utterances with fillers, on the CPU in F32 and on Metal | NeMo's text on all thirteen in `verbatim`, and on two of FLEURS and the two with fillers in `intended` |
+| `haas-ja-v1.5`'s speaker network, 6 enrollments of 0.5 to 60 s cut from ja_jp utterances, on the CPU in F32 and on Metal | Haas-ASR's voiceprint, at a cosine of 0.9999996 or more |
+| `haas-ja-v1.5` in focus mode, a ja_jp utterance and its mixture with another speaker's at 0 dB, following either speaker, on the CPU in F32 and on Metal | Haas-ASR's text in all three |
 | `haas-ja-v1.0` with keywords, 11 ja_jp utterances, 6 to 26 s, each with 5 vocabularies of names and terms, on the CPU in F32 and on Metal | Haas-ASR's text on all 55 |
 
 The times of tokens and segments are NeMo's exactly with F32 weights, and with F16 weights decoding on Metal. Decoding

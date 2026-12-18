@@ -10,7 +10,7 @@ This page lists the subcommands of `speech` and their options. `speech <subcomma
 | [`speech diarize`](#speech-diarize) | writes who speaks where in WAVE files |
 | [`speech enhance`](#speech-enhance) | removes noise and other degradations from WAVE files, or from audio on stdin |
 | [`speech talk`](#speech-talk) | holds a conversation with a model that listens and speaks at once, through the microphone or on a WAVE file |
-| [`speech voice`](#speech-voice) | makes a voice file for Irodori-TTS or Drama 3 from reference recordings |
+| [`speech voice`](#speech-voice) | makes a voice file for Irodori-TTS, Drama 3 or Haas-ja-v1.5 from reference recordings |
 | [`speech info`](#speech-info) | prints what a model file says of its model, without loading it |
 | [`speech devices`](#speech-devices) | lists the devices a model can run on |
 | [`speech models`](#speech-models) | lists the models of the catalog, what is fetched, and which model to start with |
@@ -145,6 +145,7 @@ speech asr MODEL [options] AUDIO.wav...|-|--live
   --enhance MODEL          remove noise with this enhancement model before the recognition
   --rate HZ                the rate of the PCM that - reads from stdin, 16000 unless given
   --device NAME --threads N
+  --add-voice NAME=FILE    add a voice from a voice file or a WAVE file, for a model with focus mode; repeatable
   -v                       also report the release, the sample rate and the model's languages, and each utterance
   --language TAG --timestamps --prompt TEXT --decoding beam|greedy ... every request option
 ```
@@ -161,6 +162,8 @@ speech asr MODEL [options] AUDIO.wav...|-|--live
   `"segments"` and `"tokens"` with `--timestamps`, `"segments"` with their `"speaker"` with `--speakers`, and `"untimed"`
   where the model cannot time its text.
 - `--speakers` is refused with `--vad`, whose regions would each number their speakers.
+- A model with focus mode (Haas-ja-v1.5) follows the speaker of `--voice NAME`, a voice of `--add-voice`
+  ([models/haas.md](models/haas.md#focus-mode)).
 - stderr reports the load time and, for each file, its seconds of audio, the time to its text and the RTFx. It also
   reports a recognition that stopped at the most tokens the model writes (4096 for Qwen3-ASR) or in a loop that
   Nemotron 3.5 Transcribe's guardrail keeps once; the command then exits with 3 once every file's text is written.
@@ -370,6 +373,9 @@ speech voice MODEL ((REFERENCE.wav | VOICE.gguf)... | EMBEDDING.speaker.safetens
 
 - Makes a voice file for a model that takes voice files (Irodori-TTS, Drama 3) from one or more recordings at any rate.
   Each is encoded on its own and the results are joined in order. Only the codec is read from MODEL.
+- For Haas-ja-v1.5, the recordings are of one speaker alone, 0.5 to 60 s each, taken as recorded, and the voice file
+  holds one voiceprint of them all, which only the speaker network makes
+  ([models/haas.md](models/haas.md#focus-mode)).
 - The device is `cpu` by default, which encodes a voice closest to the official encoder.
 - Drama 3 needs the words each recording speaks, one `--transcript` per recording. A recording is speaker 0 unless
   `--speaker` gives another, and a Drama 3 voice file given as an input keeps its speakers unless `--speaker` gives
