@@ -1312,10 +1312,11 @@ typedef struct speech_transcription speech_transcription;
  * `request`, checked as speech_transcribe() checks them and copied; the request is left as it was. It streams in the
  * request's chunk_size_ms or else in the model's: Nemotron 3.5 ASR Streaming's default, and for Haas-ja-v1.5, whose
  * request has no default chunk, the chunk of its checkpoint's streaming window, 160 ms, with right_context_ms.
- * Haas-ja-v1.5 takes keywords, whose settled text waits while a keyword may be starting. A request that has audio is SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as
- * its audio would go unused, and so is a rate that speech_request_set_audio() refuses. A recognition model that does not
- * take chunk_size_ms, and a model of another task, are SPEECH_ERROR_UNSUPPORTED. On success `*transcription` is a
- * transcription that speech_transcription_free() frees before the model. Added in 4.8.
+ * Haas-ja-v1.5 takes keywords, whose settled text waits while a keyword may be starting. A request that has audio is
+ * SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as its audio would go unused, and so is a rate that
+ * speech_request_set_audio() refuses. A recognition model that does not take chunk_size_ms, and a model of another
+ * task, are SPEECH_ERROR_UNSUPPORTED. On success `*transcription` is a transcription that speech_transcription_free()
+ * frees before the model. Added in 4.8.
  */
 SPEECH_API speech_status speech_transcription_start(const speech_request * request, int sample_rate, speech_transcription ** transcription);
 
