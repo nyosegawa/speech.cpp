@@ -188,6 +188,7 @@ speech_family(fastconformer
     src/families/fastconformer/recognizer.cpp
     src/families/fastconformer/vocabulary.cpp
     src/families/fastconformer/guard.cpp
+    src/families/fastconformer/speaker.cpp
 )
 
 # Kanaria speech recognition (Parakeet Inc.): the family.
@@ -596,7 +597,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 # The checks of FastConformer's stages.
-foreach(stage frontend encoder ctc sentencepiece)
+foreach(stage frontend encoder ctc sentencepiece speaker)
     add_executable(fastconformer-${stage}-check checks/fastconformer/fastconformer-${stage}-check.cpp)
     target_include_directories(fastconformer-${stage}-check PRIVATE checks)
     target_link_libraries(fastconformer-${stage}-check PRIVATE fastconformer)

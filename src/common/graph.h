@@ -48,6 +48,13 @@ inline ggml_tensor * mul_mat_id_f32_activations(ggml_context * ctx, ggml_tensor 
 }
 
 /**
+ * GELU with tanh's approximation, 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))), which transformers names gelu_new and
+ * gelu_pytorch_tanh, from operations every backend computes in float32: the CPU's ggml_gelu() reads a table of
+ * half-precision values.
+ */
+ggml_tensor * gelu_tanh(ggml_context * ctx, ggml_tensor * x);
+
+/**
  * Computes `gf`, whose tensors have their memory, on `backend`. A backend that runs out of memory while it computes
  * throws an Error of Fault::OutOfMemory, and one that fails otherwise an Error of Fault::Device.
  */

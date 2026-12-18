@@ -90,6 +90,8 @@ class Model:
         self.streaming = keys.get("fastconformer.encoder.attention") == "rel_pos_chunked"
         # Whether a FastConformer model decodes with a CTC head, whose check is fastconformer-ctc-check's.
         self.ctc = keys.get("fastconformer.decoder.kind") == "ctc"
+        # Whether a FastConformer model's file holds a speaker network, whose dumps are dump_speaker.py's.
+        self.speaker = keys.get("fastconformer.speaker.network", "none") != "none"
         self.repository = keys.get("general.source.repo_url", "")
         # general.source.url names the revision, as https://huggingface.co/<repository>/tree/<revision>.
         self.revision = keys.get("general.source.url", "").rstrip("/").rsplit("/", 1)[-1]
@@ -435,6 +437,9 @@ def fastconformer(model, devices, ctx):
     root = os.path.join(out, model.name)
     words = any(os.path.isdir(os.path.join(root, d, "words")) for d in os.listdir(root)) if os.path.isdir(root) else False
     for device in devices:
+        # The speaker network, whose voiceprint conditions the encoder, on the enrollments of dump_speaker.py.
+        if model.speaker:
+            runs += reading([os.path.join(root, "speaker")], [runs_on(device, "fastconformer-speaker-check", model, [out])])
         stages = ("encoder", "ctc" if model.ctc else "transducer", "times")
         runs += [runs_on(device, f"fastconformer-{stage}-check", model, [out]) for stage in stages]
         if words:
