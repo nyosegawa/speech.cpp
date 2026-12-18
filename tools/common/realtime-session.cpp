@@ -206,6 +206,12 @@ std::optional<Transcript> Session::Reader::transcribe(utterances::Reservation & 
                               draft);
 }
 
+std::unique_ptr<utterances::Stream> Session::Reader::stream(utterances::Reservation & reservation, const utterances::Asked & asked, int rate,
+                                                            uint64_t utterance) {
+    // The item is named only once the stream ends, which the utterance's commit, and so its item, comes before.
+    return models_.stream(reservation, asked.options, rate, [this, utterance] { return events_.item(utterance); });
+}
+
 std::unique_ptr<utterances::Reservation> Session::Cleaner::reserve() {
     return models_.reserve_enhancement();
 }
@@ -275,6 +281,7 @@ std::string Session::session_json() {
 }
 
 void Session::tick() {
+    assembly_.let_go();
     if (!config_.turns) return;
     const utterances::Detection * detection = assembly_.detection();
     if (detection && models_.holds(*detection)) return;

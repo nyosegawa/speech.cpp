@@ -3,11 +3,11 @@
 ## Context
 
 Live transcription (`speech asr --live`, `speech asr -` and the server's Realtime sessions) recognizes each utterance
-again from its start as it grows and sends as deltas what two readings agree on. Two models stream instead, and write
-tokens that nothing after them changes: Nemotron 3.5 ASR Streaming, a cache-aware model that always streams chunk by
-chunk, and Haas-ja-v1.5, which streams by Haas-ASR's buffered steps when a request sets `chunk_size_ms`. A request
-gives them its whole audio at once, so a caller cannot read their text while the audio arrives. The C API already
-takes the audio of a detection, a diarization and an enhancement a piece at a time.
+of most models again from its start as it grows and sends as deltas what two readings agree on. Two models stream
+instead, and write tokens that nothing after them changes: Nemotron 3.5 ASR Streaming, a cache-aware model that always
+streams chunk by chunk, and Haas-ja-v1.5, which streams by Haas-ASR's buffered steps when a request sets
+`chunk_size_ms`. A request gives them its whole audio at once, so a caller cannot read their text while the audio
+arrives. The C API already takes the audio of a detection, a diarization and an enhancement a piece at a time.
 
 Haas-ASR's `StreamSession` takes the same buffered steps as `transcribe_streaming()`, though the latter adds a chunk of
 silence after the audio: the silence only lets the buffer reach a last step, and that step hears the audio alone.
@@ -57,5 +57,6 @@ The alternatives were turned down:
 ## Consequences
 
 A Nemotron request's decoding no longer runs across chunk boundaries; its texts on the released files and the dumps
-stayed NeMo's. The live tools and the server can move onto these calls, for the two models, with a delta that is the
-text's growth.
+stayed NeMo's. Live transcription streams each utterance through these calls where its request streams, every
+request of Nemotron and one of Haas-ja-v1.5 that sets `chunk_size_ms`, with a delta that is the text's growth
+([its record](live-transcription-cuts-utterances-by-the-detections-regions-and-sends-as-deltas-a-streams-settled-text-or-what-two-readings-agree-on.md)).

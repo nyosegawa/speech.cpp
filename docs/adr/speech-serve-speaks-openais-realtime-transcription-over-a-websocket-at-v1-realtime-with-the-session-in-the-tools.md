@@ -15,7 +15,7 @@ openai-python 3.26.0 opens the WebSocket at its base URL followed by `/realtime`
   OpenAI client works by changing the address alone. Its query takes `model` and nothing else.
 - **The session lives in `tools/common`**, not in the server: it reads and checks each client event, gives the audio to
   the assembly of utterances
-  ([its record](live-transcription-cuts-utterances-by-the-detections-regions-and-sends-as-deltas-the-text-two-readings-agree-on.md))
+  ([its record](live-transcription-cuts-utterances-by-the-detections-regions-and-sends-as-deltas-a-streams-settled-text-or-what-two-readings-agree-on.md))
   and writes the server's events, which `speech asr` writes too. The server only carries its messages over the WebSocket
   and gives it the models held.
 - **A session starts with `turn_detection` null**, in which the client commits each utterance. `server_vad` cuts the

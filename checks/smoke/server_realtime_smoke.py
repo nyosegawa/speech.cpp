@@ -6,16 +6,19 @@ the completed of the text, the languages and the duration of the same samples se
 cleared buffer, a commit with transcription null left untranscribed, an error event for each member and value it does
 not take with the client's event_id, a session.update that changes only the members it gives, OpenAI's keywords with
 speech.cpp's own keywords_alpha and keywords_guard (a commit transcribed with them as the file with the same fields and a
-value out of range refused, or their refusal by a model that does not take them), the bound on the audio a
+value out of range refused, or their refusal by a model that does not take them, or by its stream), the bound on the audio a
 session holds before it is transcribed, two commits and an HTTP request run in the order they arrived, a client gone
 while its commit is transcribed, and the refusals of the upgrade: another model, another query member, another Origin
-and another Host. As someone speaks: deltas of a commit appended in real time before it is committed, and a reading
-under way stopped by the commit; with turn_detection server_vad, the dumps joined with silences and appended in pieces
+and another Host. The deltas of every item join into its completed text, or stop where the text does not go on from
+what they gave before the commit; a request that streams (Nemotron 3.5 ASR Streaming, or Haas-ja-v1.5 given
+--chunk-size-ms after --) gives a beginning of the text. As someone speaks: deltas of a commit
+appended in real time before it is committed, its text that of its samples as a file, and a reading under way stopped
+by the commit, or for a request that streams nothing read again; with turn_detection server_vad, the dumps joined with silences and appended in pieces
 of 20 ms cut into the regions of the speech that speech vad finds on the CPU, padded as transcription by regions pads
 them (region_cut.py), each with its speech_started and speech_stopped at the region's bounds, its commit and its
 completed with the text of the region's samples sent as a WAV file, all of them joined into the text of chunking_strategy
 with the same values; each region committed once silence_duration_ms has followed its speech; deltas of an utterance
-appended in real time before its commit; a commit and a clear while speech is under way; minutes of silence held within the bound; server_vad's
+appended in real time before its commit, and each utterance of it completed with the text of its region as a file; a commit and a clear while speech is under way; minutes of silence held within the bound; server_vad's
 refusals, on a server without a detection model too; and a detection flag given to the server (--threshold) as turn
 detection's default, before OpenAI's, with a session's own member kept.
 
@@ -107,6 +110,25 @@ def session(transcription, turn_detection=None, **members):
         "format": {"type": "audio/pcm", "rate": 24000}, "transcription": transcription, "turn_detection": turn_detection}}}}
 
 name = info["name"]
+# A request that streams (of a model with a default chunk_size_ms, or one the server is given) gives each utterance's
+# deltas from a stream whose end completes it: Nemotron 3.5 ASR Streaming, and Haas-ja-v1.5 with --chunk-size-ms.
+chunk = next((o for o in info["options"] if o["name"] == "chunk_size_ms"), None)
+streams = chunk is not None and ("default" in chunk or any(o.startswith("--chunk-size-ms") for o in options))
+
+
+def deltas_join(mine, text):
+    """Asserts that the deltas of an item's events join into its completed text, or where the text does not go on from
+    what they gave before its commit, stop there; for a request that streams, that they gave a beginning of it.
+    The deltas given before the commit."""
+    kinds = [e["type"] for e in mine]
+    at = kinds.index("input_audio_buffer.committed") if "input_audio_buffer.committed" in kinds else len(mine)
+    said = "".join(e["delta"] for e in mine[:at] if e["type"].endswith(".delta"))
+    joined = "".join(e["delta"] for e in mine if e["type"].endswith(".delta"))
+    assert joined == (text if text.startswith(said) else said), (said, joined, text)
+    assert not streams or text.startswith(said), (said, text)
+    return said
+
+
 pcms = [pcm24(read_npy(os.path.join(d, "audio.npy"))) for d in (dumps * 2)[:2]]
 wants = []
 for pcm in pcms:
@@ -140,11 +162,11 @@ committed = [e for e in events if e["type"] == "input_audio_buffer.committed"]
 items = [e["item_id"] for e in committed]
 assert [e["previous_item_id"] for e in committed] == [None, items[0]] and len(set(items)) == 2, committed
 for item, pcm, (text, languages) in zip(items, pcms, wants):
-    mine = [e for e in events if e.get("item_id") == item and e["type"] != "input_audio_buffer.committed"]
-    deltas, done = mine[:-1], mine[-1]
+    mine = [e for e in events if e.get("item_id") == item]
+    deltas, done = [e for e in mine if e["type"] != "input_audio_buffer.committed"][:-1], mine[-1]
     assert all(d["type"].endswith(".delta") and d["delta"] and d["content_index"] == 0 for d in deltas), mine
-    # The deltas join into the final text: here none comes before the commit, so the rest is the whole of it.
-    assert "".join(d["delta"] for d in deltas) == text, mine
+    # The deltas join into the final text; a stream may give some before the commit.
+    deltas_join(mine, text)
     assert done["type"] == "conversation.item.input_audio_transcription.completed" and done["transcript"] == text, done
     assert done["usage"] == {"type": "duration", "seconds": len(pcm) / 2 / 24000} and done["content_index"] == 0, done
     assert [x["code"] for x in done.get("languages", [])] == languages and done["stop"] == "complete", done
@@ -207,8 +229,13 @@ if any(o["name"] == "keywords" for o in info["options"]):
     done = outcome(ws)
     fields = [("keywords[]", k) for k in v["words"]] + [("keywords_alpha", str(v["alpha"])), ("keywords_guard", json.dumps(v["guard"]))]
     status, _, body = transcribe(fields, [("file", "x.wav", wav24(pcms[0]))])
-    filed = json.loads(body)["text"]
-    assert status == 200 and done["type"] == "conversation.item.input_audio_transcription.completed" and done["transcript"] == filed, (done, body)
+    # A request that streams the file (with a chunk_size_ms the server is given) refuses the keywords too.
+    filed = json.loads(body)["text"] if status == 200 else None
+    # A request that streams refuses the keywords in each live utterance as in the file.
+    refused = streams and done["type"].endswith(".failed")
+    assert refused or (status == 200 and done["type"] == "conversation.item.input_audio_transcription.completed" and done["transcript"] == filed), (done, body)
+    if refused:
+        assert done["error"]["param"] == at + "keywords" and done["error"]["code"] == "unsupported_parameter", done
     ws.send(session({"model": name}))
     assert ws.event()["session"]["audio"]["input"]["transcription"] == {"model": name, "language": None, **keywords}
     ws.send(session({"model": name, "keywords_alpha": 0}, event_id="alpha"))
@@ -219,9 +246,9 @@ if any(o["name"] == "keywords" for o in info["options"]):
     ws.send({"type": "input_audio_buffer.commit"})
     plain = outcome(ws)
     assert plain["type"].endswith(".completed") and plain["transcript"] == wants[0][0], plain
-    print(f"realtime: {len(v['words'])} keywords transcribed as the file with the same fields, "
-          f"{'another text than' if filed != wants[0][0] else 'the same text as'} without them ({filed[:30]!r}), kept by a session.update "
-          f"without them and taken away by null")
+    print(f"realtime: {len(v['words'])} keywords " + ("refused by the stream" if refused else "transcribed as the file with the same fields, " +
+          f"{'another text than' if filed != wants[0][0] else 'the same text as'} without them ({filed[:30]!r})") +
+          ", kept by a session.update without them and taken away by null")
 else:
     ws.send(session({"model": name, **keywords}, event_id="keywords"))
     realtime_error(ws, "unsupported_parameter", at + "keywords", "keywords to a model that does not take them", "keywords")
@@ -413,24 +440,32 @@ item = events[-1]["item_id"]
 kinds = kinds_of(events, item)
 deltas = [e["delta"] for e in events if e["type"].endswith(".delta")]
 assert kinds.index("committed") > 0 and set(kinds[:kinds.index("committed")]) == {"delta"} and kinds[-1] == "completed" and all(deltas), kinds
-# Where the final text goes on from what the deltas gave while it was said, one more delta gives the rest of it.
-said = "".join(deltas[:kinds.index("committed")])
-assert not events[-1]["transcript"].startswith(said) or "".join(deltas) == events[-1]["transcript"], (deltas, events[-1]["transcript"])
+# Where the final text goes on from what the deltas gave while it was said, one more delta gives the rest of it; a
+# request that streams gives a beginning of it. The text is that of the same samples sent as a file.
+deltas_join([e for e in events if e.get("item_id") == item], events[-1]["transcript"])
+status, _, body = transcribe([], [("file", "x.wav", wav24(longest))])
+assert status == 200 and events[-1]["transcript"] == json.loads(body)["text"], (events[-1], body)
 print(f"realtime: {kinds.index('committed')} deltas of {len(longest) / 48000:.1f} s appended in real time before its commit, "
-      f"{''.join(deltas)[:30]!r}, then {events[-1]['transcript'][:30]!r}")
-# A reading under way when its buffer is committed is stopped, and the commit is recognized whole.
+      f"{''.join(deltas)[:30]!r}, then {events[-1]['transcript'][:30]!r}, the text of its samples sent as a file")
+# A reading under way when its buffer is committed is stopped, and the commit is recognized whole; a request that streams
+# reads nothing.
 ws.send({"type": "input_audio_buffer.append", "audio": base64.b64encode(pcms[0] * 6).decode()})
 time.sleep(0.05)
 ws.send({"type": "input_audio_buffer.commit"})
 events = until_done(ws)
 assert events[-1]["type"].endswith(".completed") and events[-1]["usage"]["seconds"] == len(pcms[0]) * 6 / 48000, events[-1]
-for _ in range(50):
-    if any(line.startswith("realtime a reading:") and "stopped: its utterance ended" in line for line in server.logged()):
-        break
-    time.sleep(0.1)
+if streams:
+    read = [line for line in server.logged() if line.startswith("realtime a reading:")]
+    assert not read, read
+    print("realtime: a buffer committed while it streamed was recognized whole, and nothing was read again")
 else:
-    raise SystemExit("no reading stopped when its buffer was committed: " + "".join(list(server.lines)[-5:]))
-print("realtime: a reading under way when its buffer was committed stopped, and the commit was recognized whole")
+    for _ in range(50):
+        if any(line.startswith("realtime a reading:") and "stopped: its utterance ended" in line for line in server.logged()):
+            break
+        time.sleep(0.1)
+    else:
+        raise SystemExit("no reading stopped when its buffer was committed: " + "".join(list(server.lines)[-5:]))
+    print("realtime: a reading under way when its buffer was committed stopped, and the commit was recognized whole")
 
 # server_vad: the dumps joined with silences of 1.5 s, appended in pieces of 20 ms, are cut into the regions of the speech
 # speech vad finds in the same samples on the CPU, which the server's detection runs on too, padded as transcription by
@@ -470,14 +505,16 @@ def milliseconds(seconds):
 parts = []
 for k, (item, region) in enumerate(zip(items, regions)):
     mine = [e for e in events if e["item_id"] == item]
-    kinds = [e["type"].rsplit(".", 1)[1] for e in mine if not e["type"].endswith(".delta")]
+    marks = [e for e in mine if not e["type"].endswith(".delta")]
+    kinds = [e["type"].rsplit(".", 1)[1] for e in marks]
     assert kinds == ["speech_started", "speech_stopped", "committed", "completed"], kinds
     first, last = round(region["start"] * 24000), round(region["end"] * 24000)
-    assert mine[0]["audio_start_ms"] == milliseconds(first / 24000) and mine[1]["audio_end_ms"] == milliseconds(last / 24000), (mine[:2], region)
+    assert marks[0]["audio_start_ms"] == milliseconds(first / 24000) and marks[1]["audio_end_ms"] == milliseconds(last / 24000), (marks[:2], region)
     done = mine[-1]
     status, _, body = transcribe([("response_format", "verbose_json")], [("file", "x.wav", wav24(joined[2 * first:2 * last]))])
     verbose = json.loads(body)
     assert done["transcript"] == verbose["text"] and done["usage"]["seconds"] == (last - first) / 24000, (done, verbose["text"])
+    deltas_join(mine, done["transcript"])
     parts.append((first / 24000, {"text": done["transcript"], "stop": done["stop"], **({"languages": [x["code"] for x in done["languages"]]}
                                                                                        if "languages" in done else {})}))
 assert [e["previous_item_id"] for e in events if e["type"] == "input_audio_buffer.committed"] == [None] + items[:-1], events
@@ -498,12 +535,35 @@ events = settle(ows)
 assert sum(e["type"] == "input_audio_buffer.committed" for e in events) == len(within), events
 ows.close()
 print(f"realtime server_vad: the {len(within)} utterances of the first dump committed with 580 ms of audio after its last speech")
-# Appended as fast as it is said, an utterance gets deltas after its speech started and before its commit.
-paced(vws, longest + silence)
-events = settle(vws)
-kinds = kinds_of(events, events[0]["item_id"])
+# Appended as fast as it is said, an utterance gets deltas after its speech started and before its commit, and each
+# utterance completes with the text of its region sent as a file. A session of its own cuts the audio as speech vad does.
+pws = server.websocket("/v1/realtime")
+assert pws.event()["type"] == "session.created"
+pws.send(session({"model": name}, {"type": "server_vad"}))
+assert pws.event()["type"] == "session.updated"
+spoken = longest + silence
+paced(pws, spoken)
+events = settle(pws)
+pws.close()
+folder = tempfile.mkdtemp()
+path = os.path.join(folder, "spoken.wav")
+with open(path, "wb") as f:
+    f.write(wav24(spoken))
+found = json.loads(subprocess.run([speech, "vad", vad, "--device", "cpu", "--threads", "1", "--format", "json", *detection, path],
+                                  capture_output=True, check=True).stdout)["regions"]
+shutil.rmtree(folder)
+cut = region_cut.padded([(r["start"], r["end"]) for r in found], 300, 500, len(spoken) / 48000)
+items = list(dict.fromkeys(e["item_id"] for e in events))
+assert len(items) == len(cut), (items, cut)
+kinds = kinds_of(events, items[0])
 assert kinds[0] == "speech_started" and "delta" in kinds[:kinds.index("speech_stopped")] and kinds[-1] == "completed", kinds
-print(f"realtime server_vad: {kinds[:kinds.index('committed')].count('delta')} deltas of an utterance appended in real time before its commit")
+for item, (start, end) in zip(items, cut):
+    mine = [e for e in events if e["item_id"] == item]
+    status, _, body = transcribe([], [("file", "x.wav", wav24(spoken[2 * round(start * 24000):2 * round(end * 24000)]))])
+    assert status == 200 and mine[-1]["transcript"] == json.loads(body)["text"], (mine[-1], body)
+    deltas_join(mine, mine[-1]["transcript"])
+print(f"realtime server_vad: {kinds[:kinds.index('committed')].count('delta')} deltas of an utterance appended in real time before its commit, "
+      f"and {len(items)} utterances completed with the text of their regions sent as a file")
 # A commit while speech is under way commits the buffer as the item its speech_started named, without speech_stopped,
 # and the detection begins again on the audio that follows; a clear drops the utterance under way. The longest region
 # cut at its middle is speech under way that has lasted long enough to be certain.

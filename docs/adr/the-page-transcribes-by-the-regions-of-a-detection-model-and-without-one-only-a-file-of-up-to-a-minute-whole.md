@@ -9,7 +9,7 @@ sentences, and a piece without speech is still recognized. `speech serve` transc
 finds, a file with `chunking_strategy`
 ([the record of transcription by regions](transcription-by-regions-recognizes-each-region-where-someone-speaks-alone-in-the-tools-and-joins-the-texts.md))
 and live audio with the Realtime session's `server_vad`
-([the record of live transcription](live-transcription-cuts-utterances-by-the-detections-regions-and-sends-as-deltas-the-text-two-readings-agree-on.md)).
+([the record of live transcription](live-transcription-cuts-utterances-by-the-detections-regions-and-sends-as-deltas-a-streams-settled-text-or-what-two-readings-agree-on.md)).
 A request carries at most 25 MB, OpenAI's limit: about 13 minutes of 16-bit audio at 16 kHz.
 
 ## Decision

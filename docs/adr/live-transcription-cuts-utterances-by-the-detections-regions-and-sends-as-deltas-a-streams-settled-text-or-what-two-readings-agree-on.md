@@ -1,13 +1,20 @@
-# Live transcription cuts utterances by the detection's regions and sends as deltas the text two readings agree on
+# Live transcription cuts utterances by the detection's regions, and sends as deltas a stream's settled text or what two readings agree on
 
 ## Context
 
 `speech asr -`, `speech asr --live` and `speech serve`'s Realtime sessions transcribe speech as it is said. OpenAI's
 form for this is a run of events per utterance: `input_audio_buffer.speech_started` and `.speech_stopped` where turn
 detection finds them, `.committed`, then `conversation.item.input_audio_transcription.delta` events that only add to the
-end of the text, and `.completed`, whose transcript is the whole text. The library recognizes a request's audio whole;
-no family decodes audio as it arrives. The detection of audio given a piece at a time gives `speech_detect()`'s regions,
-each once it is certain, and `speech_detection_speaking()` reports the region under way and whether it is kept.
+end of the text, and `.completed`, whose transcript is the whole text. The detection of audio given a piece at a time
+gives `speech_detect()`'s regions, each once it is certain, and `speech_detection_speaking()` reports the region under
+way and whether it is kept.
+
+Most recognition models take a request's audio whole. The models that take `chunk_size_ms`, Nemotron 3.5 ASR Streaming
+and Haas-ja-v1.5, also take audio a piece at a time and settle a text that only grows, which ends as the request's with
+the chunk they streamed in
+([that record](a-recognition-model-that-takes-chunk_size_ms-takes-audio-a-piece-at-a-time-and-settles-a-text-that-only-grows-to-the-requests-text.md)).
+A request of Nemotron always streams, in the chunk its option gives by default. A request of Haas-ja-v1.5 streams only
+where it sets `chunk_size_ms`, and otherwise recognizes the whole audio at once, more accurately than its stream.
 
 ## Decision
 
@@ -16,16 +23,43 @@ each once it is certain, and `speech_detection_speaking()` reports the region un
   ([its record](transcription-by-regions-recognizes-each-region-where-someone-speaks-alone-in-the-tools-and-joins-the-texts.md)),
   padded and cut as a file's, so that a stream gets the regions and the texts that `speech asr --vad` gets for the same
   audio. Without one, the caller commits.
-- **A delta carries the beginning that two readings in a row agree on**, beyond what the deltas sent: while an utterance
-  goes on, its audio from its start is recognized again, and two readings agree on the code points both begin with,
-  back to the end of a word both have whole where the script puts spaces between words, and, where that is all of the
-  later reading, back to the last mark or space before its end, since the end of the audio closes whatever was said
-  last. The completed event carries the recognition of the whole utterance, which may differ from the deltas.
-- **Readings run as often as the machine allows, with no setting**: once the previous reading has ended and at least
-  0.2 s of new audio has come, the next starts. A reading under way when its utterance ends is cancelled.
+- **Where the request streams, a delta is what the utterance's stream has settled beyond the deltas before it.** A
+  request streams where the model takes `chunk_size_ms` and the option has a value: a default of the model's
+  (Nemotron), or one the request or the host's defaults set (Haas-ja-v1.5 given `--chunk-size-ms`). Nothing is read
+  again. The stream hears the utterance from its first sample, the padded start of its region with a detection
+  or the start of the uncommitted audio without one: it is given the audio the assembly already holds, then the rest as
+  it arrives, but not past where the silence under way would end the utterance. The settled text never ends within a
+  character, so neither does a delta.
+- **Where it does not, a delta carries the beginning that two readings in a row agree on**, beyond what the deltas
+  sent: while an utterance goes on, its audio from its start is recognized again, and two readings agree on the code
+  points both begin with, back to the end of a word both have whole where the script puts spaces between words, and,
+  where that is all of the later reading, back to the last mark or space before its end, since the end of the audio
+  closes whatever was said last.
+- **The completed event carries the recognition of the whole utterance with the request's options**, which may differ
+  from the deltas. A stream's end is that recognition, so where the stream heard the utterance's samples and nothing
+  else, the commit gives the stream the samples it lacks and ends it, rather than computing the same recognition again. An utterance enhanced first, cut before audio its stream was given (by
+  `max_speech_duration_s`, by speech that starts again within twice the padding, or by a commit), or whose stream lost a
+  push, is recognized whole.
+- **Readings and pushes run as often as the machine allows, with no setting**: once the previous reading has ended and
+  at least 0.2 s of new audio has come, the next reading starts; a stream is given whatever audio has come each time the
+  assembly's thread is free. A reading under way when its utterance ends is cancelled; a push is not, and computes only
+  the chunks its audio completes.
 - **While the silence that would end an utterance goes on, one reading reads it to the end its region takes, and the
   commit of a region of the same samples completes with that reading's text** in place of a recognition of its own,
-  since the samples, the request and the draft are those the commit's recognition would have.
+  since the samples, the request and the draft are those the commit's recognition would have. A streamed utterance needs
+  no such reading.
+- **A stream takes its place among the host's requests at each push and at its end**, as a reading does, after the
+  utterances committed before it, on the model it started on, which it keeps until it is freed. A stream whose model the
+  host no longer holds (the page replaced it) is dropped, at the next push or within 0.2 s on the server, and the
+  utterance streams again from its start on the model held next.
+- **A region the detection drops, a buffer cleared and a request changed by `session.update` drop the stream**; a
+  commit takes it into the completion, which ends it or frees it.
+- **Enhancement applies to the completed recognition alone**: the detection and the stream hear the audio as it
+  arrives.
+- **A stream that cannot start or fails fails its utterance**, with the library's error, as a recognition that fails
+  does, so that what a stream refuses (Haas-ja-v1.5's `keywords` with `chunk_size_ms`, until Haas-ASR's `StreamGuard`
+  is ported) fails the utterance. `speech asr` starts a stream before any audio where the request streams, so that it
+  refuses such options at once.
 - **Speech started is given once the detection says the region under way is kept**, with the defaults 0.26 s after the
   speech begins, so that every speech started is followed by its speech stopped and its commit.
 - **No audio is ever dropped to bound memory.** A host bounds the audio the assembly holds, at 25 MiB of 16-bit PCM:
@@ -36,6 +70,15 @@ each once it is certain, and `speech_detection_speaking()` reports the region un
 
 The alternatives were turned down:
 
+- Reading a request that streams again and again, as any other. Each reading computes the whole utterance again, where a
+  stream computes each chunk once and settles text that never changes.
+- Streaming every request of a model that takes `chunk_size_ms`, Haas-ja-v1.5's without the option among them, in its
+  stream's default chunk, with the recognition of the whole audio at the commit. Its deltas came later than its
+  readings' (below): each chunk waits for its right context of 640 ms, where a reading of the whole utterance outpaces
+  the speech on the M5. A request asks for a stream by its chunk, as a request of a file does.
+- A recognition of the whole utterance where the stream's end is the same recognition. It computes the utterance twice.
+- Going on with readings, or with a stream without the options it refuses, where a stream of a request that streams
+  cannot start. The utterance would be heard otherwise than it was asked, without a word of it.
 - Speech started when `speech_detection_speaking()` first reports the region, 0.2 s sooner. A noise shorter than
   `min_speech_duration_ms` would start an item that is never committed, which a client that waits for each item's
   completion waits for forever, or else be committed and recognized as words.
@@ -60,6 +103,15 @@ The alternatives were turned down:
 end of speech, and the completed transcript 0.58 to 0.59 s after it with the 0.6B model and 0.62 to 0.66 s with the
 1.7B (medians). Every completed transcript was the recognition of the same samples sent as a file.
 
+The same measure on an Apple M5 (2026-12-19), three sessions of FLEURS ja_jp test clips sent in chunks of 100 ms, Q8_0
+on Metal, medians (p90) of the utterances the detection did not cut, read again against streamed: Nemotron 3.5 ASR
+Streaming at its 1.12 s chunk gave its first text 0.95 (1.09) s against 0.86 (0.94) s after the speech began, its deltas
+trailed the speech by 0.54 (0.87) s against 0.57 (0.80) s, and its completed transcript came 0.61 (0.65) s against 0.64
+(0.69) s after the speech ended, since the stream ends at the commit. Haas-ja-v1.5, streamed at 160 ms with 640 ms of
+right context and completed by its recognition of the whole audio: first text 0.82 (1.13) s against 1.20 (1.35) s,
+deltas 0.36 (0.71) s against 1.04 (1.34) s behind, completed 0.61 (0.65) s either way. Every completed transcript was
+the recognition of the same samples sent as a file. The lag of the deltas takes the text to be said at an even pace.
+
 A beginning that two readings agree on and a later reading changes stays in the deltas until the completed event
-replaces it; where the final text goes on from what they gave, one more delta gives the rest before the completed event,
+replaces it. Where the final text goes on from what they gave, one more delta gives the rest before the completed event,
 so that the deltas join into the text.

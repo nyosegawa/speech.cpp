@@ -32,10 +32,13 @@ against the worker's end with speakers, and its refusal with --vad; and with --v
 `speech asr --vad` on the dumps' audio joined with silences between them against the worker's ends of the regions of the
 speech that `speech vad` finds, padded as transcription by regions pads them (region_cut.py), joined as transcription by
 regions joins them (as JSON, with times where the model takes timestamps), and again with a longest region of 2 s, which
-cuts the speech; an empty text for a file of silence, and the refusals of a
-model of another task for --vad and of a detection option the model does not take. For a detection model: `speech vad`
-on 32-bit float WAVE files of the dumps of reference/silero-vad/dump.py against the regions in each dump's
-regions.json, the official's, with the flags of each set of options, as text and as JSON; with --split a WAVE file of
+cuts the speech; `speech asr --vad -` fed in real time, with deltas before the first commit, each utterance's deltas
+joined into its text or stopping where it does not go on from them, a beginning of it for a request that streams
+(Nemotron 3.5 ASR Streaming, or Haas-ja-v1.5 given --chunk-size-ms), and the texts those of the same audio as a file; an
+empty text for a file of silence, and the refusals of a model of another task for --vad and of a detection option the
+model does not take. For a detection model: `speech vad` on 32-bit float WAVE files of the dumps of
+reference/silero-vad/dump.py against the regions in each dump's regions.json, the official's, with the flags of each set
+of options, as text and as JSON; with --split a WAVE file of
 each region holding its samples as 16-bit PCM, named so that they sort in order, and the refusals of two files of one
 name and of a file named as another's region in the folder, left as it was; and `speech asr` of the detection model with
 --vad, refused on a file without speech. For a diarization model, given the input folders of reference/sortformer/dump.py
@@ -876,19 +879,27 @@ elif info["task"] == "recognition":
                 assert done["transcript"] == end["text"] and done["stop"] == end["stop"], (done, end)
                 assert [x["code"] for x in done.get("languages", [])] == end.get("languages", []), (done, end)
                 assert done["usage"]["seconds"] == (last - first) / rate, (done, start, end_s)
-        # A region the longest region of 2 s cut within its speech, followed by 150 ms of that speech, too short to keep, and
-        # a second of silence: the stream waits until that speech is dropped and pads the region as the file does, where
-        # the region after it is none.
+        # A region the longest region of 2 s cut within its speech, followed by speech too short to keep and a second of
+        # silence: the stream waits until that speech is dropped and pads the region as the file does, where the region
+        # after it is none. The speech after the cut is the longest, of at most 200 ms in steps of 10 ms, that begins a
+        # region with min_speech_duration_ms 0 and is dropped with the default. Which lengths those are depends on the
+        # audio, since a region ends only once the probability falls, after its speech.
         cuts = [r for k, r in enumerate(found) if k + 1 < len(found) and found[k + 1]["start"] - r["end"] < 0.05]
         assert cuts, found
-        short = joined[:2 * round((cuts[0]["end"] + 0.15) * rate)] + b"\0" * 2 * rate
         short_path = os.path.join(work, "speech-cli-smoke-cut.wav")
-        with open(short_path, "wb") as f:
-            f.write(b"RIFF" + struct.pack("<I", 36 + len(short)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
-                    + b"data" + struct.pack("<I", len(short)) + short)
-        speech_only = json.loads(run("vad", vad, "--format", "json", "--device", "cpu", *region_cut.detection_flags(0.5, 300, 500, 2),
-                                     short_path).stdout)["regions"]
-        assert speech_only[-1]["end"] == cuts[0]["end"], (speech_only, cuts[0])
+        flags = region_cut.detection_flags(0.5, 300, 500, 2)
+        for tail in range(200, 0, -10):
+            short = joined[:2 * round((cuts[0]["end"] + tail / 1000) * rate)] + b"\0" * 2 * rate
+            with open(short_path, "wb") as f:
+                f.write(b"RIFF" + struct.pack("<I", 36 + len(short)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+                        + b"data" + struct.pack("<I", len(short)) + short)
+            speech_only = json.loads(run("vad", vad, "--format", "json", "--device", "cpu", *flags, short_path).stdout)["regions"]
+            heard = json.loads(run("vad", vad, "--format", "json", "--device", "cpu", *flags, "--min-speech-duration-ms", "0",
+                                   short_path).stdout)["regions"]
+            if speech_only[-1]["end"] == cuts[0]["end"] and heard[-1]["start"] > cuts[0]["end"]:
+                break
+        else:
+            raise SystemExit(f"no stretch of 10 to 200 ms of speech after the cut at {cuts[0]['end']} s is found as speech and dropped")
         want = region_cut.padded([(r["start"], r["end"]) for r in speech_only], 300, 500, len(short) / 2 / rate)
         # Fed as it is said, in pieces of 20 ms, so that the region is given before the speech after it is dropped.
         process = subprocess.Popen([speech, "asr", model, "--vad", vad, "--format", "json", "--rate", str(rate), *detection, *options, "-"],
@@ -920,7 +931,7 @@ elif info["task"] == "recognition":
         print(f"asr --vad and asr --vad -: {counted[0]} and, with a longest region of 2 s, {counted[1]} regions of {len(joined) / 2 / rate:.1f} s, "
               f"the worker's ends of the regions{' with their times' if timed else ''} joined from a file, and each utterance from stdin "
               f"speech_started and speech_stopped at its region's bounds and completed with the worker's text; a region cut within its speech "
-              f"and followed by speech too short to keep, padded from stdin as in a file; a file of silence gives an empty text")
+              f"and followed by {tail} ms of speech too short to keep, padded from stdin as in a file; a file of silence gives an empty text")
         # Fed as fast as it is said, the first of the longest dump's utterances gets deltas before it is committed.
         longest = max(pcms, key=len)
         process = subprocess.Popen([speech, "asr", model, "--vad", vad, "--format", "json", "--rate", str(rate), *options, "-"], stdin=subprocess.PIPE,
@@ -949,7 +960,29 @@ elif info["task"] == "recognition":
         deltas = [e["delta"] for e in events if e["item_id"] == first and e["type"].endswith(".delta")]
         before = kinds[:kinds.index("committed")].count("delta")
         assert before and all(deltas) and kinds[0] == "speech_started" and kinds[-1] == "completed", kinds
-        print(f"asr --vad - in real time: {before} deltas of {len(longest) / 2 / rate:.1f} s of speech before its commit, {''.join(deltas)[:30]!r}")
+        # Each utterance's deltas join into its text, or stop where the text does not go on from what they gave before
+        # its commit; a request that streams (Nemotron 3.5 ASR Streaming, or Haas-ja-v1.5 given --chunk-size-ms) gives a
+        # beginning of the text, whose stream's end it is. The texts are those of the same audio as a file.
+        chunk = next((o for o in info["options"] if o["name"] == "chunk_size_ms"), None)
+        streams = chunk is not None and ("default" in chunk or any(o.startswith("--chunk-size-ms") for o in options))
+        parts = []
+        for item in dict.fromkeys(e["item_id"] for e in events):
+            mine = [e for e in events if e["item_id"] == item]
+            kinds = [e["type"].rsplit(".", 1)[1] for e in mine]
+            text = mine[-1]["transcript"]
+            said = "".join(e["delta"] for e in mine[:kinds.index("committed")] if e["type"].endswith(".delta"))
+            assert "".join(e["delta"] for e in mine if e["type"].endswith(".delta")) == (text if text.startswith(said) else said), (said, text)
+            assert not streams or text.startswith(said), (said, text)
+            parts.append((mine[0]["audio_start_ms"] / 1000, {"text": text, "stop": mine[-1]["stop"]}))
+        fed_path = os.path.join(work, "speech-cli-smoke-fed.wav")
+        with open(fed_path, "wb") as f:
+            f.write(b"RIFF" + struct.pack("<I", 36 + len(fed)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+                    + b"data" + struct.pack("<I", len(fed)) + fed)
+        filed = json.loads(run("asr", model, "--vad", vad, "--format", "json", *options, fed_path).stdout)
+        os.remove(fed_path)
+        assert joined_transcript(parts, False)["text"] == filed["text"], (parts, filed)
+        print(f"asr --vad - in real time: {before} deltas of {len(longest) / 2 / rate:.1f} s of speech before its commit, {''.join(deltas)[:30]!r}, "
+              f"{len(parts)} utterances with the texts of the same audio as a file")
         for command in (["--live"], ["-"], ["--vad", vad, "--live", long], ["--vad", vad, "-", long], ["--vad", vad, "--rate", "8000", long],
                         ["--vad", vad, "--rate", "0", "-"], ["--vad", vad, "--timestamps", "-"], []):
             r = run("asr", model, *command, *options, input=b"", code=2)

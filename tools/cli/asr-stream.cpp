@@ -27,6 +27,7 @@
 #include "realtime-events.h"
 #include "regions.h"
 #include "terminal.h"
+#include "transcription.h"
 #include "utterances.h"
 
 namespace {
@@ -97,6 +98,14 @@ public:
         return transcript_of(speech_request_result(request.get()), false);
     }
 
+    std::unique_ptr<utterances::Stream> stream(utterances::Reservation &, const utterances::Asked & asked, int rate, uint64_t utterance) override {
+        if (!streams(model_, asked.options)) return nullptr;
+        std::unique_ptr<utterances::Stream> out = std::make_unique<ModelStream>(*this, Transcription(model_, asked.options, rate), utterance);
+        std::lock_guard<std::mutex> lock(mutex_);
+        streamed_++;
+        return out;
+    }
+
     double took(uint64_t utterance) {
         std::lock_guard<std::mutex> lock(mutex_);
         return took_[utterance];
@@ -107,11 +116,49 @@ public:
         return readings_;
     }
 
+    size_t streamed() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return streamed_;
+    }
+
 private:
+    /** A stream on the command line's model, whose end is timed as the utterance's recognition. */
+    class ModelStream : public utterances::Stream {
+    public:
+        ModelStream(ModelRecognizer & owner, Transcription transcription, uint64_t utterance)
+            : owner_(owner), transcription_(std::move(transcription)), utterance_(utterance) {}
+
+        bool held() override { return true; }
+
+        std::optional<std::string> push(utterances::Reservation &, const float * samples, size_t n, Cancellation & cancellation) override {
+            if (cancellation.cancelled()) return std::nullopt;
+            const auto t0 = Clock::now();
+            std::string text = transcription_.push(samples, n);
+            took_ += seconds_since(t0);
+            return text;
+        }
+
+        /** The utterance's recognition took the time of every push and of the end. */
+        std::optional<Transcript> end(utterances::Reservation &, Cancellation & cancellation) override {
+            if (cancellation.cancelled()) return std::nullopt;
+            const auto t0 = Clock::now();
+            Transcript t = transcription_.end();
+            std::lock_guard<std::mutex> lock(owner_.mutex_);
+            owner_.took_[utterance_] = took_ + seconds_since(t0);
+            return t;
+        }
+
+    private:
+        ModelRecognizer & owner_;
+        Transcription transcription_;
+        uint64_t utterance_;
+        double took_ = 0;
+    };
+
     speech_model * model_;
     std::mutex mutex_;
     std::map<uint64_t, double> took_;
-    size_t readings_ = 0;
+    size_t readings_ = 0, streamed_ = 0;
 };
 
 /** Enhances each utterance on the command line's enhancement model, which serves the assembly alone. */
@@ -237,6 +284,8 @@ int transcribe_stream(const CommandLine & line, FILE * out, speech_model * recog
     std::unique_ptr<Microphone> microphone;
     if (live) microphone = std::make_unique<Microphone>();
     const int rate = live ? microphone->rate() : line.integer("--rate").value_or(16000);
+    // A request that streams each utterance refuses what its stream refuses before any audio too.
+    if (streams(recognizer, options)) (void) Transcription(recognizer, options, rate);
     const bool verbose = line.has("-v");
 
     ModelRecognizer recognition(recognizer);
@@ -330,8 +379,11 @@ int transcribe_stream(const CommandLine & line, FILE * out, speech_model * recog
     }
     if (!failed()) assembly.end();
     if (failed()) std::rethrow_exception(failure);
-    std::fprintf(stderr, "%zu utterance%s in %.2f s of audio, read %zu times while they went on; the detection took %.3f s\n", completed,
-                 completed == 1 ? "" : "s", assembly.heard(), recognition.readings(), assembly.detecting());
+    char heard_as[64];
+    if (recognition.streamed()) std::snprintf(heard_as, sizeof heard_as, "streamed");
+    else std::snprintf(heard_as, sizeof heard_as, "read %zu times", recognition.readings());
+    std::fprintf(stderr, "%zu utterance%s in %.2f s of audio, %s while they went on; the detection took %.3f s\n", completed,
+                 completed == 1 ? "" : "s", assembly.heard(), heard_as, assembly.detecting());
     if (model_limit) {
         std::fprintf(stderr, "a recognition reached the most the model writes and was stopped there; its text is what was written\n");
         return 3;

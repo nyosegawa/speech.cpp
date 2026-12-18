@@ -40,6 +40,11 @@ A program can give the audio a piece at a time through the C API ([c-api.md](../
 is computed once its audio has arrived, and its words are written then and never change; once the audio ends, the text
 is the one a request of the whole audio gives.
 
+Live transcription (`speech asr --live`, `speech asr -` and `/v1/realtime`) streams each utterance so: its words come a
+chunk after they are said, and its final text is the stream's own, given as the utterance ends
+([cli.md](../cli.md#transcribing-as-someone-speaks), [server.md](../server.md#realtime-transcription)). A smaller
+`chunk_size_ms` writes the words sooner.
+
 ## Languages
 
 `language` tells the model its language:

@@ -36,7 +36,6 @@ speech serve haas-ja-v1.0                                          # POST /v1/au
   score almost the same.
 
 Not supported: `transcribe_longform()` of Haas's Python package; recognize a long recording by its regions instead.
-`StreamSession`, which gives the text while the audio arrives; a request streams audio it already has.
 
 ## Transcript modes
 
@@ -88,9 +87,16 @@ audio as Haas-ASR's `transcribe_streaming()` does, and gives the text a live str
 - A shorter right context writes sooner and less accurately. `right_context_ms` takes multiples of 80 ms from 0 to
   1040 ms.
 - `transcript_mode`, `voice` and `timestamps` apply as to whole audio. `keywords` are refused in a stream.
-- A program can give the audio a piece at a time through the C API ([c-api.md](../c-api.md#transcriptions)), in
-  chunks of 160 ms unless it sets `chunk_size_ms`. Each chunk's words are written once its right context has arrived;
-  once the audio ends, the text is the one a request of the whole audio with the same chunk gives.
+- A program can give the audio a piece at a time through the C API ([c-api.md](../c-api.md#transcriptions)), as
+  Haas-ASR's `StreamSession` takes it, in chunks of 160 ms unless it sets `chunk_size_ms`. Each chunk's words are
+  written once its right context has arrived; once the audio ends, the text is the one a request of the whole audio
+  with the same chunk gives.
+- Live transcription (`speech asr --live`, `speech asr -` and `/v1/realtime`) with `--chunk-size-ms` streams each
+  utterance so, shows its words as they are written, and gives the stream's text as the final text
+  ([cli.md](../cli.md#transcribing-as-someone-speaks), [server.md](../server.md#realtime-transcription)). Since a
+  stream takes no `keywords`, a live transcription with both fails each utterance, and `speech asr` refuses it before
+  any audio. Without `--chunk-size-ms`, live transcription recognizes each utterance again as it grows, as it does
+  with Haas-ja-v1.0, and its text comes sooner on an Apple M5 than a stream's in chunks of 160 ms.
 
 ```sh
 speech asr haas-ja-v1.5 --chunk-size-ms 80 --right-context-ms 240 talk.wav   # words 320 ms after they are spoken

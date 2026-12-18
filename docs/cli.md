@@ -233,6 +233,10 @@ speech asr qwen3-asr-0.6b --vad silero-vad --live --format json > events.jsonl
 
 - `text` writes each utterance's text as a line. On a terminal, the line shows the text as it is said and is replaced
   by the final text once the utterance ends.
+- A request that streams writes the text as it is said, a chunk at a time, and never changes what it wrote: every
+  request of Nemotron 3.5 ASR Streaming, and one of Haas-ja-v1.5 with `--chunk-size-ms`. Any other request recognizes
+  the utterance again as it grows, and shows what two of these readings agree on. The final text is the recognition of
+  the whole utterance, which may write otherwise than the readings did.
 - `json` writes OpenAI's Realtime server events, one per line, as `/v1/realtime` sends them, from
   `input_audio_buffer.speech_started` to `conversation.item.input_audio_transcription.completed`
   ([server.md](server.md#realtime-transcription)). How soon each comes is given in
@@ -244,9 +248,9 @@ speech asr qwen3-asr-0.6b --vad silero-vad --live --format json > events.jsonl
 - With `--enhance`, each utterance is enhanced whole once it has ended, which adds the enhancement's time to its final
   text. The detection and the text shown while someone speaks hear the audio as it arrives.
 - `--timestamps` is refused: the times of an utterance are in its events.
-- stderr reports the microphone and its rate, and at the end the utterances and the time the detection took; `-v` also
-  reports each utterance as it ends. A recognition that fails ends the run with exit 1, after the `failed` event in
-  JSON.
+- stderr reports the microphone and its rate, and at the end the utterances, how they were heard while they went on and
+  the time the detection took; `-v` also reports each utterance as it ends. A recognition that fails ends the run with
+  exit 1, after the `failed` event in JSON.
 - Utterances wait for their recognition while the recognizer is behind, up to 13.1 million samples (13.6 min at
   16 kHz). Past that, `-` reads stdin no faster than the recognition goes, and `--live` ends with `out_of_memory`.
   Options that keep that much audio before an utterance is committed, such as a `--speech-pad-ms` of minutes, also end

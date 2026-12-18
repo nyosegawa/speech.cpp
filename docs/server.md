@@ -314,11 +314,22 @@ utterance.
 | `conversation.item.input_audio_transcription.failed` | an utterance the model could not transcribe, with OpenAI's error object |
 | `error` | an event the server does not take, with OpenAI's error object and the client's `event_id` |
 
-While an utterance goes on, the server recognizes it again as audio comes, as often as the model keeps up, and the
-deltas carry the beginning that two of these readings in a row agree on. They may stop short of the text, or differ from
-it where a later reading changed: a client shows them while someone speaks and replaces them with the completed
-`transcript`, as it does for OpenAI's `gpt-live-transcribe`. With Qwen3-ASR, each reading and the completed
-`transcript` are given the reading before as their `draft`, which makes them sooner where the text stays the same.
+While an utterance goes on, the deltas follow it:
+
+- A request that streams hears the utterance a chunk at a time as the audio comes, and each delta is the text its
+  stream has written since the last: words it never changes, each a chunk (and for Haas-ja-v1.5 its right context)
+  after it is said. Every request of Nemotron 3.5 ASR Streaming streams, and so does one of Haas-ja-v1.5 where the
+  server is given `--chunk-size-ms`. The `completed` `transcript` is the stream's own text, which is the recognition of
+  the whole utterance with the session's options.
+- Any other request recognizes the utterance again as audio comes, as often as the model keeps up, and the deltas carry
+  the beginning that two of these readings in a row agree on. They may stop short of the text, or differ from it where
+  a later reading changed. With Qwen3-ASR, each reading and the completed `transcript` are given the reading before as
+  their `draft`, which makes them sooner where the text stays the same.
+
+A client shows the deltas while someone speaks and replaces them with the completed `transcript`, as it does for
+OpenAI's `gpt-live-transcribe`. Where the `transcript` goes on from what the deltas gave, one more delta gives the rest
+before it. Haas-ja-v1.5's stream does not take `keywords`, so with `--chunk-size-ms` a session with them gets a
+`failed` for each utterance.
 
 Utterances are transcribed one after another, each in its turn among the server's other transcriptions, from when it
 is committed. A session holds at most 25 MB of audio not yet transcribed, in its buffer or committed, which is 546 s;
@@ -360,7 +371,8 @@ server without a detection model answers `server_vad` with an `error` event that
   `silence_duration_ms` of silence has followed it, within the detection's 32 ms.
 - The server starts recognizing the utterance once the silence has lasted the padding it keeps after the speech, so
   the `completed` follows the commit at once where that recognition takes less than the rest of the silence (200 ms
-  with the defaults). If speech starts again, the utterance goes on.
+  with the defaults). If speech starts again, the utterance goes on. A request that streams has heard the utterance by
+  then, and ends its stream at the commit.
 - A shorter `silence_duration_ms` gives the text sooner, and cuts sentences at shorter pauses.
 - The buffer keeps only the utterance under way, or the last moments of silence, so a session can stay open through
   silence. A commit while `server_vad` runs transcribes the buffer as an utterance, the one `speech_started` named if
@@ -519,8 +531,8 @@ is served and who may use it.
   texts are joined.
 - Live transcribes the microphone while you speak, over `/v1/realtime` with `server_vad`, so it needs a detection model,
   which a second picker holds; Transcribe and Live share the recognition and detection models. The text of an utterance
-  under way is shown in grey and grows as the readings agree; once a pause ends the utterance, its final text replaces
-  it. More options set that pause, 500 ms unless changed.
+  under way is shown in grey and grows as the request's stream or its readings settle it; once a pause ends the
+  utterance, its final text replaces it. More options set that pause, 500 ms unless changed.
 - Talk holds a conversation with the dialogue model through the microphone and the speakers. Use headphones, since the
   model hears what the speakers play. Before it starts, the panel shows the model's options, Haru's character card
   among them, and makes a voice from a recording of a speaker whose voice you have the right to use. While it runs, two

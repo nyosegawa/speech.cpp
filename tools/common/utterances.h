@@ -23,13 +23,18 @@
 // utterances, each recognized alone, as transcription by regions recognizes a whole recording. With a detection, the
 // utterances are the regions of transcription by regions: the speech that the detection finds sample for sample as
 // speech_detect() finds it in the whole audio, padded as RegionCut pads it; without one, the caller commits each
-// utterance, all the audio appended since the last commit. While an utterance goes on, its beginning is read again and again, and the beginning that two readings in a
-// row agree on goes out as deltas, which only ever add text; once it is committed, it is recognized whole, and that
-// recognition, which may differ from the deltas, completes it. With a diarization, the completion waits until the
-// diarization has settled the utterance's audio, and carries the speakers within it, while the recognitions after it go
-// on. With an enhancer asked for, each utterance is enhanced whole once it is committed, before its recognition, while
-// the detection and the readings of an utterance under way hear the audio as it arrives. The events go out in order: an utterance's speech started, its deltas, its speech stopped and its commit, then its
-// completion, with the next utterance's events begun meanwhile, and the completions in the order of the utterances.
+// utterance, all the audio appended since the last commit. While an utterance goes on, the deltas, which only ever add
+// text, follow it: where a request asked so streams (streams()), each is what the utterance's stream
+// (speech_transcription) has settled beyond the text before, the stream hearing the utterance from its start as the
+// audio arrives; otherwise its beginning is read again and again, and each is the beginning that two readings in a row
+// agree on. Once it is committed, it is recognized whole, and that recognition, which may differ from the deltas,
+// completes it: its stream's end where the stream heard its samples and nothing else. A stream that cannot start or
+// fails fails its utterance. With a diarization, the completion waits until the diarization has settled the utterance's
+// audio, and carries the speakers within it, while the recognitions after it go on. With an enhancer asked for, each
+// utterance is enhanced whole once it is committed, before its recognition, while the detection, the readings and the
+// stream of an utterance under way hear the audio as it arrives. The events go out in order: an utterance's speech
+// started, its deltas, its speech stopped and its commit, then its completion, with the next utterance's events begun
+// meanwhile, and the completions in the order of the utterances.
 
 namespace utterances {
 
@@ -76,6 +81,26 @@ public:
     virtual ~Reservation() = default;
 };
 
+/**
+ * A recognition of an utterance's audio as it arrives, for a request that streams, which its host starts in a place among
+ * its requests and which keeps that model until it is freed. Its end is the recognition that Recognizer::transcribe()
+ * gives the same samples asked alike. The assembly's thread alone gives it audio.
+ */
+class Stream {
+public:
+    virtual ~Stream() = default;
+    /** Whether the host still holds the model it runs on; any thread may ask. */
+    virtual bool held() = 0;
+    /**
+     * Gives it the next `n` samples in the place `reservation` took and returns the text settled so far, or nothing once
+     * `cancellation` stops it or where the place is on another model than its own, the samples then not given; it throws
+     * what the library refuses.
+     */
+    virtual std::optional<std::string> push(Reservation & reservation, const float * samples, size_t n, Cancellation & cancellation) = 0;
+    /** Ends its audio in the place `reservation` took and returns the recognition of all of it, or nothing as push() does. */
+    virtual std::optional<Transcript> end(Reservation & reservation, Cancellation & cancellation) = 0;
+};
+
 /** The recognizer of an assembly, which its host gives. */
 class Recognizer {
 public:
@@ -92,6 +117,12 @@ public:
     virtual std::optional<Transcript> transcribe(Reservation & reservation, const Asked & asked, std::vector<float> samples, int rate,
                                                  Cancellation & cancellation, uint64_t utterance, bool provisional,
                                                  const std::string & draft) = 0;
+    /**
+     * A stream of audio at `rate` asked as `asked` for the utterance numbered `utterance`, started in the place `reservation`
+     * took, on the model of that place; or nullptr, at once, where a request asked so does not stream (streams()). It
+     * throws what it refuses.
+     */
+    virtual std::unique_ptr<Stream> stream(Reservation & reservation, const Asked & asked, int rate, uint64_t utterance) = 0;
 };
 
 /** The enhancer of an assembly's utterances, which its host gives where its utterances may be enhanced. */
@@ -204,6 +235,11 @@ public:
     bool commit();
     /** Drops the buffer and the utterance under way, and starts a detection again. */
     void clear();
+    /**
+     * Drops the stream of the utterance under way where its host no longer holds the stream's model, so that the host can
+     * let the model go; the utterance streams again from its start on the model held next.
+     */
+    void let_go();
     /** Ends the audio, commits what a detection gives at its end, and returns once every utterance is recognized. */
     void end();
 
@@ -219,6 +255,20 @@ public:
     double detecting() const { return detecting_; }
 
 private:
+    /** How an utterance under way is heard: not yet known, read again and again, or streamed. */
+    enum class Hearing { Unknown, Read, Streamed };
+
+    /** A stream of an utterance, which the assembly's thread alone gives audio. */
+    struct Streaming {
+        std::unique_ptr<Stream> stream;
+        /** The utterance's first sample, and the sample after the last given it or being given it. */
+        uint64_t first = 0, given = 0;
+        /** Whether a push left samples counted in `given` out, which leaves its text short of them for good. */
+        bool broken = false;
+        /** What the library refused, which fails the utterance. */
+        std::exception_ptr failure;
+    };
+
     /** An utterance under way. */
     struct Utterance {
         uint64_t number = 0;
@@ -237,6 +287,9 @@ private:
          * it, or 0 while someone speaks.
          */
         uint64_t ends_at = 0;
+        Hearing hearing = Hearing::Unknown;
+        /** Its stream, where it is streamed. */
+        std::shared_ptr<Streaming> stream;
     };
 
     /**
@@ -280,9 +333,23 @@ private:
         std::exception_ptr refused;
         /** The reading of its samples that completes it where it gives a text, its place then passing unused. */
         std::shared_ptr<Ending> ending;
+        /** Its stream, where it was streamed. */
+        std::shared_ptr<Streaming> streaming;
     };
 
+    /** What the assembly's thread does next for the utterance under way. */
+    enum class Due { Nothing, Reading, Push };
+
     void work();
+    /** Recognizes the first committed utterance, with the mutex held by `lock` but while it runs. */
+    void complete(std::unique_lock<std::mutex> & lock);
+    /** Reads the utterance under way, or gives its stream the audio that has come, with the mutex held as complete(). */
+    void hear(std::unique_lock<std::mutex> & lock);
+    /**
+     * The completion of `f` by its stream's end, where that is the recognition of its samples: the samples the stream
+     * lacks given first. Nothing where it is not, or where the place is on another model than the stream's.
+     */
+    std::optional<Transcript> complete_stream(Final & f, Streaming & s, Cancellation & cancellation);
     /**
      * A completion or failure, which goes out once the speakers of its samples are settled, with them, and after those
      * of the utterances before it.
@@ -307,6 +374,9 @@ private:
     void restart_detection();
     void begin_manual_utterance();
     bool reading_due() const;
+    Due due() const;
+    /** Drops the stream of `u`, which is then heard as a new utterance is. */
+    void drop_stream(Utterance & u);
     void send(const Event & e);
 
     Recognizer & recognizer_;
@@ -348,6 +418,13 @@ private:
     /** Whether the worker recognizes, an utterance or the beginning of one. */
     bool busy_ = false;
     std::shared_ptr<Cancellation> reading_, final_;
+    /**
+     * Stops the pushes of the streams once the assembly goes, and nothing else: the stream of an utterance committed while
+     * its push waits goes on in the utterance's completion.
+     */
+    Cancellation pushing_;
+    /** How many times ask() has changed the request, which tells a stream started on an earlier one. */
+    uint64_t asks_ = 0;
     /** The reading of the utterance under way to where the silence under way would end it, begun or ended. */
     std::shared_ptr<Ending> ending_;
     bool closing_ = false;

@@ -99,6 +99,7 @@ Assembly::~Assembly() {
         waiting_.clear();
         if (reading_) reading_->cancel();
         if (final_) final_->cancel();
+        pushing_.cancel();
     }
     changed_.notify_all();
     worker_.join();
@@ -107,10 +108,14 @@ Assembly::~Assembly() {
 void Assembly::ask(std::optional<Asked> asked) {
     std::lock_guard<std::mutex> lock(mutex_);
     asked_ = std::move(asked);
+    asks_++;
     // Readings asked otherwise would not agree as two readings of the same request do, and would not be the recognition
-    // a commit asks for.
+    // a commit asks for; nor would a stream started on the request before.
     if (reading_) reading_->cancel();
-    if (current_) current_->last_reading.clear();
+    if (current_) {
+        current_->last_reading.clear();
+        drop_stream(*current_);
+    }
     ending_.reset();
     changed_.notify_all();
 }
@@ -211,6 +216,12 @@ void Assembly::clear() {
     ending_.reset();
     keep_from(heard_);
     if (detection_) restart_detection();
+}
+
+void Assembly::let_go() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (current_ && current_->stream && current_->stream->stream && !current_->stream->stream->held()) drop_stream(*current_);
+    changed_.notify_all();
 }
 
 void Assembly::end() {
@@ -339,11 +350,14 @@ void Assembly::commit_samples(uint64_t number, uint64_t first, uint64_t last) {
         if (current_ && current_->number == number) {
             f.sent = current_->sent;
             f.draft = current_->last_reading;
+            f.streaming = current_->stream;
+            if (f.streaming && f.streaming->failure) f.refused = f.streaming->failure;
         }
         f.asked = *asked_;
         // The recognition takes its place as the utterance is committed, so that it runs before what comes later, and its
         // enhancement, which runs before it, takes its own first.
         try {
+            if (f.refused) std::rethrow_exception(f.refused);
             if (f.asked.enhance) {
                 if (!enhancer_) throw std::logic_error("an assembly without an enhancer asked to enhance its utterances");
                 f.enhancement = enhancer_->reserve();
@@ -366,6 +380,11 @@ void Assembly::keep_from(uint64_t sample) {
     if (sample < buffer_) throw std::logic_error("a region begins in audio the assembly has dropped");
     audio_.erase(audio_.begin(), audio_.begin() + (long) (sample - buffer_));
     buffer_ = sample;
+}
+
+void Assembly::drop_stream(Utterance & u) {
+    u.stream.reset();
+    u.hearing = Hearing::Unknown;
 }
 
 void Assembly::drop_current() {
@@ -407,6 +426,17 @@ bool Assembly::reading_due() const {
     return heard_ >= current_->read_to + (uint64_t) (kReadAgainAfter * rate_);
 }
 
+Assembly::Due Assembly::due() const {
+    if (!asked_ || !current_ || !finals_.empty()) return Due::Nothing;
+    const Utterance & u = *current_;
+    if (u.hearing != Hearing::Streamed) return reading_due() ? Due::Reading : Due::Nothing;
+    const Streaming & s = *u.stream;
+    if (s.failure) return Due::Nothing;
+    // The stream hears the audio as it comes, but not past where the silence under way would end the utterance, so that
+    // the utterance that silence ends is all it has heard.
+    return s.given < (u.ends_at ? std::min(u.ends_at, heard_) : heard_) ? Due::Push : Due::Nothing;
+}
+
 void Assembly::send(const Event & e) {
     if (!closing_) emit_(e);
 }
@@ -436,108 +466,183 @@ void Assembly::release() {
 void Assembly::work() {
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
-        changed_.wait(lock, [&] { return closing_ || !finals_.empty() || reading_due(); });
+        changed_.wait(lock, [&] { return closing_ || !finals_.empty() || due() != Due::Nothing; });
         if (closing_) return;
         busy_ = true;
-        if (!finals_.empty()) {
-            Final f = std::move(finals_.front());
-            finals_.pop_front();
-            const std::shared_ptr<Cancellation> cancellation = final_ = std::make_shared<Cancellation>();
-            lock.unlock();
-            Event e;
-            e.utterance = f.number;
-            try {
-                if (f.refused) std::rethrow_exception(f.refused);
-                // This thread ran the reading that completes it before it took the commit, which came after.
-                std::optional<Transcript> t = f.ending ? f.ending->transcript : std::nullopt;
-                if (!t) {
-                    std::optional<std::pair<std::vector<float>, int>> audio(std::make_pair(std::move(f.samples), rate_));
-                    if (f.enhancement) {
-                        audio = enhancer_->enhance(*f.enhancement, std::move(audio->first), rate_, *cancellation);
-                        // The enhancement's place passes as soon as it has ended.
-                        f.enhancement.reset();
-                    }
-                    if (audio) t = recognizer_.transcribe(*f.reservation, f.asked, std::move(audio->first), audio->second, *cancellation, f.number, false, f.draft);
+        if (!finals_.empty()) complete(lock);
+        else hear(lock);
+        busy_ = false;
+        changed_.notify_all();
+    }
+}
+
+void Assembly::complete(std::unique_lock<std::mutex> & lock) {
+    Final f = std::move(finals_.front());
+    finals_.pop_front();
+    const std::shared_ptr<Cancellation> cancellation = final_ = std::make_shared<Cancellation>();
+    lock.unlock();
+    Event e;
+    e.utterance = f.number;
+    try {
+        if (f.refused) std::rethrow_exception(f.refused);
+        // A push under way when the utterance was committed has ended on this thread since.
+        if (f.streaming && f.streaming->failure) std::rethrow_exception(f.streaming->failure);
+        std::optional<Transcript> t = f.streaming ? complete_stream(f, *f.streaming, *cancellation) : std::nullopt;
+        if (!t && !cancellation->cancelled()) {
+            // This thread ran the reading that completes it before it took the commit, which came after.
+            t = f.ending ? f.ending->transcript : std::nullopt;
+            if (!t) {
+                std::optional<std::pair<std::vector<float>, int>> audio(std::make_pair(std::move(f.samples), rate_));
+                if (f.enhancement) {
+                    audio = enhancer_->enhance(*f.enhancement, std::move(audio->first), rate_, *cancellation);
+                    // The enhancement's place passes as soon as it has ended.
+                    f.enhancement.reset();
                 }
-                if (t) {
-                    e.kind = Event::Kind::Completed;
-                    e.transcript = std::move(*t);
-                    e.duration = (double) f.length / rate_;
-                }
-            } catch (...) {
-                e.kind = Event::Kind::Failed;
-                e.failure = std::current_exception();
+                if (audio) t = recognizer_.transcribe(*f.reservation, f.asked, std::move(audio->first), audio->second, *cancellation, f.number, false, f.draft);
             }
-            // The places pass as soon as the recognition has ended.
-            f.enhancement.reset();
-            f.reservation.reset();
-            lock.lock();
-            final_.reset();
-            committed_ -= f.length;
-            busy_ = false;
-            // The deltas join into the final text wherever it goes on from what they gave, so that a client that builds
-            // the text from them, as OpenAI's guide does, gets it whole; one that differs keeps them as they were.
-            if (e.kind == Event::Kind::Completed && e.transcript.text.size() > f.sent.size() &&
-                e.transcript.text.compare(0, f.sent.size(), f.sent) == 0) {
-                Event rest;
-                rest.kind = Event::Kind::Delta;
-                rest.utterance = f.number;
-                rest.delta = e.transcript.text.substr(f.sent.size());
-                send(rest);
-            }
-            if (e.kind == Event::Kind::Completed || e.kind == Event::Kind::Failed) {
-                // The completion waits for its speakers in a queue of its own, so that the recognitions after it, which
-                // hold their places among the model's requests, go on meanwhile.
-                Diarized diarized = e.kind == Event::Kind::Completed ? f.diarized : Diarized{};
-                waiting_.push_back({std::move(e), std::move(diarized), f.first, f.last});
-                release();
-            }
-            changed_.notify_all();
-            continue;
         }
-        const uint64_t number = current_->number;
-        const uint64_t to = current_->ends_at ? current_->ends_at : heard_;
-        current_->read_to = to;
-        const Asked asked = *asked_;
-        // A reading takes its place once it is due, with the mutex held, so that a commit accepted before it runs first,
-        // and one accepted after it, which this thread recognizes next, after it.
-        std::unique_ptr<Reservation> reservation;
-        try {
-            reservation = recognizer_.reserve(asked);
-        } catch (...) {
-            // A reading refused a place adds no text; the recognition of the whole utterance reports why.
-            busy_ = false;
-            continue;
+        if (t) {
+            e.kind = Event::Kind::Completed;
+            e.transcript = std::move(*t);
+            e.duration = (double) f.length / rate_;
         }
-        std::vector<float> samples(audio_.begin() + (long) (current_->start - buffer_), audio_.begin() + (long) (to - buffer_));
-        // Each reading reads the utterance from its start again, and the reading before is the likeliest text of this one.
-        const std::string draft = current_->last_reading;
-        // A reading to where the silence would end the utterance is the recognition its commit would run, unless the
-        // utterance is enhanced before its recognition.
-        std::shared_ptr<Ending> ending;
-        if (current_->ends_at && !asked.enhance) ending = ending_ = std::make_shared<Ending>(Ending{number, current_->start, to});
-        const std::shared_ptr<Cancellation> cancellation = reading_ = std::make_shared<Cancellation>();
+    } catch (...) {
+        e.kind = Event::Kind::Failed;
+        e.failure = std::current_exception();
+    }
+    // The places pass as soon as the recognition has ended, and the stream lets its model go.
+    f.streaming.reset();
+    f.enhancement.reset();
+    f.reservation.reset();
+    lock.lock();
+    final_.reset();
+    committed_ -= f.length;
+    // The deltas join into the final text wherever it goes on from what they gave, so that a client that builds the text
+    // from them, as OpenAI's guide does, gets it whole; one that differs keeps them as they were.
+    if (e.kind == Event::Kind::Completed && e.transcript.text.size() > f.sent.size() && e.transcript.text.compare(0, f.sent.size(), f.sent) == 0) {
+        Event rest;
+        rest.kind = Event::Kind::Delta;
+        rest.utterance = f.number;
+        rest.delta = e.transcript.text.substr(f.sent.size());
+        send(rest);
+    }
+    if (e.kind == Event::Kind::Completed || e.kind == Event::Kind::Failed) {
+        // The completion waits for its speakers in a queue of its own, so that the recognitions after it, which hold their
+        // places among the model's requests, go on meanwhile.
+        Diarized diarized = e.kind == Event::Kind::Completed ? f.diarized : Diarized{};
+        waiting_.push_back({std::move(e), std::move(diarized), f.first, f.last});
+        release();
+    }
+}
+
+std::optional<Transcript> Assembly::complete_stream(Final & f, Streaming & s, Cancellation & cancellation) {
+    // The stream's end is the recognition of the utterance where it heard the utterance's samples and nothing else, as
+    // the commit asks: not where the utterance is enhanced first, where the commit cut it before audio the stream was
+    // given, as max_speech_duration_s and a commit while speech goes on may, or where a push was refused.
+    if (f.asked.enhance || s.broken || s.first != f.first || s.given > f.last) return std::nullopt;
+    if (s.given < f.last) {
+        const size_t from = (size_t) (s.given - f.first);
+        if (!s.stream->push(*f.reservation, f.samples.data() + from, f.samples.size() - from, cancellation)) return std::nullopt;
+        s.given = f.last;
+    }
+    return s.stream->end(*f.reservation, cancellation);
+}
+
+void Assembly::hear(std::unique_lock<std::mutex> & lock) {
+    const uint64_t number = current_->number, asks = asks_;
+    const Asked asked = *asked_;
+    // A reading or a push takes its place once it is due, with the mutex held, so that a commit accepted before it runs
+    // first, and one accepted after it, which this thread recognizes next, after it.
+    std::unique_ptr<Reservation> reservation;
+    try {
+        reservation = recognizer_.reserve(asked);
+    } catch (...) {
+        // A place refused adds no text, and the next try waits for more audio; the recognition of the whole utterance
+        // reports why. A stream refused a place is on a model the host no longer holds.
+        if (current_->hearing == Hearing::Streamed) drop_stream(*current_);
+        current_->read_to = current_->ends_at && heard_ >= current_->ends_at ? current_->ends_at : heard_;
+        return;
+    }
+    if (current_->hearing == Hearing::Unknown) {
         lock.unlock();
-        std::optional<Transcript> t;
+        std::unique_ptr<Stream> stream;
+        std::exception_ptr failure;
         try {
-            t = recognizer_.transcribe(*reservation, asked, std::move(samples), rate_, *cancellation, number, true, draft);
+            stream = recognizer_.stream(*reservation, asked, rate_, number);
         } catch (...) {
-            // A reading that fails adds no text; the recognition of the whole utterance reports the failure.
+            failure = std::current_exception();
+        }
+        lock.lock();
+        // An utterance dropped, committed or asked otherwise meanwhile is heard as a new one is.
+        if (!current_ || current_->number != number || asks_ != asks || current_->hearing != Hearing::Unknown) return;
+        if (stream || failure) {
+            current_->hearing = Hearing::Streamed;
+            current_->stream = std::make_shared<Streaming>();
+            current_->stream->stream = std::move(stream);
+            current_->stream->first = current_->stream->given = current_->start;
+            current_->stream->failure = failure;
+        } else {
+            current_->hearing = Hearing::Read;
+        }
+    }
+    const Due due = this->due();
+    if (due == Due::Nothing) return;
+    if (due == Due::Push) {
+        const std::shared_ptr<Streaming> s = current_->stream;
+        const uint64_t to = current_->ends_at ? std::min(current_->ends_at, heard_) : heard_;
+        std::vector<float> samples(audio_.begin() + (long) (s->given - buffer_), audio_.begin() + (long) (to - buffer_));
+        s->given = to;
+        lock.unlock();
+        std::optional<std::string> text;
+        std::exception_ptr failure;
+        try {
+            text = s->stream->push(*reservation, samples.data(), samples.size(), pushing_);
+        } catch (...) {
+            failure = std::current_exception();
         }
         reservation.reset();
         lock.lock();
-        reading_.reset();
-        busy_ = false;
-        if (ending) {
-            ending->done = true;
-            if (!cancellation->cancelled()) ending->transcript = t;
+        if (failure) {
+            s->failure = failure;
+        } else if (!text) {
+            // Its place was on the model the host holds now in place of the stream's, which hears the utterance again.
+            s->broken = true;
+            if (current_ && current_->stream == s) drop_stream(*current_);
+        } else if (current_ && current_->stream == s) {
+            current_->agreed = std::move(*text);
+            send_agreed(*current_);
         }
-        changed_.notify_all();
-        if (!t || cancellation->cancelled() || !current_ || current_->number != number) continue;
-        current_->agreed = agreed_beginning(current_->last_reading, t->text);
-        current_->last_reading = t->text;
-        send_agreed(*current_);
+        return;
     }
+    const uint64_t to = current_->ends_at ? current_->ends_at : heard_;
+    current_->read_to = to;
+    std::vector<float> samples(audio_.begin() + (long) (current_->start - buffer_), audio_.begin() + (long) (to - buffer_));
+    // Each reading reads the utterance from its start again, and the reading before is the likeliest text of this one.
+    const std::string draft = current_->last_reading;
+    // A reading to where the silence would end the utterance is the recognition its commit would run, unless the
+    // utterance is enhanced before its recognition.
+    std::shared_ptr<Ending> ending;
+    if (current_->ends_at && !asked.enhance) ending = ending_ = std::make_shared<Ending>(Ending{number, current_->start, to});
+    const std::shared_ptr<Cancellation> cancellation = reading_ = std::make_shared<Cancellation>();
+    lock.unlock();
+    std::optional<Transcript> t;
+    try {
+        t = recognizer_.transcribe(*reservation, asked, std::move(samples), rate_, *cancellation, number, true, draft);
+    } catch (...) {
+        // A reading that fails adds no text; the recognition of the whole utterance reports the failure.
+    }
+    reservation.reset();
+    lock.lock();
+    reading_.reset();
+    if (ending) {
+        ending->done = true;
+        if (!cancellation->cancelled()) ending->transcript = t;
+    }
+    // An utterance heard otherwise since gives this reading no say in its deltas.
+    if (!t || cancellation->cancelled() || !current_ || current_->number != number || current_->hearing != Hearing::Read) return;
+    current_->agreed = agreed_beginning(current_->last_reading, t->text);
+    current_->last_reading = t->text;
+    send_agreed(*current_);
 }
 
 }  // namespace utterances

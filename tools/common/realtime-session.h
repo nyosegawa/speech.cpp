@@ -23,9 +23,9 @@
 // .committed and .cleared, conversation.item.input_audio_transcription.delta, .completed and .failed, and error. The
 // session reads and checks each client event, keeps its configuration, and gives the audio to an assembly of utterances
 // (utterances.h), which cuts it by the regions of the detection model with turn_detection server_vad, or at the client's
-// commits without it, and recognizes each utterance, and its beginning while it goes on for the deltas; it writes the
-// server's events as JSON text, and whoever carries the messages (the server's WebSocket) hands it the client's and
-// sends its own. A member or a value speech.cpp does not take is answered with an error event rather than ignored.
+// commits without it, and recognizes each utterance, and streams it or reads its beginning while it goes on for the
+// deltas; it writes the server's events as JSON text, and whoever carries the messages (the server's WebSocket) hands it
+// the client's and sends its own. A member or a value speech.cpp does not take is answered with an error event rather than ignored.
 // speech.cpp's own member session.audio.input.diarization, null by default or an object of the diarization model's
 // request options, diarizes the session's audio, and each completion then carries the speakers within its utterance.
 // OpenAI's session.audio.input.noise_reduction, null by default or near_field or far_field, which both run the host's
@@ -61,6 +61,13 @@ public:
     virtual std::optional<Transcript> transcribe(utterances::Reservation & reservation, std::vector<float> samples, int rate,
                                                  const std::vector<RequestOption> & options, Cancellation & cancellation,
                                                  const std::string & item, bool provisional, const std::string & draft) = 0;
+    /**
+     * A stream of audio at `rate` with `options`, started in `reservation`'s turn on its model, which it keeps, or nullptr
+     * at once where that model does not stream; the library's refusal throws a Failure. `item` names the item, for the
+     * log of its end.
+     */
+    virtual std::unique_ptr<utterances::Stream> stream(utterances::Reservation & reservation, const std::vector<RequestOption> & options, int rate,
+                                                       std::function<std::string()> item) = 0;
     /**
      * A detection of audio at kRate with `options` on the detection model held, which it keeps: none held, or one being
      * loaded, throws an ApiError, and an option the model refuses the library's Failure.
@@ -143,6 +150,8 @@ private:
         std::optional<Transcript> transcribe(utterances::Reservation & reservation, const utterances::Asked & asked, std::vector<float> samples,
                                              int rate, Cancellation & cancellation, uint64_t utterance, bool provisional,
                                              const std::string & draft) override;
+        std::unique_ptr<utterances::Stream> stream(utterances::Reservation & reservation, const utterances::Asked & asked, int rate,
+                                                   uint64_t utterance) override;
 
     private:
         Models & models_;
@@ -167,13 +176,13 @@ private:
     void clear();
     std::string session_json();
     /**
-     * With server_vad, lets the detection model go once the host no longer holds it, the regions its detection gives at
-     * its end committed, and goes on with the one held next.
+     * Lets the recognition model of a stream go once the host no longer holds it, and with server_vad the detection model,
+     * the regions its detection gives at its end committed, and goes on with the ones held next.
      */
     void tick();
     /**
-     * Ticks every 0.2 s on a thread of its own, so that a session lets a detection model go soon after the host replaces
-     * it while the client sends nothing, and the carrier reads its messages whole, with its own timeout; each client event
+     * Ticks every 0.2 s on a thread of its own, so that a session lets a model go soon after the host replaces it while
+     * the client sends nothing, and the carrier reads its messages whole, with its own timeout; each client event
      * ticks first too.
      */
     void watch();

@@ -474,6 +474,7 @@ add_executable(speech-cli
     tools/common/spelling.cpp
     tools/common/terminal.cpp
     tools/common/transcript.cpp
+    tools/common/transcription.cpp
     tools/common/utterances.cpp
     tools/worker/worker.cpp
     tools/worker/inbox.cpp

@@ -8,6 +8,7 @@
 #include "jobs.h"
 #include "json.h"
 #include "realtime-session.h"
+#include "transcription.h"
 
 namespace server {
 
@@ -28,6 +29,69 @@ struct Held : utterances::Reservation {
     std::shared_ptr<Served> on;
     Turn turn;
     Clock::time_point accepted = Clock::now();
+};
+
+void log_item(const std::string & item, double seconds, Clock::time_point arrived, Clock::time_point started, const std::string & outcome) {
+    char line[128];
+    std::snprintf(line, sizeof line, ": %.2f s of audio: waited %.3f s", seconds, seconds_between(arrived, started));
+    char took[32];
+    std::snprintf(took, sizeof took, " in %.3f s", seconds_between(started, Clock::now()));
+    server::log("realtime " + item + line + outcome + took);
+}
+
+/**
+ * A stream of an utterance on the recognition model held when it started, which it keeps, so that each push and its end
+ * run on that model in the turn their places took there.
+ */
+class ServedStream : public utterances::Stream {
+public:
+    ServedStream(ServedModels & models, std::shared_ptr<Served> on, Transcription transcription, int rate, std::function<std::string()> item)
+        : models_(models), on_(std::move(on)), transcription_(std::move(transcription)), rate_(rate), item_(std::move(item)) {}
+
+    bool held() override { return models_.of(SPEECH_TASK_RECOGNITION) == on_; }
+
+    std::optional<std::string> push(utterances::Reservation & reservation, const float * samples, size_t n, Cancellation & cancellation) override {
+        Held & held = static_cast<Held &>(reservation);
+        if (held.on != on_) return std::nullopt;
+        held.turn.wait();
+        if (cancellation.cancelled()) return std::nullopt;
+        const Clock::time_point started = Clock::now();
+        // The pushes of an utterance under way, several a second, are logged only where one fails.
+        try {
+            return transcription_.push(samples, n);
+        } catch (const Failure & e) {
+            log_item("a stream", (double) n / rate_, held.accepted, started, ", failed: " + e.code() + ": " + e.what());
+            throw;
+        }
+    }
+
+    std::optional<Transcript> end(utterances::Reservation & reservation, Cancellation & cancellation) override {
+        Held & held = static_cast<Held &>(reservation);
+        if (held.on != on_) return std::nullopt;
+        held.turn.wait();
+        const std::string item = item_();
+        const double seconds = (double) transcription_.samples() / rate_;
+        if (cancellation.cancelled()) {
+            log_item(item, seconds, held.accepted, Clock::now(), ", stopped: the session ended");
+            return std::nullopt;
+        }
+        const Clock::time_point started = Clock::now();
+        try {
+            Transcript t = transcription_.end();
+            log_item(item, seconds, held.accepted, started, ", streamed, " + std::to_string(t.text.size()) + " bytes of text");
+            return t;
+        } catch (const Failure & e) {
+            log_item(item, seconds, held.accepted, started, ", failed: " + e.code() + ": " + e.what());
+            throw;
+        }
+    }
+
+private:
+    ServedModels & models_;
+    std::shared_ptr<Served> on_;
+    Transcription transcription_;
+    int rate_;
+    std::function<std::string()> item_;
 };
 
 /**
@@ -73,16 +137,26 @@ public:
         try {
             status = ::check(cancellation.run(request.get(), [&] { return speech_transcribe(request.get()); }));
         } catch (const Failure & e) {
-            log(name, (double) n / rate, held.accepted, started, ", failed: " + e.code() + ": " + e.what());
+            log_item(name, (double) n / rate, held.accepted, started, ", failed: " + e.code() + ": " + e.what());
             throw;
         }
         if (status == SPEECH_CANCELLED) {
-            log(name, (double) n / rate, held.accepted, started, provisional ? ", stopped: its utterance ended" : ", stopped: the session ended");
+            log_item(name, (double) n / rate, held.accepted, started, provisional ? ", stopped: its utterance ended" : ", stopped: the session ended");
             return std::nullopt;
         }
         Transcript t = transcript_of(speech_request_result(request.get()), false);
-        if (!provisional) log(name, (double) n / rate, held.accepted, started, ", " + std::to_string(t.text.size()) + " bytes of text");
+        if (!provisional) log_item(name, (double) n / rate, held.accepted, started, ", " + std::to_string(t.text.size()) + " bytes of text");
         return t;
+    }
+
+    std::unique_ptr<utterances::Stream> stream(utterances::Reservation & reservation, const std::vector<RequestOption> & options, int rate,
+                                               std::function<std::string()> item) override {
+        Held & held = static_cast<Held &>(reservation);
+        const std::vector<RequestOption> asked = held.on->with_defaults(options);
+        if (!streams(held.on->get(), asked)) return nullptr;
+        held.turn.wait();
+        Transcription transcription(held.on->get(), asked, rate);
+        return std::make_unique<ServedStream>(models_, held.on, std::move(transcription), rate, std::move(item));
     }
 
     std::unique_ptr<utterances::Detection> detect(const std::vector<RequestOption> & options) override {
@@ -152,26 +226,18 @@ public:
         try {
             enhanced = gather_enhanced(request.get(), out_rate, cancellation);
         } catch (const Failure & e) {
-            log("an enhancement", (double) n / rate, held.accepted, started, ", failed: " + e.code() + ": " + e.what());
+            log_item("an enhancement", (double) n / rate, held.accepted, started, ", failed: " + e.code() + ": " + e.what());
             throw;
         }
         if (!enhanced) {
-            log("an enhancement", (double) n / rate, held.accepted, started, ", stopped: the session ended");
+            log_item("an enhancement", (double) n / rate, held.accepted, started, ", stopped: the session ended");
             return std::nullopt;
         }
-        log("an enhancement", (double) n / rate, held.accepted, started, "");
+        log_item("an enhancement", (double) n / rate, held.accepted, started, "");
         return std::make_pair(std::move(enhanced->samples), enhanced->rate);
     }
 
 private:
-    static void log(const std::string & item, double seconds, Clock::time_point arrived, Clock::time_point started, const std::string & outcome) {
-        char line[128];
-        std::snprintf(line, sizeof line, ": %.2f s of audio: waited %.3f s", seconds, seconds_between(arrived, started));
-        char took[32];
-        std::snprintf(took, sizeof took, " in %.3f s", seconds_between(started, Clock::now()));
-        server::log("realtime " + item + line + outcome + took);
-    }
-
     /** The recognition model held, named `model` unless that is "". */
     std::shared_ptr<Served> served(const std::string & model) const {
         const auto on = models_.of(SPEECH_TASK_RECOGNITION);
