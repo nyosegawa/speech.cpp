@@ -1,6 +1,6 @@
 """Runs a pinned NeMo FastConformer on the CPU in float32 and saves the tensors the C++ port is checked against.
 
-usage: uv run python dump.py [--mode <mode>] <model> <out dir> <audio.wav>...
+usage: uv run python dump.py [--mode <mode>] [--speaker <voiceprint.npy>] <model> <out dir> <audio.wav>...
        uv run python dump.py --times <model> <out dir>
        uv run python dump.py --greedy <model> <out dir>
        uv run python dump.py --texts <model> <out dir>
@@ -8,7 +8,10 @@ usage: uv run python dump.py [--mode <mode>] <model> <out dir> <audio.wav>...
 
 Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/, or for a transcript
 mode other than the model's default, which --mode names for a model that has modes (Haas-ja-v1.5), to
-<out dir>/<model>/<mode>/<file name without .wav>/, decoded and timed in that mode. The model hears
+<out dir>/<model>/<mode>/<file name without .wav>/, decoded and timed in that mode. With --speaker, for a model with a
+speaker condition (Haas-ja-v1.5), the model follows the speaker of a voiceprint that dump_speaker.py saved, in focus
+mode, and the dumps go to <out dir>/<model>/[<mode>/]focus/<the voiceprint's case>/<file name without .wav>/ with the
+voiceprint beside them as voiceprint.npy, [dim], and its case in meta.json. The model hears
 it with the silence its pin's edge_silence_seconds gives on either side, as the checkpoint's own package pads it, and
 NeMo's transcribe() reads that from a WAVE file of float32 samples. The
 stages are those of the official forward pass and of the default decoding of its transducer (greedy TDT, or beam
@@ -96,6 +99,7 @@ haas_asr.transcribe() of the dump's audio.
 """
 
 import argparse
+import contextlib
 import copy
 import json
 import os
@@ -116,6 +120,7 @@ parser.add_argument("--greedy", action="store_true", help="add NeMo's greedy dec
 parser.add_argument("--texts", action="store_true", help="write NeMo's texts of token sequences with byte pieces")
 parser.add_argument("--words", help="add Haas-ASR's recognition with each custom vocabulary of this JSON file to the dumps")
 parser.add_argument("--mode", help="the transcript mode to decode the WAVE files in, of a model that has modes")
+parser.add_argument("--speaker", help="a voiceprint.npy of dump_speaker.py, whose speaker the model follows in focus mode")
 parser.add_argument("model", choices=sorted(MODELS))
 parser.add_argument("out_dir")
 parser.add_argument("audio", nargs="*")
@@ -126,6 +131,8 @@ if (args.times or args.greedy or args.texts or bool(args.words)) == bool(args.au
     parser.error("give WAVE files, or --times, --greedy, --texts or --words without them")
 if args.mode and not args.audio:
     parser.error("--mode takes WAVE files")
+if args.speaker and not args.audio:
+    parser.error("--speaker takes WAVE files")
 
 pin = MODELS[args.model]
 model = restore(pin)
@@ -137,6 +144,20 @@ if args.mode:
     model.set_mode(args.mode)
 mode = model.mode if modes else None
 mode_dir = [mode] if modes and mode != modes[0] else []
+# Haas-ASR's use_speaker() hooks the FiLM onto the encoder for every call in its block, the stages and transcribe() alike.
+if args.speaker:
+    if not getattr(model, "has_speaker_condition", False):
+        parser.error(f"{args.model} has no speaker condition; --speaker takes a model with one")
+    voiceprint = np.load(args.speaker).astype(np.float32)
+    speaker_case = os.path.basename(os.path.dirname(os.path.abspath(args.speaker)))
+    mode_dir += ["focus", speaker_case]
+
+
+def focus():
+    """The block in which the model follows --speaker's voiceprint, or does what it does without one."""
+    return model.use_speaker(torch.from_numpy(voiceprint)) if args.speaker else contextlib.nullcontext()
+
+
 ctc = isinstance(model, EncDecCTCModel)
 if ctc and (args.greedy or args.texts or args.words):
     parser.error(f"{args.model} decodes with a CTC head; --greedy, --texts and --words take a transducer")
@@ -260,6 +281,8 @@ def dump_stages(path):
     out = os.path.join(args.out_dir, args.model, *mode_dir, name)
     os.makedirs(out, exist_ok=True)
     saved = {"audio": samples}
+    if args.speaker:
+        saved["voiceprint"] = voiceprint
     # transcribe() ends with the encoder's unfreeze(), which puts it in training: dropout would run, and every
     # batch norm would update its statistics, changing the model for all that follows.
     model.eval()
@@ -293,6 +316,8 @@ def dump_stages(path):
         "seconds": samples.shape[0] / sample_rate, "edge_silence_samples": edge, "frames": frames, "encoded_frames": t,
         "mode": mode, "text": text,
     }
+    if args.speaker:
+        meta["speaker"] = speaker_case
     if not ctc:
         meta.update(prediction_steps=len(saved["pred_labels"]), joint_evaluations=len(saved["joint_frames"]))
     with tempfile.TemporaryDirectory() as tmp:
@@ -571,7 +596,8 @@ def dump_words(dumps, vocabularies):
 
 # The times come from transcribe() as it runs without the recording wrappers, and after the stages of every file, since
 # transcribe(timestamps=True) changes the model's decoding for good.
-outs = [] if args.times or args.greedy or args.texts or args.words else [dump_stages(path) for path in args.audio]
+with focus():
+    outs = [] if args.times or args.greedy or args.texts or args.words else [dump_stages(path) for path in args.audio]
 if not ctc:
     model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
         predict, project_encoder, project_prednet, joint_after_projection)
@@ -589,5 +615,5 @@ elif args.times or args.greedy or args.words:
     else:
         outs = dumps
 for out in outs:
-    with tempfile.TemporaryDirectory() as tmp:
+    with focus(), tempfile.TemporaryDirectory() as tmp:
         dump_times(wave_file(out, tmp), out)
