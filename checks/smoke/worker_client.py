@@ -201,12 +201,34 @@ def pcm16(samples):
 REFERENCE_TYPES = (0, 1)
 
 
+def dump_vocabularies(dump, takes):
+    """Each vocabulary of a dump's words/ (dump.py --words, or --stream --words) where the model takes keywords, as
+    (name, members, text): the vocabulary as keywords, its keywords_alpha where it gives one, since the option has no
+    default of its own, its keywords_guard where it is false, and the text of its meta.json."""
+    folder = os.path.join(dump, "words")
+    out = []
+    for name in sorted(os.listdir(folder)) if "keywords" in takes and os.path.isdir(folder) else []:
+        if not os.path.isfile(os.path.join(folder, name, "meta.json")):
+            continue
+        with open(os.path.join(folder, name, "meta.json"), encoding="utf-8") as f:
+            dumped = json.load(f)
+        v = dumped["vocabulary"]
+        members = {"keywords": "\n".join(v["words"])}
+        if v["alpha"] is not None:
+            members["keywords_alpha"] = v["alpha"]
+        if not v["guard"]:
+            members["keywords_guard"] = False
+        out.append((name, members, dumped["text"]))
+    return out
+
+
 def dump_requests(speech, model, dump, options=()):
     """The requests of a dump of a recognition model's reference, each as (name, members, text, languages): for one of
     reference/fastconformer/dump.py, the request without options, the dump's text and no language, since FastConformer
     writes none, or, for a dump in a transcript mode other than the model's default, which its meta.json names, the
     request with that transcript_mode alone, or, for a dump of dump.py --stream, the request with the chunk_size_ms and
-    right_context_ms its meta.json names and its transcript mode where that is not the model's default, then, for a model that takes the option decoding (read with speech info
+    right_context_ms its meta.json names and its transcript mode where that is not the model's default, and the same
+    request with each vocabulary of its words/ (dump.py --stream --words) as below, then, for a model that takes the option decoding (read with speech info
     --json), a request with each decoding other than the default and the text in the dump's folder of its name, and for one that takes the option
     keywords, a request with each vocabulary of the dump's words/ (dump.py --words) as its keywords, its keywords_alpha
     where the vocabulary gives one, since the option has no default of its own, its keywords_guard where it is false,
@@ -299,22 +321,15 @@ def dump_requests(speech, model, dump, options=()):
             if clip["mode"] != takes["transcript_mode"]["default"]:
                 members["transcript_mode"] = clip["mode"]
             name = f"stream-{clip['chunk_size_ms']}ms-{clip['right_context_ms']}ms"
-            return library_texts(speech, model, dump, options, [(name, members, text(dump), [])])
+            requests = [(name, members, text(dump), [])]
+            # Each vocabulary the stream was dumped with (dump.py --stream --words), as keywords of the same stream.
+            requests += [(f"{name}-keywords-{n}", {**members, **m}, t, []) for n, m, t in dump_vocabularies(dump, takes)]
+            return library_texts(speech, model, dump, options, requests)
         if clip.get("mode") and clip["mode"] != takes["transcript_mode"]["default"]:
             return library_texts(speech, model, dump, options, [(clip["mode"], {"transcript_mode": clip["mode"], **voice}, text(dump), [])])
         others = [c for c in takes["decoding"]["choices"] if c != takes["decoding"]["default"]] if "decoding" in takes else []
         requests = [("auto", voice, text(dump), [])] + [(c, {"decoding": c, **voice}, text(os.path.join(dump, c)), []) for c in others]
-        folder = os.path.join(dump, "words")
-        for name in sorted(os.listdir(folder)) if "keywords" in takes and os.path.isdir(folder) else []:
-            with open(os.path.join(folder, name, "meta.json"), encoding="utf-8") as f:
-                dumped = json.load(f)
-            v = dumped["vocabulary"]
-            members = {"keywords": "\n".join(v["words"])}
-            if v["alpha"] is not None:
-                members["keywords_alpha"] = v["alpha"]
-            if not v["guard"]:
-                members["keywords_guard"] = False
-            requests.append((f"keywords-{name}", members, dumped["text"], []))
+        requests += [(f"keywords-{n}", m, t, []) for n, m, t in dump_vocabularies(dump, takes)]
         return library_texts(speech, model, dump, options, requests)
     r = subprocess.run([speech, "info", model, "--json", "--meta"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
     meta = json.loads(r.stdout)["meta"]

@@ -42,10 +42,12 @@ class Stream {
 public:
     /**
      * A stream on `recognizer`, which outlives it and computes one of its calls at a time, decoded by the decoding of
-     * decodings() named `decoding` in the transcript mode `mode` where `on` says.
+     * decodings() named `decoding` in the transcript mode `mode` where `on` says, and where `boost` is not null, decoded
+     * a second time from the same frames with its words boosted, as Haas-ASR decodes a stream with a vocabulary. The
+     * boost's tree outlives the stream.
      */
     Stream(Recognizer & recognizer, const StreamEncoding & encoding, const std::string & decoding, int mode, DecodeOn on,
-           std::vector<float> voiceprint = {}, StreamProgress progress = {});
+           std::vector<float> voiceprint = {}, StreamProgress progress = {}, const Boost * boost = nullptr);
     ~Stream();
     Stream(const Stream &) = delete;
     Stream & operator=(const Stream &) = delete;
@@ -58,6 +60,9 @@ public:
 
     /** The tokens decoded so far. */
     const Decoding & decoding() const { return decoding_->decoding(); }
+
+    /** The tokens decoded so far with the words boosted, of a stream given a boost. */
+    const Decoding & boosted() const;
 
     /** The samples pushed. */
     size_t samples() const { return samples_; }
@@ -74,7 +79,7 @@ public:
     class Encoding;
 
 private:
-    std::unique_ptr<DecodingStream> decoding_;
+    std::unique_ptr<DecodingStream> decoding_, boosted_;
     std::unique_ptr<Encoding> encoding_;
     StreamProgress progress_;
     size_t samples_ = 0;

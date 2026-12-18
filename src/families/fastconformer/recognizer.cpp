@@ -321,10 +321,10 @@ Decoding Recognizer::decoding(const std::vector<float> & projected, const std::s
     return copy.transducer.decoder(name, mode).decode(projected, copy.backend.get(), progress);
 }
 
-std::unique_ptr<DecodingStream> Recognizer::start_decoding(const std::string & name, DecodeOn on, int mode) {
-    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name, mode).start(backend_);
+std::unique_ptr<DecodingStream> Recognizer::start_decoding(const std::string & name, DecodeOn on, int mode, const Boost * boost) {
+    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name, mode).start(backend_, boost);
     OnCpu & copy = cpu();
-    return copy.transducer.decoder(name, mode).start(copy.backend.get());
+    return copy.transducer.decoder(name, mode).start(copy.backend.get(), boost);
 }
 
 Decoding Recognizer::decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on,

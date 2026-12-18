@@ -8,7 +8,8 @@
  * well before the audio's end, so that it settles as the audio arrives. The time from the end of a token's audio to
  * its settled text, in audio pushed, is printed for pieces of 10 ms. Once per model: the shortest dump in every chunk
  * the model takes, two transcriptions on one model pushed in turn with a request between their pushes, audio at three
- * times the model's rate against a request of the same audio, and what a transcription refuses.
+ * times the model's rate against a request of the same audio, keywords for a model that takes them, whose texts grow by
+ * prefixes to the request's text with the same keywords, and what a transcription refuses.
  */
 
 #include <math.h>
@@ -44,6 +45,9 @@ static speech_status set_asked(speech_request * r, const StreamAsked * asked) {
     if (s == SPEECH_OK && asked->voice) s = speech_request_set_string(r, SPEECH_OPT_VOICE, asked->voice);
     if (s == SPEECH_OK && asked->chunk_size_ms > 0) s = speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, asked->chunk_size_ms);
     if (s == SPEECH_OK && asked->right_context_ms) s = speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, *asked->right_context_ms);
+    if (s == SPEECH_OK && asked->keywords) s = speech_request_set_string(r, SPEECH_OPT_KEYWORDS, asked->keywords);
+    if (s == SPEECH_OK && asked->keywords_alpha > 0) s = speech_request_set_float(r, SPEECH_OPT_KEYWORDS_ALPHA, asked->keywords_alpha);
+    if (s == SPEECH_OK && asked->unguarded) s = speech_request_set_bool(r, SPEECH_OPT_KEYWORDS_GUARD, 0);
     return s;
 }
 
@@ -359,6 +363,37 @@ int check_transcription_stream_once(speech_model * model, const float * samples,
     ok = ok && want && check_two_at_once(model, samples, n, rate, &chunked, want);
     free(want);
 
+    // Keywords, which Haas-ASR's guard settles as the audio arrives: a vocabulary of names FLEURS' utterances say, at the
+    // default alpha in pieces of every size, and boosted strongly, guarded and not, in pieces of 10 ms and whole. Each
+    // text read must be a prefix of the next and the end the request's text with the same keywords.
+    if (speech_model_info_takes(info, SPEECH_OPT_KEYWORDS)) {
+        const char * names = "Mendoza=メンドーサ\nSchengen=シェンゲン\nLiggins=リギンズ\nGreenwich=グリニッジ\nセシウム\nヨット=よっと";
+        for (int variant = 0; variant < 3; variant++) {
+            StreamAsked asked = chunked;
+            asked.timestamps = 0;
+            asked.keywords = names;
+            asked.keywords_alpha = variant ? 6 : 0;
+            asked.unguarded = variant == 2;
+            want = request_result(model, samples, n, rate, &asked, &status);
+            if (!want) {
+                ok = fail("speech_transcribe() with keywords and chunk_size_ms");
+                continue;
+            }
+            for (int kind = variant ? 1 : 0; kind < N_PIECES; kind += variant ? 3 : 1) {
+                char * found = NULL;
+                int prefixes = 0;
+                const int pushed = push_all(model, samples, n, rate, &asked, kind, &found, &prefixes, NULL) == SPEECH_OK;
+                const int same = pushed && found && !strcmp(found, want);
+                printf("  keywords%s%s, pieces of %s: result %s, texts %s\n", variant ? " at alpha 6" : "", variant == 2 ? " unguarded" : "", PIECES[kind],
+                       same ? "equal to the request's" : "DIFFERS", prefixes ? "grow by prefixes" : "DO NOT grow by prefixes");
+                if (!same) printf("    got\n%s\n    want\n%s\n", found ? found : "(none)", want);
+                ok = ok && same && prefixes;
+                free(found);
+            }
+            free(want);
+        }
+    }
+
     // Three times the rate: each sample three times, which the transcription resamples as the request does.
     float * tripled = (float *) malloc(3 * n * sizeof(float));
     for (size_t i = 0; i < 3 * n; i++) tripled[i] = samples[i / 3];
@@ -406,8 +441,9 @@ int check_transcription_stream_once(speech_model * model, const float * samples,
     }
     if (speech_model_info_takes(info, SPEECH_OPT_KEYWORDS)) {
         ok &= expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース"), SPEECH_OK, NULL, "keywords") &&
-              expect(speech_transcription_start(r, rate, &t), SPEECH_ERROR_UNSUPPORTED, "keywords", "keywords with audio given a piece at a time") &&
-              !t &&
+              expect(speech_request_set_bool(r, SPEECH_OPT_TIMESTAMPS, 1), SPEECH_OK, NULL, "timestamps") &&
+              expect(speech_transcription_start(r, rate, &t), SPEECH_ERROR_INVALID_ARGUMENT, "timestamps", "timestamps with keywords") && !t &&
+              expect(speech_request_set_bool(r, SPEECH_OPT_TIMESTAMPS, 0), SPEECH_OK, NULL, "no timestamps") &&
               expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, ""), SPEECH_OK, NULL, "no keywords");
     }
     ok &= expect(speech_request_set_audio(r, samples, n, rate), SPEECH_OK, NULL, "audio on the request");

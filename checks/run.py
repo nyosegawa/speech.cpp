@@ -436,8 +436,11 @@ def fastconformer(model, devices, ctx):
     # The recognition with a custom vocabulary, for a model whose dumps hold dump.py --words's.
     root = os.path.join(out, model.name)
     words = any(os.path.isdir(os.path.join(root, d, "words")) for d in os.listdir(root)) if os.path.isdir(root) else False
-    # The buffered stream of a model trained to stream as well, whose dumps dump.py --stream writes.
-    buffered = any(d.startswith("stream-") for d in os.listdir(root)) if os.path.isdir(root) else False
+    # The buffered stream of a model trained to stream as well, whose dumps dump.py --stream writes, and the same with a
+    # custom vocabulary, whose dumps dump.py --stream --words adds to them.
+    streams = [os.path.join(root, d) for d in os.listdir(root) if d.startswith("stream-")] if os.path.isdir(root) else []
+    buffered = bool(streams)
+    stream_words = any(os.path.isdir(os.path.join(s, d, "words")) for s in streams for d in os.listdir(s))
     for device in devices:
         # The speaker network, whose voiceprint conditions the encoder, on the enrollments of dump_speaker.py.
         if model.speaker:
@@ -448,6 +451,8 @@ def fastconformer(model, devices, ctx):
             runs.append(runs_on(device, "fastconformer-words-check", model, [out]))
         if buffered:
             runs.append(runs_on(device, "fastconformer-buffered-check", model, [out]))
+        if stream_words:
+            runs.append(runs_on(device, "fastconformer-stream-words-check", model, [out]))
     return runs
 
 

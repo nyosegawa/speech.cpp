@@ -12,6 +12,7 @@
 #include "fastconformer/speaker.h"
 #include "fastconformer/stream.h"
 #include "fastconformer/voice-file.h"
+#include "fastconformer/words-stream.h"
 
 namespace {
 
@@ -28,22 +29,29 @@ public:
      */
     Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run) override {
         // Before the work passes anything to the caller, so that a request whose keywords are refused can be fixed and run.
-        const std::optional<fastconformer::Vocabulary> vocabulary = vocabulary_of(values);
+        std::optional<fastconformer::Vocabulary> vocabulary = vocabulary_of(values);
         const std::optional<fastconformer::StreamEncoding> encoding = encoding_of(values, false);
         const std::vector<float> & voiceprint = voiceprint_of(values);
-        if (encoding && vocabulary) {
-            throw Error(Fault::Unsupported,
-                        "the option keywords applies only to a recognition of the whole audio, not a stream with chunk_size_ms; leave out "
-                        "keywords or chunk_size_ms",
-                        speech_option_name(SPEECH_OPT_KEYWORDS));
-        }
         const std::string & name = decoding_of(values);
         const int mode = mode_of(values);
         const fastconformer::DecodeOn on = on_of(values);
+        const fastconformer::StreamProgress stream_progress = [&](size_t through) {
+            return run.progress(std::min(1.0, (double) through / (double) samples.size()));
+        };
+        if (encoding && vocabulary) {
+            fastconformer::WordsStream stream(recognizer_, window(*encoding), name, mode, on, voiceprint, std::move(*vocabulary),
+                                              values.boolean(SPEECH_OPT_KEYWORDS_GUARD), stream_progress);
+            stream.push(samples.data(), samples.size());
+            stream.end();
+            if (run.stopped()) return {};
+            Recognized out;
+            out.text = stream.text();
+            run.progress(1);
+            return out;
+        }
         fastconformer::Decoding found;
         if (encoding) {
-            fastconformer::Stream stream(recognizer_, *encoding, name, mode, on, voiceprint,
-                                         [&](size_t through) { return run.progress(std::min(1.0, (double) through / (double) samples.size())); });
+            fastconformer::Stream stream(recognizer_, *encoding, name, mode, on, voiceprint, stream_progress);
             stream.push(samples.data(), samples.size());
             stream.end();
             if (run.stopped()) return {};
@@ -66,18 +74,17 @@ public:
 
     /**
      * A stream of a model that streams, by the request's chunk or, for a model trained to stream as well, which takes no
-     * default chunk in a request, the file's fastconformer.unified.chunk. Haas-ASR's StreamGuard, which holds back the end
-     * of the text while a keyword may be starting, is not ported, so that keywords are refused.
+     * default chunk in a request, the file's fastconformer.unified.chunk; with keywords, Haas-ASR's stream with a
+     * vocabulary, whose settled text is its StreamGuard's.
      */
     std::unique_ptr<TranscriptionStream> start_transcription(const RequestValues & values) override {
-        if (vocabulary_of(values)) {
-            throw Error(Fault::Unsupported,
-                        "the option keywords applies only to a recognition of the whole audio, not to audio given a piece at a time; leave "
-                        "out keywords or run speech_transcribe()",
-                        speech_option_name(SPEECH_OPT_KEYWORDS));
-        }
+        std::optional<fastconformer::Vocabulary> vocabulary = vocabulary_of(values);
         const std::optional<fastconformer::StreamEncoding> encoding = encoding_of(values, true);
         if (!encoding) throw std::logic_error("a FastConformer model that does not stream was given audio a piece at a time");
+        if (vocabulary) {
+            return std::make_unique<WordsTranscription>(recognizer_, window(*encoding), decoding_of(values), mode_of(values), on_of(values),
+                                                        voiceprint_of(values), std::move(*vocabulary), values.boolean(SPEECH_OPT_KEYWORDS_GUARD));
+        }
         return std::make_unique<Transcription>(*this, *encoding, decoding_of(values), mode_of(values), on_of(values), voiceprint_of(values),
                                                values.boolean(SPEECH_OPT_TIMESTAMPS));
     }
@@ -148,6 +155,38 @@ private:
         std::string text_;
         Recognized recognized_;
     };
+
+    /**
+     * A stream with the custom vocabulary of the request's keywords, whose settled text is the StreamGuard's and whose
+     * result is the text alone, as a request's with keywords is.
+     */
+    class WordsTranscription : public TranscriptionStream {
+    public:
+        WordsTranscription(fastconformer::Recognizer & recognizer, const fastconformer::Window & window, const std::string & name, int mode,
+                           fastconformer::DecodeOn on, const std::vector<float> & voiceprint, fastconformer::Vocabulary vocabulary, bool guard)
+            : stream_(recognizer, window, name, mode, on, voiceprint, std::move(vocabulary), guard) {}
+
+        void push(const float * samples, size_t n) override { stream_.push(samples, n); }
+
+        void end() override {
+            stream_.end();
+            recognized_.text = stream_.text();
+        }
+
+        const std::string & text() const override { return stream_.text(); }
+        const Recognized & recognized() const override { return recognized_; }
+
+    private:
+        fastconformer::WordsStream stream_;
+        Recognized recognized_;
+    };
+
+    /** The window of a stream with keywords, which a model that offers the vocabulary streams by buffered steps. */
+    static const fastconformer::Window & window(const fastconformer::StreamEncoding & encoding) {
+        const fastconformer::Window * window = std::get_if<fastconformer::Window>(&encoding);
+        if (!window) throw std::logic_error("a FastConformer model that offers keywords streams with its cache");
+        return *window;
+    }
 
     /** The voiceprint of a request without a voice, which follows no speaker. */
     inline static const std::vector<float> kNoVoiceprint;

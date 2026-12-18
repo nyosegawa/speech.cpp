@@ -7,6 +7,7 @@ usage: uv run python dump.py [--mode <mode>] [--speaker <voiceprint.npy>] <model
        uv run python dump.py --words <words.json> <model> <out dir>
        uv run python dump.py --stream <chunk>,<right> [--mode <mode>] [--speaker <voiceprint.npy>] <model> <out dir>
            [<dump folder>...]
+       uv run python dump.py --stream <chunk>,<right> --words <words.json> <model> <out dir> [<dump folder>...]
 
 Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/, or for a transcript
 mode other than the model's default, which --mode names for a model that has modes (Haas-ja-v1.5), to
@@ -125,6 +126,17 @@ and, for the step after which the whole left context is in the buffer (or the mi
 text.txt holds the text, asserted to be transcribe_streaming()'s, and meta.json it with the window, the options a
 request gives for it (chunk_size_ms and right_context_ms), the mode and the voiceprint's case. The folder holds no features.npy, so that the
 checks of the offline stages do not take it for a dump of theirs.
+
+With --stream and --words, the audio of each such stream dump, which --stream wrote before, is streamed again with each
+custom vocabulary of the JSON file (as --words takes it) by a haas_asr.StreamSession, pushed a chunk at a time and
+stepped whenever a step is ready, then flushed: each step decodes its frames without and with the words from one
+encoder pass, and boosting.StreamGuard settles the text. Its folder gains words/<name>/meta.json with the vocabulary
+and, for each step in order, the texts of the two decodings so far, whether the audio heard so far has speech, whether
+the step is the last (StreamGuard.finish()) and the settled text after it; and the session's text, asserted to be
+transcribe_streaming()'s with the vocabulary, whose steps are asserted to be the session's. words/encoded.npy holds the
+encoder's output of the frames each step decodes, one step after the other, [sum of the decoded frames of steps.npy,
+d_model], which every vocabulary decodes. The encoder's output of a buffer is computed once and reused for every
+vocabulary and both calls, which hear the same buffers.
 """
 
 import argparse
@@ -155,8 +167,8 @@ parser.add_argument("model", choices=sorted(MODELS))
 parser.add_argument("out_dir")
 parser.add_argument("audio", nargs="*")
 args = parser.parse_args()
-if args.times + args.greedy + args.texts + bool(args.words) + bool(args.stream) > 1:
-    parser.error("give one of --times, --greedy, --texts, --words and --stream")
+if args.times + args.greedy + args.texts + bool(args.words) + bool(args.stream) > (2 if args.stream and args.words else 1):
+    parser.error("give one of --times, --greedy, --texts, --words and --stream, or --stream with --words")
 if not args.stream and (args.times or args.greedy or args.texts or bool(args.words)) == bool(args.audio):
     parser.error("give WAVE files, or --times, --greedy, --texts or --words without them")
 if args.mode and not (args.audio or args.stream):
@@ -699,6 +711,86 @@ def dump_stream(names, chunk, right):
             h.remove()
 
 
+def dump_stream_words(names, chunk, right, vocabularies):
+    """Streams the audio of the stream dumps `names` with each custom vocabulary as a StreamSession does and saves each
+    step's decodings and settled text into words/<name>/ of the dump."""
+    import haas_asr
+    from haas_asr import boosting, streaming
+    from haas_asr.vocabulary import Vocabulary
+
+    assert pin.get("environment") == "haas" and edge == 0, "Haas-ASR's streaming is Haas's"
+    ctx = streaming.window(model, chunk, right)
+    frame_ms = streaming.samples_per_frame(model) * 1000 // sample_rate
+    folder = os.path.join(args.out_dir, args.model, f"stream-{ctx.chunk * frame_ms}ms-{ctx.right * frame_ms}ms", *mode_dir)
+    speaker = torch.from_numpy(voiceprint) if args.speaker else None
+    # Every call of the guards, in order: the decodings it settles, whether there was speech, and the text after it.
+    calls = []
+    update, finish = boosting.StreamGuard.update, boosting.StreamGuard.finish
+
+    def recorded(method, last):
+        def call(self, plain, boosted, speech):
+            text = method(self, plain, boosted, speech)
+            calls.append({"plain": plain, "boosted": boosted, "speech": bool(speech), "last": last, "text": text})
+            return text
+        return call
+
+    # The encoder's output of each buffer, by its samples and window, computed once for every vocabulary, and that of
+    # each step of the first session, in order.
+    encoded, heard = {}, []
+    encode_buffer = streaming._encode_buffer
+
+    def cached(m, samples, valid, left_frames, window):
+        key = (samples.detach().cpu().numpy().tobytes(), tuple(valid.tolist()), left_frames, window)
+        if key not in encoded:
+            encoded[key] = encode_buffer(m, samples, valid, left_frames, window)
+        if heard is not None:
+            heard.append(encoded[key][0][0])
+        return encoded[key]
+
+    boosting.StreamGuard.update, boosting.StreamGuard.finish = recorded(update, False), recorded(finish, True)
+    streaming._encode_buffer = cached
+    try:
+        for name in names:
+            dump = os.path.join(folder, os.path.basename(os.path.normpath(name)))
+            assert os.path.isfile(os.path.join(dump, "steps.npy")), f"{dump} holds no stream of --stream; dump it first"
+            samples = np.load(os.path.join(dump, "audio.npy"))
+            decoded = np.load(os.path.join(dump, "steps.npy"))[:, 4]
+            encoded.clear()
+            heard = []
+            for v in vocabularies:
+                vocabulary = Vocabulary.parse(v["words"], alpha=v["alpha"])
+                calls.clear()
+                session = streaming.StreamSession(model, chunk=ctx.chunk, right=ctx.right, mode=mode, speaker=speaker, vocabulary=vocabulary,
+                                                  guard=v["guard"])
+                for at in range(0, len(samples), session.chunk):
+                    session.push(samples[at:at + session.chunk])
+                    while session.ready():
+                        session.step()
+                text = session.flush()
+                if heard is not None:
+                    assert len(heard) == len(decoded), f"{dump}: the session took {len(heard)} steps, --stream {len(decoded)}"
+                    frames = torch.cat([e[:n] for e, n in zip(heard, decoded)]).numpy()
+                    os.makedirs(os.path.join(dump, "words"), exist_ok=True)
+                    np.save(os.path.join(dump, "words", "encoded.npy"), np.ascontiguousarray(frames, dtype=np.float32))
+                    heard = None
+                steps = list(calls)
+                assert steps and steps[-1]["last"] and steps[-1]["text"] == text
+                calls.clear()
+                official = streaming.transcribe_streaming(model, [samples], chunk=ctx.chunk, right=ctx.right, mode=mode, speaker=speaker,
+                                                          vocabulary=vocabulary, guard=v["guard"])[0]
+                assert text == official, f"{dump}: the session gives {text!r}, transcribe_streaming() gives {official!r}"
+                assert calls == steps, f"{dump}: transcribe_streaming() settles otherwise than the session"
+                words_out = os.path.join(dump, "words", v["name"])
+                os.makedirs(words_out, exist_ok=True)
+                meta = {"nemo": NEMO, "model": pin, "haas_asr": haas_asr.__version__, "vocabulary": v, "alpha": vocabulary.alpha,
+                        "window": {"left": ctx.left, "chunk": ctx.chunk, "right": ctx.right}, "mode": mode, "steps": steps, "text": text}
+                json.dump(meta, open(os.path.join(words_out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+                print(json.dumps({"dump": words_out, "steps": len(steps), "text": text}, ensure_ascii=False), flush=True)
+    finally:
+        boosting.StreamGuard.update, boosting.StreamGuard.finish = update, finish
+        streaming._encode_buffer = encode_buffer
+
+
 # The times come from transcribe() as it runs without the recording wrappers, and after the stages of every file, since
 # transcribe(timestamps=True) changes the model's decoding for good.
 with focus():
@@ -709,7 +801,10 @@ if not ctc:
 if args.stream:
     root = os.path.join(args.out_dir, args.model)
     names = args.audio or sorted(d for d in os.listdir(root) if os.path.isfile(os.path.join(root, d, "audio.npy")))
-    dump_stream(names, *(int(n) for n in args.stream.split(",")))
+    if args.words:
+        dump_stream_words(names, *(int(n) for n in args.stream.split(",")), json.load(open(args.words, encoding="utf-8")))
+    else:
+        dump_stream(names, *(int(n) for n in args.stream.split(",")))
 elif args.texts:
     dump_texts()
 elif args.times or args.greedy or args.words:

@@ -188,14 +188,19 @@ private:
 }  // namespace
 
 Stream::Stream(Recognizer & recognizer, const StreamEncoding & encoding, const std::string & decoding, int mode, DecodeOn on,
-               std::vector<float> voiceprint, StreamProgress progress)
-    : decoding_(recognizer.start_decoding(decoding, on, mode)), progress_(std::move(progress)) {
+               std::vector<float> voiceprint, StreamProgress progress, const Boost * boost)
+    : decoding_(recognizer.start_decoding(decoding, on, mode)),
+      boosted_(boost ? recognizer.start_decoding(decoding, on, mode, boost) : nullptr),
+      progress_(std::move(progress)) {
     const int width = recognizer.joint().hidden();
     Sink sink{[this](size_t through) {
                   stopped_ = stopped_ || (progress_ && !progress_(through));
                   return !stopped_;
               },
-              [this, width](const std::vector<float> & rows) { decoding_->push(rows.data(), rows.size() / (size_t) width); }};
+              [this, width](const std::vector<float> & rows) {
+                  decoding_->push(rows.data(), rows.size() / (size_t) width);
+                  if (boosted_) boosted_->push(rows.data(), rows.size() / (size_t) width);
+              }};
     if (const Window * window = std::get_if<Window>(&encoding)) {
         encoding_ = std::make_unique<BufferedEncoding>(recognizer, *window, std::move(voiceprint), std::move(sink));
     } else {
@@ -215,7 +220,14 @@ void Stream::push(const float * samples, size_t n) {
 void Stream::end() {
     if (stopped_) return;
     encoding_->end();
-    if (!stopped_) decoding_->end();
+    if (stopped_) return;
+    decoding_->end();
+    if (boosted_) boosted_->end();
+}
+
+const Decoding & Stream::boosted() const {
+    if (!boosted_) throw std::logic_error("a stream given no boost has no boosted decoding");
+    return boosted_->decoding();
 }
 
 }  // namespace fastconformer

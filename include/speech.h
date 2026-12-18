@@ -498,8 +498,10 @@ typedef enum speech_option {
      * whitespace alone are skipped, a value of such lines alone is refused when the request runs, and "" (the neutral
      * value) gives none. The decoding boosts the keywords' spellings,
      * and the text has each keyword found in it in its written form, which no decoding's tokens make, so timestamps
-     * with keywords is refused when the request runs, as are keywords with chunk_size_ms. A model whose file offers it
-     * takes it (Haas-ja-v1.0).
+     * with keywords is refused when the request runs. A stream (chunk_size_ms, or a transcription of audio given a piece
+     * at a time) settles the keywords as Haas-ASR's stream does: the end of its text waits while the decodings without
+     * and with the keywords disagree or a keyword may be starting. A model whose file offers it takes it (Haas-ja-v1.0
+     * and Haas-ja-v1.5).
      */
     SPEECH_OPT_KEYWORDS = 60,
     /**
@@ -1310,8 +1312,7 @@ typedef struct speech_transcription speech_transcription;
  * `request`, checked as speech_transcribe() checks them and copied; the request is left as it was. It streams in the
  * request's chunk_size_ms or else in the model's: Nemotron 3.5 ASR Streaming's default, and for Haas-ja-v1.5, whose
  * request has no default chunk, the chunk of its checkpoint's streaming window, 160 ms, with right_context_ms.
- * Haas-ja-v1.5's keywords are SPEECH_ERROR_UNSUPPORTED naming "keywords": its custom vocabulary applies to a
- * recognition of the whole audio alone. A request that has audio is SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as
+ * Haas-ja-v1.5 takes keywords, whose settled text waits while a keyword may be starting. A request that has audio is SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as
  * its audio would go unused, and so is a rate that speech_request_set_audio() refuses. A recognition model that does not
  * take chunk_size_ms, and a model of another task, are SPEECH_ERROR_UNSUPPORTED. On success `*transcription` is a
  * transcription that speech_transcription_free() frees before the model. Added in 4.8.
@@ -1342,7 +1343,9 @@ SPEECH_API speech_status speech_transcription_end(speech_transcription * transcr
 
 /**
  * The text settled so far, UTF-8: that of the tokens decoded, less an end that a later token may still change, as a
- * byte of a character not yet whole or a space that a punctuation mark after it removes. Each text is a prefix, byte for
+ * byte of a character not yet whole or a space that a punctuation mark after it removes. With keywords, it is the text
+ * Haas-ASR's stream settles: the decodings without and with the keywords chosen between as a recognition of the whole
+ * audio chooses, up to where they last agree, before any keyword that may be starting. Each text is a prefix, byte for
  * byte, of every later one and of the result's text, which it is once the audio has ended. It trails the audio pushed
  * by the chunk under way and, for Haas-ja-v1.5, its right_context_ms. The string is owned by the transcription and lives
  * until the next speech_transcription_push(), speech_transcription_end() or speech_transcription_free() of it. NULL for

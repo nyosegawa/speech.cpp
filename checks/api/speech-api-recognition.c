@@ -577,8 +577,7 @@ static int check_refusals(speech_model * model, const char * model_path, const f
         speech_request_free(r);
     }
     // A model that streams when a request sets chunk_size_ms refuses right_context_ms without it and a right context
-    // that is not a whole number of its frames before the work, and keywords with chunk_size_ms, which it cannot
-    // stream, so that the same request without keywords runs.
+    // that is not a whole number of its frames before the work, so that the same request runs, with keywords too.
     if (speech_model_info_takes(info, SPEECH_OPT_RIGHT_CONTEXT_MS)) {
         if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, n, rate) != SPEECH_OK ||
             speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, 0) != SPEECH_OK) {
@@ -590,10 +589,8 @@ static int check_refusals(speech_model * model, const char * model_path, const f
               expect(speech_transcribe(r), SPEECH_ERROR_OUT_OF_RANGE, "right_context_ms", "a right context of no whole frame") &&
               expect(speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, 0), SPEECH_OK, NULL, "a right context of none") &&
               (!speech_model_info_takes(info, SPEECH_OPT_KEYWORDS) ||
-               (expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース"), SPEECH_OK, NULL, "keywords with chunk_size_ms") &&
-                expect(speech_transcribe(r), SPEECH_ERROR_UNSUPPORTED, "keywords", "keywords with chunk_size_ms") &&
-                expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, ""), SPEECH_OK, NULL, "no keywords after the refusal"))) &&
-              expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request streamed without keywords");
+               expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース"), SPEECH_OK, NULL, "keywords with chunk_size_ms")) &&
+              expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request streamed, with keywords where the model takes them");
         speech_request_free(r);
     }
     // A stream of less audio than the frontend takes is refused before any of its steps reports its progress, so that

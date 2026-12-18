@@ -175,9 +175,10 @@ public:
 
     /**
      * A decoding of the frames of encode()'s output that come a piece at a time, by the decoding of decodings() named
-     * `name` in the transcript mode of modes() at index `mode`, computed where `on` says.
+     * `name` in the transcript mode of modes() at index `mode`, computed where `on` says, with `boost`'s words boosted
+     * where it is not null.
      */
-    std::unique_ptr<DecodingStream> start_decoding(const std::string & name, DecodeOn on, int mode = 0);
+    std::unique_ptr<DecodingStream> start_decoding(const std::string & name, DecodeOn on, int mode = 0, const Boost * boost = nullptr);
 
     /** The token ids of encode()'s output, by the default decoding. */
     std::vector<int32_t> decode(const std::vector<float> & projected) { return decoding(projected).ids; }
