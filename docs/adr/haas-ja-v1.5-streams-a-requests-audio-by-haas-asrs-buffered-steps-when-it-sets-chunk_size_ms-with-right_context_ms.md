@@ -32,9 +32,8 @@ says.
   decoding is one greedy TDT decoding over the frames the steps decode, one after the other, which continues its state
   and its frame across steps as NeMo's label-looping decoding does from chunk to chunk. Its tokens' frames are those
   frames, which give the times of `timestamps`. `transcript_mode` and `voice` apply as to whole audio.
-- **`keywords` with `chunk_size_ms` is refused** as `unsupported`, naming `keywords`. Haas-ASR boosts a stream through
-  `boosting.StreamGuard`, which holds the end of the text back while two decodings disagree or a keyword may be
-  starting; speech.cpp does not port it.
+- **`keywords` with `chunk_size_ms`** give `transcribe_streaming()`'s text with the vocabulary, as
+  [a record of its own](haas-settles-keywords-in-a-stream-as-haas-asrs-streamguard-from-two-decodings-of-each-step.md) says.
 
 The alternatives were turned down:
 

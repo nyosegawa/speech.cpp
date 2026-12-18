@@ -328,8 +328,7 @@ While an utterance goes on, the deltas follow it:
 
 A client shows the deltas while someone speaks and replaces them with the completed `transcript`, as it does for
 OpenAI's `gpt-live-transcribe`. Where the `transcript` goes on from what the deltas gave, one more delta gives the rest
-before it. Haas-ja-v1.5's stream does not take `keywords`, so with `--chunk-size-ms` a session with them gets a
-`failed` for each utterance.
+before it.
 
 Utterances are transcribed one after another, each in its turn among the server's other transcriptions, from when it
 is committed. A session holds at most 25 MB of audio not yet transcribed, in its buffer or committed, which is 546 s;

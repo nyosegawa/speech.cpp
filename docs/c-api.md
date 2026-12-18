@@ -265,11 +265,11 @@ A transcription recognizes audio that arrives a piece at a time, with a model th
   audio changes: each text is a prefix, byte for byte, of every later one and of the result's. It holds back only an
   end that the next token may still change, such as a space before a punctuation mark to come. A token's text comes
   once its chunk has been computed: the chunk under way and, for Haas-ja-v1.5, its right context after the token's
-  audio, and the time the chunk takes to compute.
+  audio, and the time the chunk takes to compute. With Haas-ja-v1.5's `keywords`, the text is the one Haas-ASR's stream
+  settles, whose end also waits while a keyword may be starting ([Haas](models/haas.md#a-custom-vocabulary)).
 - **Any rate.** The audio is resampled to the model's rate as a detection's is.
 - **Refusals.** A request with audio of its own, and a rate `speech_request_set_audio()` refuses, are
-  `invalid_argument` with the option `audio`. Haas-ja-v1.5's `keywords` are `unsupported`: the custom vocabulary applies
-  to a recognition of the whole audio alone. Audio too short for the model, none at all among it, is refused at the end
+  `invalid_argument` with the option `audio`. Audio too short for the model, none at all among it, is refused at the end
   with `out_of_range`, option `audio`, as `speech_transcribe()` refuses it. A push after the end, or after a push or end
   that failed, is `invalid_argument`.
 - **Threads.** A transcription is used by one thread at a time. A push computes while the model does nothing else, so

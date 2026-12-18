@@ -86,17 +86,17 @@ audio as Haas-ASR's `transcribe_streaming()` does, and gives the text a live str
 - Each token is final once written: the text of a stream only grows.
 - A shorter right context writes sooner and less accurately. `right_context_ms` takes multiples of 80 ms from 0 to
   1040 ms.
-- `transcript_mode`, `voice` and `timestamps` apply as to whole audio. `keywords` are refused in a stream.
+- `transcript_mode`, `voice` and `timestamps` apply as to whole audio, and so do `keywords`
+  ([A custom vocabulary](#a-custom-vocabulary)).
 - A program can give the audio a piece at a time through the C API ([c-api.md](../c-api.md#transcriptions)), as
   Haas-ASR's `StreamSession` takes it, in chunks of 160 ms unless it sets `chunk_size_ms`. Each chunk's words are
   written once its right context has arrived; once the audio ends, the text is the one a request of the whole audio
   with the same chunk gives.
 - Live transcription (`speech asr --live`, `speech asr -` and `/v1/realtime`) with `--chunk-size-ms` streams each
   utterance so, shows its words as they are written, and gives the stream's text as the final text
-  ([cli.md](../cli.md#transcribing-as-someone-speaks), [server.md](../server.md#realtime-transcription)). Since a
-  stream takes no `keywords`, a live transcription with both fails each utterance, and `speech asr` refuses it before
-  any audio. Without `--chunk-size-ms`, live transcription recognizes each utterance again as it grows, as it does
-  with Haas-ja-v1.0, and its text comes sooner on an Apple M5 than a stream's in chunks of 160 ms.
+  ([cli.md](../cli.md#transcribing-as-someone-speaks), [server.md](../server.md#realtime-transcription)). Without
+  `--chunk-size-ms`, live transcription recognizes each utterance again as it grows, as it does with Haas-ja-v1.0, and
+  its text comes sooner on an Apple M5 than a stream's in chunks of 160 ms.
 
 ```sh
 speech asr haas-ja-v1.5 --chunk-size-ms 80 --right-context-ms 240 talk.wav   # words 320 ms after they are spoken
@@ -119,6 +119,10 @@ rarely heard in training in `keywords`, and it then recognizes them more often a
   says. The more keywords a request lists, the less each is boosted by default. List only the keywords you need: each
   adds a small chance that a word is written where it was not said.
 - A recognition with keywords gives its text alone, without times.
+- A stream with keywords, a request with `chunk_size_ms` or audio given a piece at a time, writes the text Haas-ASR's
+  stream writes. The end of its text waits while the decodings with and without the keywords disagree, or while a
+  keyword may be starting, so it can lag behind the stream without keywords by a word or more, and catches up once the
+  two agree again or the audio ends.
 - Over HTTP, OpenAI's `keywords` array carries one keyword with its readings in each string
   ([server.md](../server.md)).
 
@@ -136,7 +140,7 @@ use one.
 | `voice` | none | Haas-ja-v1.5 only: a voice added with `--add-voice`, whose speaker the model follows ([Focus mode](#focus-mode)) |
 | `chunk_size_ms` | none | Haas-ja-v1.5 only: stream the audio in chunks of 80 or 160 ms rather than recognize it whole ([Streaming](#streaming)) |
 | `right_context_ms` | 640 | Haas-ja-v1.5 only, with `chunk_size_ms`: the audio after each chunk that the stream waits for, a multiple of 80 ms from 0 to 1040 |
-| `keywords` | `""` | the custom vocabulary, one keyword a line: its written form, then `=` and the readings Haas would write for it, usually in kana, separated by commas (`Haas=ハース,ハウス`). `＝`, `、` and `，` work as `=` and `,`. A keyword Haas already writes as listed needs no readings (`AIモデル`). Refused with `chunk_size_ms` |
+| `keywords` | `""` | the custom vocabulary, one keyword a line: its written form, then `=` and the readings Haas would write for it, usually in kana, separated by commas (`Haas=ハース,ハウス`). `＝`, `、` and `，` work as `=` and `,`. A keyword Haas already writes as listed needs no readings (`AIモデル`) |
 | `keywords_alpha` | 2 for up to 20 keywords, falling to 1.25 at 500 | how strongly the keywords are boosted. Larger fixes more missed words and writes more words where they were not said |
 | `keywords_guard` | true | also decode without the keywords, and keep a change the keywords made only where it holds a whole keyword |
 
@@ -153,6 +157,7 @@ Every stage is checked against NeMo's tensors on utterances of FLEURS' test spli
 | `haas-ja-v1.5` in focus mode, a ja_jp utterance and its mixture with another speaker's at 0 dB, following either speaker, on the CPU in F32 and on Metal | Haas-ASR's text in all three |
 | `haas-ja-v1.5` streamed, the same 13 with chunks of 160 ms and a right context of 640 ms, four of them at 80 and 0 ms, two at 160 and 240 ms, two in `intended` and the mixture following one speaker, on the CPU in F32 and on Metal | the text of Haas-ASR's stream on all 22, its tokens on the same frames |
 | `haas-ja-v1.0` with keywords, 11 ja_jp utterances, 6 to 26 s, each with 5 vocabularies of names and terms, on the CPU in F32 and on Metal | Haas-ASR's text on all 55 |
+| `haas-ja-v1.5` streamed with keywords, the same 13 at 160 and 640 ms and four of them at 80 and 0 ms, each with 6 vocabularies of names, terms and the fillers' words, on the CPU in F32 and on Metal | Haas-ASR's text, and its text after every step, on all 102 on the CPU; on Metal on 101, and on one with a strong `keywords_alpha` one character more, where two durations score almost the same |
 
 The times of tokens and segments are NeMo's exactly with F32 weights, and with F16 weights decoding on Metal. Decoding
 on the CPU with F16 weights, a token can fall one frame (80 ms) from NeMo's where two frames score almost the same.

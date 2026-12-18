@@ -57,9 +57,8 @@ where it sets `chunk_size_ms`, and otherwise recognizes the whole audio at once,
 - **Enhancement applies to the completed recognition alone**: the detection and the stream hear the audio as it
   arrives.
 - **A stream that cannot start or fails fails its utterance**, with the library's error, as a recognition that fails
-  does, so that what a stream refuses (Haas-ja-v1.5's `keywords` with `chunk_size_ms`, until Haas-ASR's `StreamGuard`
-  is ported) fails the utterance. `speech asr` starts a stream before any audio where the request streams, so that it
-  refuses such options at once.
+  does, so that an option a stream refuses fails the utterance. `speech asr` starts a stream before any audio where
+  the request streams, so that it refuses such options at once.
 - **Speech started is given once the detection says the region under way is kept**, with the defaults 0.26 s after the
   speech begins, so that every speech started is followed by its speech stopped and its commit.
 - **No audio is ever dropped to bound memory.** A host bounds the audio the assembly holds, at 25 MiB of 16-bit PCM:

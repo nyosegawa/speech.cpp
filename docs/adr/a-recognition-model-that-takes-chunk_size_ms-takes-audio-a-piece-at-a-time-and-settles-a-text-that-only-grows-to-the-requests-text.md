@@ -37,8 +37,11 @@ utterances at 160/640 ms and 80/0 ms, and its text grew by prefixes (Haas-ASR e2
   frames at a time, and its runs are cut where the frames given end; the encoder gives a streaming model's frames chunk
   by chunk, so its runs end at chunk boundaries whether the audio comes whole or in pieces, and the graphs whose
   rounding may decide a near tie are the same either way. TDT's decoding reads one frame at a time.
-- **`keywords` is refused** as `unsupported` until Haas-ASR's `StreamGuard`, which holds the text back while a keyword
-  may be starting, is ported. `transcript_mode`, `voice` and `timestamps` apply as in a request.
+- **`keywords`** settle as Haas-ASR's `StreamGuard` settles them, from the decodings without and with the keywords
+  after each step
+  ([a record of its own](haas-settles-keywords-in-a-stream-as-haas-asrs-streamguard-from-two-decodings-of-each-step.md)):
+  the settled text is the guard's, which only grows, and the result is the request's text with the same keywords.
+  `transcript_mode`, `voice` and `timestamps` apply as in a request.
 - **No API version is raised** beyond the 4.8 this release already adds.
 
 The alternatives were turned down:
