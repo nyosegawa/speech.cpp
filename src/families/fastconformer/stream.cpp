@@ -7,14 +7,6 @@
 
 namespace fastconformer {
 
-/** The encoder's part of a stream, which passes the projected rows of each step or chunk to its sink. */
-class Stream::Encoding {
-public:
-    virtual ~Encoding() = default;
-    virtual void push(const float * samples, size_t n) = 0;
-    virtual void end() = 0;
-};
-
 namespace {
 
 /** Haas-ASR's buffered steps (BufferSteps), each decoding its chunk's frames after its left context, or the rest at the last. */
@@ -188,25 +180,24 @@ private:
 }  // namespace
 
 Stream::Stream(Recognizer & recognizer, const StreamEncoding & encoding, const std::string & decoding, int mode, DecodeOn on,
-               std::vector<float> voiceprint, StreamProgress progress, const Boost * boost)
-    : decoding_(recognizer.start_decoding(decoding, on, mode)),
-      boosted_(boost ? recognizer.start_decoding(decoding, on, mode, boost) : nullptr),
-      progress_(std::move(progress)) {
+               std::vector<float> voiceprint, StreamProgress progress)
+    : decoding_(recognizer.start_decoding(decoding, on, mode)), progress_(std::move(progress)) {
     const int width = recognizer.joint().hidden();
     Sink sink{[this](size_t through) {
                   stopped_ = stopped_ || (progress_ && !progress_(through));
                   return !stopped_;
               },
-              [this, width](const std::vector<float> & rows) {
-                  decoding_->push(rows.data(), rows.size() / (size_t) width);
-                  if (boosted_) boosted_->push(rows.data(), rows.size() / (size_t) width);
-              }};
+              [this, width](const std::vector<float> & rows) { decoding_->push(rows.data(), rows.size() / (size_t) width); }};
+    encoding_ = encode(recognizer, encoding, std::move(voiceprint), std::move(sink));
+}
+
+std::unique_ptr<Stream::Encoding> Stream::encode(Recognizer & recognizer, const StreamEncoding & encoding, std::vector<float> voiceprint,
+                                                 Sink sink) {
     if (const Window * window = std::get_if<Window>(&encoding)) {
-        encoding_ = std::make_unique<BufferedEncoding>(recognizer, *window, std::move(voiceprint), std::move(sink));
-    } else {
-        if (!voiceprint.empty()) throw std::logic_error("a cache-aware stream follows no speaker");
-        encoding_ = std::make_unique<ChunkedEncoding>(recognizer, std::get<Streaming>(encoding), std::move(sink));
+        return std::make_unique<BufferedEncoding>(recognizer, *window, std::move(voiceprint), std::move(sink));
     }
+    if (!voiceprint.empty()) throw std::logic_error("a cache-aware stream follows no speaker");
+    return std::make_unique<ChunkedEncoding>(recognizer, std::get<Streaming>(encoding), std::move(sink));
 }
 
 Stream::~Stream() = default;
@@ -220,14 +211,7 @@ void Stream::push(const float * samples, size_t n) {
 void Stream::end() {
     if (stopped_) return;
     encoding_->end();
-    if (stopped_) return;
-    decoding_->end();
-    if (boosted_) boosted_->end();
-}
-
-const Decoding & Stream::boosted() const {
-    if (!boosted_) throw std::logic_error("a stream given no boost has no boosted decoding");
-    return boosted_->decoding();
+    if (!stopped_) decoding_->end();
 }
 
 }  // namespace fastconformer

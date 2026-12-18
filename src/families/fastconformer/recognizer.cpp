@@ -327,6 +327,12 @@ std::unique_ptr<DecodingStream> Recognizer::start_decoding(const std::string & n
     return copy.transducer.decoder(name, mode).start(copy.backend.get(), boost);
 }
 
+std::pair<const Joint *, ggml_backend_t> Recognizer::joint(DecodeOn on) {
+    if (on == DecodeOn::Device || on_cpu_ || !device_) return {&joint(), backend_};
+    OnCpu & copy = cpu();
+    return {&copy.transducer.joint, copy.backend.get()};
+}
+
 Decoding Recognizer::decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on,
                               const DecodingProgress & progress, const Boost & boost, int mode) {
     if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name, mode).decode(projected, backend_, progress, boost);

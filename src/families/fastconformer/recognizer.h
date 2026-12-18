@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "backend.h"
@@ -179,6 +180,9 @@ public:
      * where it is not null.
      */
     std::unique_ptr<DecodingStream> start_decoding(const std::string & name, DecodeOn on, int mode = 0, const Boost * boost = nullptr);
+
+    /** The joint of a transducer's decoding where `on` says, and the backend it computes on there. */
+    std::pair<const Joint *, ggml_backend_t> joint(DecodeOn on);
 
     /** The token ids of encode()'s output, by the default decoding. */
     std::vector<int32_t> decode(const std::vector<float> & projected) { return decoding(projected).ids; }

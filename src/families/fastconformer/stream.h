@@ -42,12 +42,10 @@ class Stream {
 public:
     /**
      * A stream on `recognizer`, which outlives it and computes one of its calls at a time, decoded by the decoding of
-     * decodings() named `decoding` in the transcript mode `mode` where `on` says, and where `boost` is not null, decoded
-     * a second time from the same frames with its words boosted, as Haas-ASR decodes a stream with a vocabulary. The
-     * boost's tree outlives the stream.
+     * decodings() named `decoding` in the transcript mode `mode` where `on` says.
      */
     Stream(Recognizer & recognizer, const StreamEncoding & encoding, const std::string & decoding, int mode, DecodeOn on,
-           std::vector<float> voiceprint = {}, StreamProgress progress = {}, const Boost * boost = nullptr);
+           std::vector<float> voiceprint = {}, StreamProgress progress = {});
     ~Stream();
     Stream(const Stream &) = delete;
     Stream & operator=(const Stream &) = delete;
@@ -61,25 +59,41 @@ public:
     /** The tokens decoded so far. */
     const Decoding & decoding() const { return decoding_->decoding(); }
 
-    /** The tokens decoded so far with the words boosted, of a stream given a boost. */
-    const Decoding & boosted() const;
-
     /** The samples pushed. */
     size_t samples() const { return samples_; }
 
     /** Whether the progress stopped the stream. */
     bool stopped() const { return stopped_; }
 
-    /** What an encoding gives the stream: whether to compute the next step or chunk, and the rows it computed. */
+    /**
+     * What an encoding gives its sink: before each step or chunk, the sample its buffer or its features reach, to which
+     * the sink answers whether to compute it, and the rows it computed, the encoder's frames projected for the joint,
+     * [frames, hidden] row-major.
+     */
     struct Sink {
         std::function<bool(size_t through)> next;
         std::function<void(const std::vector<float> & rows)> rows;
     };
 
-    class Encoding;
+    /** The encoder's part of a stream, which passes the rows of each step or chunk to its sink. */
+    class Encoding {
+    public:
+        virtual ~Encoding() = default;
+        /** Takes the next `n` samples and computes the steps or chunks they complete. */
+        virtual void push(const float * samples, size_t n) = 0;
+        /** Ends the audio and computes the rest. Audio too short for the frontend is refused naming "audio". */
+        virtual void end() = 0;
+    };
+
+    /**
+     * The encoding of a stream on `recognizer` as `encoding` says, following the speaker of `voiceprint` where it is
+     * given (buffered steps alone), which passes its rows to `sink`. The steps and chunks and their rows are those a
+     * Stream decodes.
+     */
+    static std::unique_ptr<Encoding> encode(Recognizer & recognizer, const StreamEncoding & encoding, std::vector<float> voiceprint, Sink sink);
 
 private:
-    std::unique_ptr<DecodingStream> decoding_, boosted_;
+    std::unique_ptr<DecodingStream> decoding_;
     std::unique_ptr<Encoding> encoding_;
     StreamProgress progress_;
     size_t samples_ = 0;

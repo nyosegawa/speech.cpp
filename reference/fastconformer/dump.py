@@ -136,7 +136,21 @@ the step is the last (StreamGuard.finish()) and the settled text after it; and t
 transcribe_streaming()'s with the vocabulary, whose steps are asserted to be the session's. words/encoded.npy holds the
 encoder's output of the frames each step decodes, one step after the other, [sum of the decoded frames of steps.npy,
 d_model], which every vocabulary decodes. The encoder's output of a buffer is computed once and reused for every
-vocabulary and both calls, which hear the same buffers.
+vocabulary and both calls, which hear the same buffers. The session's two decodings, two rows of a batch in each step,
+are recorded as the stages' are, and the evaluations of the joint each one took are followed from frame 0 by the
+argmaxes of the joint's outputs, asserted to emit the session's tokens on their frames:
+
+  words/<name>/plain.npy     those of the decoding without the words, [k, 4]: the frame, counted as in encoded.npy,
+                             the index of the prediction network's output, that of the joint's output, and the label
+                             the decoding took, the blank or the token it emitted
+  words/<name>/boosted.npy   those of the decoding with the words, [k, 4]
+  words/joint/pred_output    the prediction network's outputs they index, [n, hidden]
+  words/joint/joint_output   the joint's outputs they index, a log-softmax over the tokens, the blank and the
+                             durations together as the joint returns it on the CPU, [u, vocabulary + 1 + durations]
+
+Each output is kept once for every decoding of the dump. The decoding without the words is not the same to the bit
+with every vocabulary: the prediction network computes the two rows of a batch together, and its outputs round
+otherwise beside another second row.
 """
 
 import argparse
@@ -713,7 +727,8 @@ def dump_stream(names, chunk, right):
 
 def dump_stream_words(names, chunk, right, vocabularies):
     """Streams the audio of the stream dumps `names` with each custom vocabulary as a StreamSession does and saves each
-    step's decodings and settled text into words/<name>/ of the dump."""
+    step's decodings and settled text into words/<name>/ of the dump, and the joint's evaluations of the two decodings
+    into words/joint/ and words/<name>/boosted.npy."""
     import haas_asr
     from haas_asr import boosting, streaming
     from haas_asr.vocabulary import Vocabulary
@@ -738,6 +753,15 @@ def dump_stream_words(names, chunk, right, vocabularies):
     # each step of the first session, in order.
     encoded, heard = {}, []
     encode_buffer = streaming._encode_buffer
+    # What a session's decodings compute, recorded while `on`, rows told apart by their bytes as the stages' wrappers
+    # tell them: the frame of each encoder row the step's buffer gives, counted over the frames the steps decode one after
+    # another (from `base`, the frames the steps before decoded); the projected rows' frames and prediction outputs; each
+    # call of the prediction network by its row, state and label, with its output and the state it leaves; and the
+    # joint's output of each row at each frame and prediction output, with the first pair each row evaluates. Each step
+    # decodes a batch of two rows, without the words and then with them. The rows are kept apart, since the two rows of
+    # a batch round otherwise: the same output of the prediction network can come with states that differ in the last
+    # bit.
+    seen = {"on": False}
 
     def cached(m, samples, valid, left_frames, window):
         key = (samples.detach().cpu().numpy().tobytes(), tuple(valid.tolist()), left_frames, window)
@@ -745,10 +769,103 @@ def dump_stream_words(names, chunk, right, vocabularies):
             encoded[key] = encode_buffer(m, samples, valid, left_frames, window)
         if heard is not None:
             heard.append(encoded[key][0][0])
+        if seen["on"]:
+            for i, row in enumerate(encoded[key][0][0]):
+                seen["frame"][row_key(row)] = seen["base"] + i
+            seen["base"] += int(decoded[seen["step"]])
+            seen["step"] += 1
         return encoded[key]
+
+    def seen_project_encoder(f):
+        out = project_encoder(f)
+        if seen["on"]:
+            for x, p in zip(f.reshape(-1, f.shape[-1]), out.reshape(-1, out.shape[-1])):
+                seen["projected_frame"][row_key(p)] = seen["frame"][row_key(x)]
+        return out
+
+    def seen_predict(y, state, *a, **k):
+        out = predict(y, state, *a, **k)
+        if seen["on"]:
+            for r in range(y.shape[0]):
+                before = row_key(torch.cat([s[:, r] for s in state])) if state is not None else None
+                after = row_key(torch.cat([s[:, r] for s in out[1]]))
+                output = out[0][r, 0].clone()
+                seen["predict"][(r, before, int(y[r, 0]))] = row_key(output)
+                seen["output"][row_key(output)] = output
+                seen["state"][(r, row_key(output))] = after
+        return out
+
+    def seen_project_prednet(g):
+        out = project_prednet(g)
+        if seen["on"]:
+            for x, p in zip(g.reshape(-1, g.shape[-1]), out.reshape(-1, out.shape[-1])):
+                seen["projected_output"][row_key(p)] = row_key(x)
+        return out
+
+    def seen_joint(f, g):
+        out = joint_after_projection(f, g)
+        if seen["on"]:
+            f, g, o = f.reshape(-1, f.shape[-1]), g.reshape(-1, g.shape[-1]), out.reshape(-1, out.shape[-1])
+            for r in range(o.shape[0]):
+                pair = (seen["projected_frame"][row_key(f[r])], seen["projected_output"][row_key(g[r])])
+                # A row the decoding has passed is evaluated again at its last frame, after it was there.
+                seen["joint"].setdefault((r, *pair), o[r].clone())
+                if seen["first"][r] is None:
+                    seen["first"][r] = pair
+        return out
+
+    class Table:
+        """Tensors told apart by their bytes, each kept once, in the order they came."""
+
+        def __init__(self):
+            self.index, self.tensors = {}, []
+
+        def add(self, key, tensor):
+            if key not in self.index:
+                self.index[key] = len(self.tensors)
+                self.tensors.append(tensor)
+            return self.index[key]
+
+    def evaluations(computer, hyps, r, frames, outputs, joints):
+        """The evaluations of the joint row `r`'s decoding took, in order, from frame 0 through the frames of every
+        step: the frame, the prediction output's index in `outputs` and the joint output's index in `joints`, each added
+        there where new, and the label the decoding took there, the blank or the token it emitted. The path follows
+        TDT's greedy decoding over the joint outputs recorded, each label the argmax of the tokens and the blank, a
+        token's being the one the decoding emitted, which the words may have chosen, and each duration the argmax of
+        the durations, and is asserted to emit the decoding's tokens on their frames. The session's hypotheses keep no
+        durations."""
+        n = int(hyps.current_lengths[r])
+        ids, at = hyps.transcript[r, :n].tolist(), hyps.timestamps[r, :n].tolist()
+        blank, durations, max_symbols = computer._blank_index, computer.durations.tolist(), computer.max_symbols
+        t, output = seen["first"][r]
+        assert t == 0, f"row {r}'s first evaluation is at frame {t}"
+        path, emitted, on_frame, last_frame = [], 0, 0, -1
+        while t < frames:
+            joint = seen["joint"][(r, t, output)]
+            label = int(joint[:blank + 1].argmax())
+            duration = durations[int(joint[blank + 1:].argmax())]
+            if label != blank:
+                assert emitted < n and at[emitted] == t, (r, t, emitted)
+                assert r == 1 or ids[emitted] == label
+                label = ids[emitted]
+            path.append((t, outputs.add(output, seen["output"][output]), joints.add(row_key(joint), joint), label))
+            if label == blank:
+                t += max(duration, 1)
+                continue
+            output = seen["predict"][(r, seen["state"][(r, output)], label)]
+            emitted += 1
+            on_frame = on_frame + 1 if t == last_frame else 1
+            last_frame = t
+            t += duration
+            if max_symbols is not None and duration == 0 and on_frame >= max_symbols:
+                t += 1
+        assert emitted == n, f"row {r}'s path emits {emitted} of its {n} tokens"
+        return np.array(path, dtype=np.int32).reshape(-1, 4)
 
     boosting.StreamGuard.update, boosting.StreamGuard.finish = recorded(update, False), recorded(finish, True)
     streaming._encode_buffer = cached
+    model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
+        seen_predict, seen_project_encoder, seen_project_prednet, seen_joint)
     try:
         for name in names:
             dump = os.path.join(folder, os.path.basename(os.path.normpath(name)))
@@ -757,9 +874,13 @@ def dump_stream_words(names, chunk, right, vocabularies):
             decoded = np.load(os.path.join(dump, "steps.npy"))[:, 4]
             encoded.clear()
             heard = []
+            # The joint outputs and prediction outputs of every decoding of the dump, each once, by its bytes.
+            outputs, joints = Table(), Table()
             for v in vocabularies:
                 vocabulary = Vocabulary.parse(v["words"], alpha=v["alpha"])
                 calls.clear()
+                seen.update(on=True, base=0, step=0, frame={}, projected_frame={}, predict={}, output={}, state={}, projected_output={},
+                            joint={}, first=[None, None])
                 session = streaming.StreamSession(model, chunk=ctx.chunk, right=ctx.right, mode=mode, speaker=speaker, vocabulary=vocabulary,
                                                   guard=v["guard"])
                 for at in range(0, len(samples), session.chunk):
@@ -767,6 +888,9 @@ def dump_stream_words(names, chunk, right, vocabularies):
                     while session.ready():
                         session.step()
                 text = session.flush()
+                seen["on"] = False
+                assert seen["step"] == len(decoded), f"{dump}: the session took {seen['step']} steps, --stream {len(decoded)}"
+                paths = [evaluations(session._computer, session._hyps, r, int(decoded.sum()), outputs, joints) for r in (0, 1)]
                 if heard is not None:
                     assert len(heard) == len(decoded), f"{dump}: the session took {len(heard)} steps, --stream {len(decoded)}"
                     frames = torch.cat([e[:n] for e, n in zip(heard, decoded)]).numpy()
@@ -782,13 +906,23 @@ def dump_stream_words(names, chunk, right, vocabularies):
                 assert calls == steps, f"{dump}: transcribe_streaming() settles otherwise than the session"
                 words_out = os.path.join(dump, "words", v["name"])
                 os.makedirs(words_out, exist_ok=True)
+                np.save(os.path.join(words_out, "plain.npy"), paths[0])
+                np.save(os.path.join(words_out, "boosted.npy"), paths[1])
                 meta = {"nemo": NEMO, "model": pin, "haas_asr": haas_asr.__version__, "vocabulary": v, "alpha": vocabulary.alpha,
                         "window": {"left": ctx.left, "chunk": ctx.chunk, "right": ctx.right}, "mode": mode, "steps": steps, "text": text}
                 json.dump(meta, open(os.path.join(words_out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-                print(json.dumps({"dump": words_out, "steps": len(steps), "text": text}, ensure_ascii=False), flush=True)
+                print(json.dumps({"dump": words_out, "steps": len(steps), "evaluations": [len(p) for p in paths], "text": text},
+                                 ensure_ascii=False), flush=True)
+            joint_out = os.path.join(dump, "words", "joint")
+            os.makedirs(joint_out, exist_ok=True)
+            for key, table in (("pred_output", outputs), ("joint_output", joints)):
+                np.save(os.path.join(joint_out, f"{key}.npy"), np.ascontiguousarray(torch.stack(table.tensors).numpy(), dtype=np.float32))
+            print(json.dumps({"dump": joint_out, "prediction_outputs": len(outputs.tensors), "joint_outputs": len(joints.tensors)}), flush=True)
     finally:
         boosting.StreamGuard.update, boosting.StreamGuard.finish = update, finish
         streaming._encode_buffer = encode_buffer
+        model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
+            predict, project_encoder, project_prednet, joint_after_projection)
 
 
 # The times come from transcribe() as it runs without the recording wrappers, and after the stages of every file, since
