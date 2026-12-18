@@ -23,7 +23,8 @@ official forward pass of haas_asr.embed_speaker(), recorded with hooks, in the o
   voiceprint     the embedding normalized to unit length, which embed_speaker() returns, [embed_dim]
 
 A case marked whole_only keeps audio, log_mels, pooled, embedding and voiceprint alone, which the stages of a long
-enrollment would outweigh by hundreds of megabytes: 30 s and the longest enrollment the official code takes.
+enrollment would outweigh by hundreds of megabytes: 10 s, 30 s and the longest enrollment the official code takes. The
+stages of the shortest enrollment, of 1 s and of 6 s check the same arithmetic.
 
 meta.json holds the pin, Haas-ASR's version, the utterances the case is made of and the lengths. The voiceprint is
 asserted to equal what haas_asr.embed_speaker() returns, and the embedding normalized to be the voiceprint.
@@ -48,7 +49,7 @@ CASES = {
     "min": {"pieces": [("12677001980660723842", 16000, 24000)], "whole_only": False},
     "1s": {"pieces": [("1036356791308610933", 32000, 48123)], "whole_only": False},
     "6s": {"pieces": [("12677001980660723842", 0, None)], "whole_only": False},
-    "10s": {"pieces": [("1036356791308610933", 0, None)], "whole_only": False},
+    "10s": {"pieces": [("1036356791308610933", 0, None)], "whole_only": True},
     "30s": {"pieces": [("2630315561484880103", 0, None), ("6799480916544934253", 0, 72123)], "whole_only": True},
     "max": {"pieces": [("2630315561484880103", 0, None), ("11435168072299453493", 0, None),
                        ("4956483043286588333", 0, None), ("13903496305700695803", 0, None),
