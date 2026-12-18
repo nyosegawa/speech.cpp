@@ -36,6 +36,20 @@ speech serve haas-ja-v1.0                                          # POST /v1/au
 
 Not supported: `transcribe_longform()` of Haas's Python package; recognize a long recording by its regions instead.
 
+## Transcript modes
+
+Haas-ja-v1.5 writes in one of two styles, which `transcript_mode` chooses, as Haas-ASR's `mode` does:
+
+- `verbatim`, the default, writes what was said, fillers (えーと, あの) and restarts included.
+- `intended` writes what the speaker meant, without them. It rewrites what was said, so keep `verbatim` where every
+  word counts.
+
+```sh
+speech asr haas-ja-v1.5 --transcript-mode intended meeting.wav
+```
+
+Haas-ja-v1.0 and its dialogue fine-tune have no modes and refuse the option.
+
 ## A custom vocabulary
 
 Both Haas models take the custom vocabulary of Haas's Python package, Haas-ASR. You list names and terms the model
@@ -64,6 +78,7 @@ use one.
 | `language` | `auto` | `ja` or `auto`. The model is not told it; it is only checked |
 | `timestamps` | false | add the tokens and segments with their times in seconds. A segment ends at a full stop, a question mark or an exclamation mark. Refused with `keywords` |
 | `decode_on_cpu` | true for Q8_0 and K-quant files, false for F16 and F32 | for a model on a GPU, decode on the CPU (true) or on the GPU (false). A model on the CPU decodes there either way |
+| `transcript_mode` | `verbatim` | Haas-ja-v1.5 only: `verbatim` or `intended` ([Transcript modes](#transcript-modes)) |
 | `keywords` | `""` | the custom vocabulary, one keyword a line: its written form, then `=` and the readings Haas would write for it, usually in kana, separated by commas (`Haas=ハース,ハウス`). `＝`, `、` and `，` work as `=` and `,`. A keyword Haas already writes as listed needs no readings (`AIモデル`) |
 | `keywords_alpha` | 2 for up to 20 keywords, falling to 1.25 at 500 | how strongly the keywords are boosted. Larger fixes more missed words and writes more words where they were not said |
 | `keywords_guard` | true | also decode without the keywords, and keep a change the keywords made only where it holds a whole keyword |
@@ -76,6 +91,7 @@ Every stage is checked against NeMo's tensors on utterances of FLEURS' test spli
 |---|---|
 | `haas-ja-v1.0`, 5 ja_jp utterances, 6 to 26 s, two of them with characters it writes from their bytes, on the CPU in F32 and F16 and on Metal | NeMo's text on all five |
 | `haas-ja-v1.0-dialogue`, 11 ja_jp utterances, 6 to 26 s, on the CPU in F32 and on Metal | NeMo's text on all eleven |
+| `haas-ja-v1.5`, 11 ja_jp utterances, 6 to 26 s, and 2 synthesized utterances with fillers, on the CPU in F32 and on Metal | NeMo's text on all thirteen in `verbatim`, and on two of FLEURS and the two with fillers in `intended` |
 | `haas-ja-v1.0` with keywords, 11 ja_jp utterances, 6 to 26 s, each with 5 vocabularies of names and terms, on the CPU in F32 and on Metal | Haas-ASR's text on all 55 |
 
 The times of tokens and segments are NeMo's exactly with F32 weights, and with F16 weights decoding on Metal. Decoding

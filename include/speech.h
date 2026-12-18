@@ -567,7 +567,8 @@ typedef enum speech_option {
     SPEECH_OPT_CHUNK_SIZE_MS = 76,
     /**
      * "transcript_mode", a string: the style of a recognition's text, one of the modes its model declares: "verbatim"
-     * keeps fillers and repetitions, "clean" leaves them out. Added in 4.5.
+     * keeps fillers and repetitions, "clean" (Cohere Transcribe) or "intended" (Haas-ja-v1.5) leaves them out. Added in
+     * 4.5.
      */
     SPEECH_OPT_TRANSCRIPT_MODE = 77,
     /**
