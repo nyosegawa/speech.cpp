@@ -81,8 +81,11 @@ public:
      */
     ggml_tensor * project(ggml_context * ctx, ggml_tensor * encoded) const;
 
-    /** The encoder's output for `features` ([frames, mels] row-major) through project(), [T, width] row-major. */
-    std::vector<float> encode(const std::vector<float> & features, int64_t frames);
+    /**
+     * The encoder's output for `features` ([frames, mels] row-major) through project(), [T, width] row-major, following
+     * the speaker of `voiceprint` in focus mode where one is given (Encoder::build()).
+     */
+    std::vector<float> encode(const std::vector<float> & features, int64_t frames, const std::vector<float> & voiceprint = {});
 
     /**
      * A streaming model's output for `features` ([frames, mels] row-major), computed chunk by chunk with the encoder's

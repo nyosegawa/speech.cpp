@@ -96,9 +96,9 @@ ggml_tensor * Recognizer::project(ggml_context * ctx, ggml_tensor * encoded) con
     return device_ ? device_->joint.project_encoder(ctx, encoded) : ctc_->build(ctx, encoded);
 }
 
-std::vector<float> Recognizer::encode(const std::vector<float> & features, int64_t frames) {
+std::vector<float> Recognizer::encode(const std::vector<float> & features, int64_t frames, const std::vector<float> & voiceprint) {
     Graph g;
-    ggml_tensor * out = project(g.ctx(), encoder_.build(g, features, frames));
+    ggml_tensor * out = project(g.ctx(), encoder_.build(g, features, frames, nullptr, voiceprint));
     g.output(out);
     g.compute(backend_, allocr_);
     return Graph::read(out);

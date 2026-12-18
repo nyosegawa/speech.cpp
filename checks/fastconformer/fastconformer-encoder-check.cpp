@@ -1,11 +1,12 @@
 // Checks the FastConformer encoder against NeMo's ConformerEncoder on each dump of
 // reference/fastconformer/dump.py: the subsampling, every conformer layer and the output, all from the dump's
-// own features, so that the encoder's error is its own. The dumps are those of the model, in
-// <reference out dir>/<its general.name>/.
+// own features, so that the encoder's error is its own, and for a dump of focus mode with its voiceprint. The dumps are
+// those of the model, in <reference out dir>/<its general.name>/.
 //
 // usage: fastconformer-encoder-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
 #include <cstdio>
+#include <filesystem>
 
 #include "args.h"
 #include "backend.h"
@@ -56,10 +57,12 @@ int main(int argc, char ** argv) {
                 const Npy subsampled = read_npy((d / "subsampled.npy").u8string());
                 const Npy layers = read_npy((d / "layers.npy").u8string());
                 const Npy encoded = read_npy((d / "encoded.npy").u8string());
+                const bool focus = std::filesystem::exists(d / "voiceprint.npy");
+                const std::vector<float> voiceprint = focus ? read_npy((d / "voiceprint.npy").u8string()).f32 : std::vector<float>();
                 const int64_t frames = features.shape[0];
                 Graph g;
                 EncoderStages stages;
-                ggml_tensor * out = encoder.build(g, features.f32, frames, &stages);
+                ggml_tensor * out = encoder.build(g, features.f32, frames, &stages, voiceprint);
                 g.output(out);
                 g.output(stages.subsampled);
                 for (ggml_tensor * t : stages.layers) g.output(t);
@@ -67,8 +70,8 @@ int main(int argc, char ** argv) {
 
                 const int64_t t = encoder.subsampled_frames(frames);
                 const size_t width = (size_t) encoder.d_model(), n = (size_t) t * width;
-                std::printf("%s (%lld frames, %lld after subsampling)\n", d.filename().u8string().c_str(), (long long) frames,
-                            (long long) t);
+                std::printf("%s (%lld frames, %lld after subsampling%s)\n", d.filename().u8string().c_str(), (long long) frames,
+                            (long long) t, focus ? (", following " + d.parent_path().filename().u8string()).c_str() : "");
                 ok = ok && t == subsampled.shape[0] && t == encoded.shape[0] && (size_t) layers.shape[0] == stages.layers.size();
                 print_diff("  subsampling", compare(Graph::read(stages.subsampled), subsampled.f32));
                 for (size_t l = 0; l < stages.layers.size(); l++) {

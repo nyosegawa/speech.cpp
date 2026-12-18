@@ -73,8 +73,12 @@ public:
     Encoder(const ModelFile & m, ggml_backend_t backend);
     ~Encoder();
 
-    /** The encoder's output for `features` ([frames, mels] row-major), [d_model, subsampled_frames(frames)]. */
-    ggml_tensor * build(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages = nullptr) const;
+    /**
+     * The encoder's output for `features` ([frames, mels] row-major), [d_model, subsampled_frames(frames)], following the
+     * speaker of `voiceprint` in focus mode where one is given, for a model that has focus mode (focus()).
+     */
+    ggml_tensor * build(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages = nullptr,
+                        const std::vector<float> & voiceprint = {}) const;
 
     /**
      * A streaming encoder's output for one chunk of `features` ([frames, mels] row-major) as `chunk` cuts it, its
@@ -101,6 +105,9 @@ public:
     /** The frames after subsampling: calc_length() of the three stride-2 convolutions. */
     int64_t subsampled_frames(int64_t frames) const;
 
+    /** Whether the encoder follows a speaker's voiceprint in focus mode (fastconformer.speaker.film_layers). */
+    bool focus() const { return !film_layers_.empty(); }
+
     /** Whether the encoder streams chunk by chunk with caches (attention "rel_pos_chunked"). */
     bool streaming() const { return chunked_; }
 
@@ -112,8 +119,16 @@ private:
     ggml_tensor * layer_norm(ggml_context * ctx, ggml_tensor * x, const std::string & name) const;
     /** The subsampling of `frames` frames of features, [mels, frames] in ggml order. */
     ggml_tensor * subsample(Graph & g, const std::vector<float> & features, int64_t frames) const;
-    /** The layers on the scaled subsampling's output, with build()'s attention inputs or, for a chunk, its caches. */
-    ggml_tensor * conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages) const;
+    /**
+     * The layers on the scaled subsampling's output, with build()'s attention inputs or, for a chunk, its caches, and the
+     * FiLM of `voiceprint` before each layer of film_layers_ where it is not empty.
+     */
+    ggml_tensor * conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages, const std::vector<float> & voiceprint) const;
+    /**
+     * Haas-ASR's FiLM before conformer layer `layer`, x + x * gamma + beta, with gamma and beta the halves of the linear
+     * layer film.<layer> of `voiceprint`, [embedding].
+     */
+    ggml_tensor * film(ggml_context * ctx, ggml_tensor * x, ggml_tensor * voiceprint, int layer) const;
     ggml_tensor * feed_forward(ggml_context * ctx, ggml_tensor * x, const std::string & name) const;
     /** The inputs every layer's attention shares: the positional encodings and, for local attention, its mask. */
     struct AttentionInputs {
@@ -146,6 +161,8 @@ private:
     /** Whether it is chunked; the frames before a chunk its frames see, which the caches hold, as context_ if it is. */
     bool chunked_;
     int context_ = 0, global_tokens_ = 0;
+    /** The conformer layers whose input focus mode modulates, none for a model without it. */
+    std::vector<int32_t> film_layers_;
     /** A chunked encoder's frames of features a chunk repeats from before it, and subsampled frames it drops. */
     int pre_encode_frames_ = 0, drop_frames_ = 0;
     int64_t cached_span_ = 0;

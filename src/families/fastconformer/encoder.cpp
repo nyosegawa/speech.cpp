@@ -97,6 +97,7 @@ Encoder::Encoder(const ModelFile & m, ggml_backend_t backend)
         context_ = (int) m.u32("fastconformer.encoder.attention_context");
         global_tokens_ = (int) m.u32("fastconformer.encoder.global_tokens");
     }
+    if (m.str("fastconformer.speaker.network") != "none") film_layers_ = m.i32_array("fastconformer.speaker.film_layers");
     if (chunked_) {
         context_ = (int) m.u32("fastconformer.encoder.attention_context");
         pre_encode_frames_ = (int) m.u32("fastconformer.streaming.pre_encode_frames");
@@ -436,16 +437,18 @@ ggml_tensor * Encoder::convolution(Graph & g, ggml_tensor * x, const std::string
     return ggml_add(ctx, x, linear(ctx, h, name + "_pw2", use_bias_));
 }
 
-ggml_tensor * Encoder::conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages) const {
+ggml_tensor * Encoder::conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages, const std::vector<float> & voiceprint) const {
     ggml_context * ctx = g.ctx();
     const int64_t t = x->ne[1];
     if (xscale_ != 1.0f) x = ggml_scale(ctx, x, xscale_);
     const AttentionInputs in = attention_inputs(g, caches ? caches->valid + t : t);
+    ggml_tensor * print = voiceprint.empty() ? nullptr : g.input(voiceprint, (int64_t) voiceprint.size());
 
     // ConformerLayer.forward() (conformer_modules.py): a half-step feed-forward, attention, convolution, another
     // half-step feed-forward, each on a pre-norm residual, and a final norm.
     for (int l = 0; l < layers_; l++) {
         const std::string p = "blk." + std::to_string(l) + ".";
+        if (print && std::find(film_layers_.begin(), film_layers_.end(), l) != film_layers_.end()) x = film(ctx, x, print, l);
         x = feed_forward(ctx, x, p + "ff1");
         x = caches ? chunk_attention(g, x, in, *caches, l) : attention(g, x, in, p + "attn");
         x = convolution(g, x, p + "conv", caches ? caches->convolution(l) : nullptr);
@@ -456,11 +459,22 @@ ggml_tensor * Encoder::conformer(Graph & g, ggml_tensor * x, EncoderCaches * cac
     return x;
 }
 
-ggml_tensor * Encoder::build(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages) const {
+ggml_tensor * Encoder::build(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages,
+                             const std::vector<float> & voiceprint) const {
     if (chunked_) throw std::logic_error("a streaming encoder runs chunk by chunk with build_chunk()");
+    if (!voiceprint.empty() && film_layers_.empty()) throw std::logic_error("a voiceprint was given to an encoder without focus mode");
     ggml_tensor * x = subsample(g, features, frames);
     if (stages) stages->subsampled = x;
-    return conformer(g, x, nullptr, stages);
+    return conformer(g, x, nullptr, stages, voiceprint);
+}
+
+ggml_tensor * Encoder::film(ggml_context * ctx, ggml_tensor * x, ggml_tensor * voiceprint, int layer) const {
+    const std::string p = "film." + std::to_string(layer) + ".";
+    ggml_tensor * both = ggml_add(ctx, ggml_mul_mat(ctx, m_.tensor(p + "weight"), voiceprint), m_.tensor(p + "bias"));
+    ggml_tensor * gamma = ggml_view_1d(ctx, both, d_model_, 0);
+    ggml_tensor * beta = ggml_view_1d(ctx, both, d_model_, (size_t) d_model_ * ggml_element_size(both));
+    // SpeakerModulation.forward() adds x * gamma to x and then beta, in that order.
+    return ggml_add(ctx, ggml_add(ctx, x, ggml_mul(ctx, x, gamma)), beta);
 }
 
 ggml_tensor * Encoder::build_chunk(Graph & g, const std::vector<float> & features, const ChunkInput & chunk, EncoderCaches & caches,
@@ -475,7 +489,7 @@ ggml_tensor * Encoder::build_chunk(Graph & g, const std::vector<float> & feature
     ggml_tensor * x = subsample(g, input, frames);
     x = ggml_view_2d(ctx, x, d_model_, x->ne[1] - chunk.drop, x->nb[1], (size_t) chunk.drop * x->nb[1]);
     if (stages) stages->subsampled = x;
-    x = conformer(g, x, &caches, stages);
+    x = conformer(g, x, &caches, stages, {});
     caches.valid = std::min<int64_t>(context_, caches.valid + x->ne[1]);
     return x;
 }
