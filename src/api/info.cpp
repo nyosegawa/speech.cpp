@@ -83,8 +83,8 @@ std::string info_json(const speech_model_info & info) {
         }
         out += "]";
     }
-    out += std::string(",\"voice_files\":") + (f.family->make_voice ? "true" : "false");
-    if (f.family->make_voice) out += ",\"voice_codec\":" + json_string(d.voice_codec);
+    out += std::string(",\"voice_files\":") + (f.voice_files() ? "true" : "false");
+    if (f.voice_files()) out += ",\"voice_codec\":" + json_string(d.voice_codec);
     out += std::string(",\"voice_recordings\":") + (d.voice_recordings ? "true" : "false");
     if (synthesis) out += ",\"max_text_tokens\":" + std::to_string(d.max_text_tokens);
     if (f.family->task == SPEECH_TASK_DIARIZATION) out += ",\"speakers\":" + std::to_string(d.speakers);
@@ -265,11 +265,11 @@ const char * speech_model_info_voice_description(const speech_model_info * info,
 }
 
 int speech_model_info_voice_files(const speech_model_info * info) {
-    return info && info->file->family->make_voice ? 1 : 0;
+    return info && info->file->voice_files() ? 1 : 0;
 }
 
 const char * speech_model_info_voice_codec(const speech_model_info * info) {
-    return info && info->file->family->make_voice ? info->file->described.voice_codec.c_str() : nullptr;
+    return info && info->file->voice_files() ? info->file->described.voice_codec.c_str() : nullptr;
 }
 
 int speech_model_info_voice_recordings(const speech_model_info * info) {

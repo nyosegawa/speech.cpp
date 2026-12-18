@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -7,12 +9,16 @@
 #include "engine.h"
 #include "error.h"
 #include "fastconformer/recognizer.h"
+#include "fastconformer/speaker.h"
+#include "fastconformer/voice-file.h"
 
 namespace {
 
 class FastConformerEngine : public Engine {
 public:
-    FastConformerEngine(const std::string & path, ggml_backend_t backend, int threads) : recognizer_(path, backend, threads) {}
+    FastConformerEngine(const std::string & path, ggml_backend_t backend, int threads) : backend_(backend), recognizer_(path, backend, threads) {
+        if (recognizer_.encoder().focus()) speaker_ = std::make_unique<fastconformer::Speaker>(recognizer_.model(), backend);
+    }
 
     /**
      * The three stages report their progress in thirds, the decoding by the frames it has passed: the frontend takes
@@ -22,10 +28,11 @@ public:
         // Before the work passes anything to the caller, so that a request whose keywords are refused can be fixed and run.
         const std::optional<fastconformer::Vocabulary> vocabulary = vocabulary_of(values);
         const std::optional<fastconformer::Streaming> streaming = streaming_of(values);
+        const std::vector<float> & voiceprint = values.has(SPEECH_OPT_VOICE) ? voices_.at(values.string(SPEECH_OPT_VOICE)) : kNoVoiceprint;
         int64_t frames = 0;
         const std::vector<float> features = recognizer_.features(samples, frames);
         if (!run.progress(1.0 / 3)) return {};
-        const std::vector<float> projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames);
+        const std::vector<float> projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames, voiceprint);
         if (!run.progress(2.0 / 3)) return {};
         const std::string & name = values.has(SPEECH_OPT_DECODING) ? values.string(SPEECH_OPT_DECODING) : recognizer_.decodings().front();
         const int mode = recognizer_.modes().empty() ? 0 : recognizer_.mode(values.string(SPEECH_OPT_TRANSCRIPT_MODE));
@@ -72,7 +79,15 @@ public:
 
     bool computes_on_cpu() const override { return true; }
 
+    std::string add_voice(const std::string & name, const std::string & path) override {
+        voices_.emplace(name, fastconformer::load_voiceprint(recognizer_.model(), *speaker_, backend_, path));
+        return "";
+    }
+
 private:
+    /** The voiceprint of a request without a voice, which follows no speaker. */
+    inline static const std::vector<float> kNoVoiceprint;
+
     /**
      * A streaming model's chunk and prompt for the request, or none for another model: the chunk of chunk_size_ms, one
      * the file holds, in encoder frames, and the prompt of its language.
@@ -140,7 +155,12 @@ private:
         return out;
     }
 
+    ggml_backend_t backend_;
     fastconformer::Recognizer recognizer_;
+    /** The speaker network of a model with focus mode, which makes the voiceprint of a WAVE file added as a voice. */
+    std::unique_ptr<fastconformer::Speaker> speaker_;
+    /** The voiceprint of each voice added, by its name. */
+    std::map<std::string, std::vector<float>> voices_;
 };
 
 }  // namespace
@@ -156,15 +176,21 @@ private:
  * parakeet-tdt-0.6b-v3 took 228 us in Q8_0 and 562 us in F16, where a graph's round trip on Vulkan takes 0.6 to 0.7 ms
  * and Metal's 0.3 ms (2026-10-13). A CTC model's decoding takes the argmax of the logits of the encoder's graph on the
  * host, wherever the model is, so that it takes no such option. A model with transcript modes (Haas-ja-v1.5) takes the
- * mode, its default the first, which Haas-ASR's ModeTransducerModel takes when a call names none.
+ * mode, its default the first, which Haas-ASR's ModeTransducerModel takes when a call names none. A model with a
+ * speaker network (Haas-ja-v1.5) takes voice files, the voiceprints of speakers made from their recordings, which bind
+ * to its speaker network's SHA-256, and a request's voice, which it follows in focus mode; a request without one
+ * follows no speaker, as Haas-ASR's transcribe() does without a voiceprint.
  */
 FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file) {
     FamilyInfo info;
     const bool prompted = !file->str_array("fastconformer.prompt.locales").empty();
-    info.options = {
-        {SPEECH_OPT_LANGUAGE, false, prompted, std::string("auto")},
-        {SPEECH_OPT_TIMESTAMPS, false, true, false},
-    };
+    if (file->str("fastconformer.speaker.network") != "none") {
+        info.voice_codec = file->str("fastconformer.speaker.sha256");
+        info.voice_recordings = true;
+        info.options.push_back({SPEECH_OPT_VOICE, false, true});
+    }
+    info.options.push_back({SPEECH_OPT_LANGUAGE, false, prompted, std::string("auto")});
+    info.options.push_back({SPEECH_OPT_TIMESTAMPS, false, true, false});
     const std::vector<std::string> decodings = fastconformer::decodings(*file);
     if (decodings.size() > 1) {
         OptionSpec decoding{SPEECH_OPT_DECODING, false, true, decodings.front()};
@@ -206,4 +232,22 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
 
 std::unique_ptr<Engine> load_fastconformer(const std::string & path, ggml_backend_t backend, int threads) {
     return std::make_unique<FastConformerEngine>(path, backend, threads);
+}
+
+/** A voice file of one or more recordings of one speaker, each a WAVE file with no transcript, taken as recorded. */
+void make_fastconformer_voice(const std::string & model_path, const VoiceRecipe & recipe, const std::string & voice_path, ggml_backend_t backend) {
+    if (!recipe.embedding.empty() || !recipe.normalize || recipe.lufs) {
+        throw Error(Fault::InvalidArgument, "a voiceprint is made of recordings as they are, without an embedding or a loudness; leave them out",
+                    !recipe.embedding.empty() ? "embedding" : "loudness");
+    }
+    std::vector<std::string> paths;
+    for (const VoicePart & part : recipe.parts) {
+        if (part.voice_file || part.transcript || part.speaker) {
+            throw Error(Fault::InvalidArgument,
+                        "a voiceprint is made of WAVE files of one speaker alone, without voice files, transcripts or speakers; give recordings",
+                        "references");
+        }
+        paths.push_back(part.path);
+    }
+    fastconformer::make_voice_file(model_path, paths, voice_path, backend);
 }

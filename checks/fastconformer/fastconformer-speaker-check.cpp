@@ -180,7 +180,7 @@ int main(int argc, char ** argv) {
                     ok = false;
                 } catch (const Error & e) {
                     std::printf("%zu samples refused: %s\n", n, e.what());
-                    ok = ok && e.fault() == Fault::InvalidArgument && e.input() == "audio";
+                    ok = ok && e.fault() == Fault::OutOfRange && e.input() == "audio";
                 }
             }
         }

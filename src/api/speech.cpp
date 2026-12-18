@@ -51,7 +51,7 @@ const Family families[] = {
     {SPEECH_TASK_SYNTHESIS, drama3::model_layout, describe_drama3, load_drama3, make_drama3_voice},
 #endif
 #ifdef SPEECH_FAMILY_FASTCONFORMER
-    {SPEECH_TASK_RECOGNITION, fastconformer::layout, describe_fastconformer, load_fastconformer, nullptr},
+    {SPEECH_TASK_RECOGNITION, fastconformer::layout, describe_fastconformer, load_fastconformer, make_fastconformer_voice},
 #endif
 #ifdef SPEECH_FAMILY_KANARIA
     {SPEECH_TASK_RECOGNITION, kanaria::layout, describe_kanaria, load_kanaria, nullptr},
@@ -341,9 +341,9 @@ std::shared_ptr<const FileInfo> read_file_info(const std::string & path) {
             throw std::logic_error(std::string("the options of ") + family.layout.architecture + " are not in the order of the vocabulary");
         }
     }
-    if (info->described.voice_codec.empty() != !family.make_voice || (info->described.voice_recordings && !family.make_voice)) {
+    if ((info->voice_files() && !family.make_voice) || (info->described.voice_recordings && !info->voice_files())) {
         throw std::logic_error(std::string("the family ") + family.layout.architecture +
-                               " names a voice codec or takes recordings without making voice files, or makes them without a codec");
+                               " names a voice codec without making voice files, or takes recordings without a codec");
     }
     info->file_bytes = m.file_bytes();
     info->weight_bytes = m.weight_bytes();
@@ -569,10 +569,11 @@ speech_status speech_voice_add(speech_model * model, const char * name, const ch
         require(name, "name", "name");
         require(path, "path", "path");
         const FileInfo & file = *model->file;
-        if (!file.family->make_voice) {
+        if (!file.voice_files()) {
             throw ApiError(SPEECH_ERROR_UNSUPPORTED, file.identity.name + " takes no voices made from recordings; " +
-                                                         (file.family->task == SPEECH_TASK_SYNTHESIS ? std::string("it speaks with its own voices")
-                                                                                                     : "it is a model of speech " + std::string(task_name(file.family->task))));
+                                                         (file.family->make_voice ? std::string("it lacks what a voice needs, which other models of its family have")
+                                                          : file.family->task == SPEECH_TASK_SYNTHESIS ? std::string("it speaks with its own voices")
+                                                                                                        : "it is a model of speech " + std::string(task_name(file.family->task))));
         }
         if (!*name) throw ApiError(SPEECH_ERROR_INVALID_ARGUMENT, "the voice's name is empty; give the voice a name", "name");
         std::lock_guard<std::mutex> lock(model->busy);

@@ -87,13 +87,13 @@ Speaker::Speaker(const ModelFile & m, ggml_backend_t backend)
     }
 }
 
-void Speaker::check_length(size_t samples) const {
+void Speaker::check_length(size_t samples, const std::string & input) const {
     if (samples >= min_samples_ && samples <= max_samples_) return;
     const double rate = m_.u32("speech.sample_rate");
     char message[256];
     std::snprintf(message, sizeof message, "an enrollment of %.6g s is %s than the speaker network takes: give %g to %g s of the speaker's voice alone",
                   samples / rate, samples < min_samples_ ? "shorter" : "longer", min_samples_ / rate, max_samples_ / rate);
-    throw Error(Fault::InvalidArgument, message, "audio");
+    throw Error(Fault::OutOfRange, message, input);
 }
 
 int64_t Speaker::frames(size_t samples) const {
@@ -102,7 +102,7 @@ int64_t Speaker::frames(size_t samples) const {
 }
 
 std::vector<float> Speaker::features(const std::vector<float> & samples) const {
-    check_length(samples.size());
+    check_length(samples.size(), "audio");
     const int64_t n = (int64_t) samples.size();
     // NormalizeAudio: zero mean and unit standard deviation (the biased one), with eps added to it.
     double mean = 0, var = 0;

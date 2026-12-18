@@ -195,7 +195,8 @@ SPEECH_API speech_status speech_device_memory(size_t index, uint64_t * total, ui
 typedef enum speech_option {
     /**
      * "voice", a string: the name of one of the model's voices, compared with case. A synthesis model that takes it
-     * requires it.
+     * requires it. A recognition model with focus mode (Haas-ja-v1.5) takes the name of a voice added to it, whose
+     * speaker it follows, and without one follows no speaker.
      */
     SPEECH_OPT_VOICE = 0,
     /**
@@ -844,7 +845,8 @@ SPEECH_API int speech_model_info_voice_files(const speech_model_info * info);
 
 /**
  * The hash a voice file must carry to work with the model, the SHA-256 of its codec's official weights in lowercase
- * hexadecimal, or NULL for a model that takes no voice files.
+ * hexadecimal, or for a recognition model with focus mode that of its speaker network, or NULL for a model that takes no
+ * voice files.
  */
 SPEECH_API const char * speech_model_info_voice_codec(const speech_model_info * info);
 
@@ -1037,7 +1039,9 @@ SPEECH_API speech_status speech_model_get_info(const speech_model * model, speec
  * Voices made from reference recordings, for a model whose information says it takes voice files. A voice file holds
  * the codec's latent of one or more reference recordings joined, each recording's length and rate, the loudness they
  * were brought to, the kind of device that encoded them and the hash of the codec they were encoded with, and it works
- * with every model whose codec has that hash; or a speaker-inversion embedding and the model it was made for. Every
+ * with every model whose codec has that hash; or a speaker-inversion embedding and the model it was made for. For a
+ * recognition model with focus mode (Haas-ja-v1.5), it holds instead the voiceprint of one or more recordings of one
+ * speaker, each recording's length and the hash of the speaker network that made it, which the model follows. Every
  * voice file this release makes, of one reference at the model's loudness too, is of the voice file's layout 2, added
  * in 3.1, which releases before 0.8.0 refuse; a voice file of layout 1, which releases from 0.7.0 made, is read as
  * before.
@@ -1045,10 +1049,12 @@ SPEECH_API speech_status speech_model_get_info(const speech_model * model, speec
 
 /**
  * Adds a voice named `name` to the model, from a voice file or from a reference recording in a WAVE file, which is
- * mixed to mono, resampled to the model's rate and encoded with the model's codec on the model's device. The name is
+ * mixed to mono, resampled to the model's rate and encoded with the model's codec on the model's device, or turned into
+ * a voiceprint by the speaker network of a recognition model with focus mode, which refuses a recording outside the
+ * enrollment lengths it takes (0.5 to 60 s for Haas-ja-v1.5) as SPEECH_ERROR_OUT_OF_RANGE naming "path". The name is
  * compared with case and must not name a voice the model has. A request that is running finishes first; any thread
  * may call it. A model that takes no voice files is SPEECH_ERROR_UNSUPPORTED, and a voice file made with another
- * codec is SPEECH_ERROR_INVALID_ARGUMENT. A model whose speech_model_info_voice_recordings() is 0 (Drama 3, which needs
+ * codec or speaker network is SPEECH_ERROR_INVALID_ARGUMENT. A model whose speech_model_info_voice_recordings() is 0 (Drama 3, which needs
  * a recording's words) takes a voice file alone, and a recording is SPEECH_ERROR_INVALID_ARGUMENT naming "path"; its
  * information describes the voice by its speakers.
  */
@@ -1056,8 +1062,8 @@ SPEECH_API speech_status speech_voice_add(speech_model * model, const char * nam
 
 /**
  * Makes a voice file at `voice_path` from the reference recording in the WAVE file at `reference_path`, for the model
- * file at `model_path`, reading only the codec's encoder from the model file and running it on the device that the
- * parameters name. The recording is mixed to mono, resampled to the model's rate, and may be at most as long as the
+ * file at `model_path`, reading only the codec's encoder from the model file, or the speaker network of a recognition
+ * model with focus mode, and running it on the device that the parameters name. The recording is mixed to mono, resampled to the model's rate, and may be at most as long as the
  * model's file allows. On the CPU the latent is the official encoder's to 99 dB SNR; a GPU computes it in less
  * precision, and the voice file records which kind of device made it.
  */
@@ -1087,7 +1093,9 @@ SPEECH_API speech_status speech_voice_params_add_reference(speech_voice_params *
 
 /**
  * Brings each reference to `lufs`, a finite loudness in LUFS, before it is encoded, instead of the model's
- * (irodori-tts.reference.lufs, -16 LUFS), which speech_voice_make() and speech_voice_add() take.
+ * (irodori-tts.reference.lufs, -16 LUFS), which speech_voice_make() and speech_voice_add() take. A model that takes its
+ * recordings as they are (Haru, and Haas-ja-v1.5, whose voiceprint is the mean of its recordings' brought to unit
+ * length) refuses a loudness, naming "loudness".
  */
 SPEECH_API speech_status speech_voice_params_set_loudness(speech_voice_params * params, double lufs);
 

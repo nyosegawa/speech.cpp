@@ -189,6 +189,7 @@ speech_family(fastconformer
     src/families/fastconformer/vocabulary.cpp
     src/families/fastconformer/guard.cpp
     src/families/fastconformer/speaker.cpp
+    src/families/fastconformer/voice-file.cpp
 )
 
 # Kanaria speech recognition (Parakeet Inc.): the family.

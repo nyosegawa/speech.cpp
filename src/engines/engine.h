@@ -388,6 +388,7 @@ void make_drama3_voice(const std::string & model_path, const VoiceRecipe & recip
 
 FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_fastconformer(const std::string & path, ggml_backend_t backend, int threads);
+void make_fastconformer_voice(const std::string & model_path, const VoiceRecipe & recipe, const std::string & voice_path, ggml_backend_t backend);
 FamilyInfo describe_kanaria(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_kanaria(const std::string & path, ggml_backend_t backend, int threads);
 

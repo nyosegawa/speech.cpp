@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "fft.h"
@@ -34,10 +35,16 @@ public:
     Speaker(const ModelFile & m, ggml_backend_t backend);
 
     /**
-     * The voiceprint of `samples`, mono at the model's sample rate, [dim()]. Audio shorter than min_samples() or longer
-     * than max_samples() throws an Error of Fault::InvalidArgument naming "audio", as embed_speaker() refuses it.
+     * The voiceprint of `samples`, mono at the model's sample rate, [dim()]. Audio of a length check_length() refuses
+     * is refused naming "audio".
      */
     std::vector<float> embed(const std::vector<float> & samples) const;
+
+    /**
+     * Refuses an enrollment of `samples` samples shorter than min_samples() or longer than max_samples(), as
+     * embed_speaker() refuses it, with an Error of Fault::OutOfRange naming `input`.
+     */
+    void check_length(size_t samples, const std::string & input) const;
 
     /** The front end's features of `samples`, [frames(samples.size()), mels] row-major (ggml [mels, frames]). */
     std::vector<float> features(const std::vector<float> & samples) const;
@@ -77,8 +84,6 @@ private:
         int blocks;
     };
 
-    /** Refuses audio outside the enrollment lengths the model takes. */
-    void check_length(size_t samples) const;
     /** The weighted sum of `maps` by the softmax weights `weights` [C F, maps]. */
     ggml_tensor * mix(ggml_context * ctx, const std::vector<ggml_tensor *> & maps, ggml_tensor * weights) const;
     /** The group norm of a feature map [C F, frames] with the weight and bias named `name`. */

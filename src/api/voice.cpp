@@ -22,10 +22,12 @@ void make_voice(const char * model_path, const VoiceRecipe & recipe, const char 
     require(voice_path, "voice_path", "voice_path");
     const speech_load_params defaults;
     const speech_load_params & p = params ? *params : defaults;
-    const Family & family = naming("model_path", [&]() -> const Family & { return family_of(model_path); });
-    if (!family.make_voice) {
+    const std::shared_ptr<const FileInfo> file = naming("model_path", [&] { return read_file_info(model_path); });
+    const Family & family = *file->family;
+    if (!file->voice_files()) {
         throw ApiError(SPEECH_ERROR_UNSUPPORTED, std::string(model_path) + " is a model of " + family.layout.architecture +
-                                                     ", which takes no voices made from recordings",
+                                                     (family.make_voice ? " that lacks what voices need, and takes none made from recordings"
+                                                                        : ", which takes no voices made from recordings"),
                        "model_path");
     }
     std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend(

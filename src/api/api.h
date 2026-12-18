@@ -19,8 +19,8 @@
 /**
  * A family behind the C API, one line of the table in speech.cpp: its task, the layout its reader takes, which names
  * the general.architecture of its files, its table of options and what else the information shows (describe), its
- * engine (load), given the backend of the model's device and the threads the CPU computes with, and, for a family that
- * takes voice files, how it makes one of a VoiceRecipe.
+ * engine (load), given the backend of the model's device and the threads the CPU computes with, and, for a family whose
+ * files may take voice files, how it makes one of a VoiceRecipe for a file that does (FileInfo::voice_files()).
  */
 struct Family {
     speech_task task;
@@ -47,6 +47,11 @@ struct FileInfo {
     FamilyInfo described;
     uint64_t file_bytes = 0, weight_bytes = 0;
 
+    /**
+     * Whether the model takes voice files: those of a family that makes them, whose description names the hash they
+     * carry, which a file of such a family without what voices need (Haas-ja-v1.0's speaker network) leaves empty.
+     */
+    bool voice_files() const { return !described.voice_codec.empty(); }
     /** The family's declaration of `option`, or null when the model does not take it. */
     const OptionSpec * spec(speech_option option) const;
     /** What the file lacks for `option`, or for the voice `voice` of SPEECH_OPT_VOICE, or null. */
