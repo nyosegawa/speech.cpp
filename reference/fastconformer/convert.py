@@ -4,7 +4,7 @@ reads.
 usage: uv run python convert.py <model> <out dir>
 
 Writes parakeet-tdt_ctc-0.6B-ja-F32.gguf, parakeet-tdt-0.6B-v3-F32.gguf, reazonspeech-nemo-619M-v2-F32.gguf,
-Haas-616M-ja-v1.0-F32.gguf, Haas-<size>-ja-v1.5-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
+Haas-616M-ja-v1.0-F32.gguf, Haas-628M-ja-v1.5-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
 fine-tune of one of them, named under GGUF's naming convention, in layout 8: the frontend's window and mel filterbank,
 the silence the model hears around its audio, the subsampling, the conformer layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and
 the joint, the vectors Haas-ja-v1.5 adds to the prediction network's input for each transcript mode but its default,
@@ -12,7 +12,8 @@ or a CTC checkpoint's head, with the SentencePiece pieces the token ids name and
 bytes, the settings of the decoding transcribe() runs (greedy TDT's durations and limit, the beam and length of RNN-T's
 alignment-length synchronous beam search, or greedy RNN-T's limit) and, for RNN-T's beam search, the limit of the greedy
 decoding NeMo also runs on it, for Haas the settings of Haas-ASR's custom vocabulary with what SentencePiece encodes a
-word with, for a cache-aware streaming checkpoint the chunks it streams in and its language prompt, every other constant
+word with, for Haas-ja-v1.5 the speaker network that turns an enrollment into the voiceprint it follows, for a
+cache-aware streaming checkpoint the chunks it streams in and its language prompt, every other constant
 the C++ reads and the model's identity in the GGUF specification's general keys. A hybrid checkpoint's CTC head is left
 out, since NeMo decodes with its transducer.
 
@@ -22,7 +23,10 @@ tensor in the type src/families/fastconformer/layout.cpp gives it. The batch nor
 into its depthwise convolution, which it follows in evaluation, and each LSTM layer's two biases are summed; the
 convolution module of a streaming checkpoint and of KLab-ASR has a layer norm in place of the batch norm, which is
 written as it is. A checkpoint whose conformer layers have no biases (ConformerEncoder's use_bias false) is written
-without them, and fastconformer.encoder.use_bias says so. Haas runs in the environment of haas/ (pins.py).
+without them, and fastconformer.encoder.use_bias says so. The speaker network's batch norms are folded into the
+convolution or linear layer before or after them, but the one after each residual block's ReLU, which is written as
+its scale and shift, and its feature maps' softmax weights are written as forward() computes them. Haas runs in the
+environment of haas/ (pins.py).
 """
 
 import argparse
@@ -626,6 +630,216 @@ if prompted:
     add("prompt.up.bias", sd["prompt_kernel.0.bias"])
     add("prompt.down.weight", sd["prompt_kernel.2.weight"])
     add("prompt.down.bias", sd["prompt_kernel.2.bias"])
+
+# The speaker network of a checkpoint with a speaker condition, Haas-ASR's SpeakerEmbedder (haas_asr/speaker.py), which
+# turns an enrollment into the unit-length voiceprint focus mode follows: ReDimNet2 (haas_asr/_redimnet2) in evaluation
+# with its TF front end, under spk., and its constants under fastconformer.speaker. Every other checkpoint has none.
+speaker = getattr(model, "speaker_embedder", None) if getattr(model, "has_speaker_condition", False) else None
+w.add_string("fastconformer.speaker.network", "none" if speaker is None else "redimnet2")
+if speaker is not None:
+    import inspect
+
+    import haas_asr.speaker as haas_speaker
+    from haas_asr._redimnet2.layers import attention as redim_attention
+    from haas_asr._redimnet2.layers import blocks as redim_blocks
+    from haas_asr._redimnet2.layers import convnext, features_tf, layernorm, poolings, redim_structural, resblocks
+
+    net, prefix = speaker.net, "speaker_embedder.net."
+    backbone = net.backbone
+    taken = set()
+
+    def take(name):
+        taken.add(prefix + name)
+        return sd[prefix + name]
+
+    def folded(name, module):
+        """A batch norm in evaluation as the scale and shift it applies, in float64."""
+        taken.add(prefix + name + "num_batches_tracked")
+        scale = take(name + "weight").astype(np.float64) / np.sqrt(take(name + "running_var").astype(np.float64) + module.eps)
+        return scale, take(name + "bias") - take(name + "running_mean").astype(np.float64) * scale
+
+    def mix(name):
+        """weigth1d's weights over the feature maps it sums, the softmax of its parameter that forward() takes, [maps, C F]."""
+        return torch.softmax(torch.from_numpy(take(name)), dim=1)[0, :, :, 0].numpy()
+
+    def kernel_2d(name):
+        """A depthwise kernel [C, 1, frequency, time] with its two axes swapped, so that ggml's width is the frequency."""
+        return take(name).transpose(0, 1, 3, 2)
+
+    # The variant the C++ ports: ReDimNet2Wrap with the TF mel front end, no subnet, causality, dual aggregation,
+    # frequency encoding or SDWM/v2 time blocks, the time blocks of 4 ConvNeXt-like blocks and a transformer layer
+    # ("conv+att"), the 2D blocks basic ResNet blocks without SE, a group norm after every feature map, the head over the
+    # last feature map in two dimensions, and attentive statistics pooling with global context.
+    assert type(net.spec) is features_tf.TFMelBanks and type(net.pool) is poolings.ASTP and net.pool.global_context_att
+    assert net.pad_right_samples is None and net.before_pool_offset is None and net.bn2 is None
+    assert not (backbone.causal or backbone.tcm_v2 or backbone.use_sdwm or backbone.is_subnet or backbone.dual_agg)
+    assert backbone.block_1d_type == "conv+att" and backbone.block_2d_type == "basic_resnet"
+    assert backbone.fm_weigthing_type == "NC" and backbone.agg_gnorm == backbone.C
+    assert type(backbone.fin_to2d) is redim_structural.to2d and isinstance(backbone.head, torch.nn.Conv2d)
+    assert backbone.head.kernel_size == (1, 1) and not hasattr(backbone, "stage0_pre")
+
+    # The front end (TFMelBanks): the signal normalized to zero mean and unit standard deviation (NormalizeAudio),
+    # pre-emphasized with the second sample reflected before the first (PreEmphasis), the power of a DFT of each
+    # hop_length-th frame of 400 windowed samples, zero-padded to n_fft, with hop_length / 2 zeros before and after the
+    # signal (SpectralFeaturesTF's conv1d), through the mel filterbank, the log, and each mel bin less its mean over the
+    # frames. Its one eps guards the standard deviation, clips the power and the mel power to [eps, 1 / eps] and is
+    # added before the log.
+    normalize, emphasis, stft = net.spec.torchfbank
+    assert type(normalize) is features_tf.NormalizeAudio and type(emphasis) is features_tf.PreEmphasis
+    assert type(stft) is features_tf.SpectralFeaturesTF and type(net.spec.specaug) is torch.nn.Identity
+    eps = float(net.spec.eps)
+    assert normalize.eps == stft.eps == eps
+    assert stft.features == "melbanks" and stft.fft_mode == "abs" and not stft.log_mels and not stft.sqrt_real_imag
+    assert not stft.normalize_spectrogram and not stft.normalize_signal and not stft.return_img
+    assert np.array_equal(take("spec.torchfbank.1.flipped_filter")[0, 0], np.array([-emphasis.coef, 1], dtype=np.float32))
+    # The kernels of the DFT are its cosines and sines at the n_fft // 2 bins below Nyquist times the window, so that the
+    # C++ computes the DFT of the windowed frame.
+    n_fft, bins = int(stft.nfft), int(stft.nfft) // 2
+    wave = 2 * np.pi * np.arange(n_fft)[None, :] * np.arange(n_fft)[:, None] / n_fft
+    for kind, values in (("real", np.cos(wave)), ("image", np.sin(wave))):
+        kernel = values.astype(np.float32).T[: stft.length, :bins] * stft.window[:, None]
+        assert np.array_equal(take(f"spec.torchfbank.2.{kind}_kernel_pt")[:, 0, :], kernel.T), kind
+    filterbank = take("spec.torchfbank.2.melbanks_pt")[:, :, 0]
+    assert filterbank.shape == (backbone.F, bins)
+    w.add_uint32("fastconformer.speaker.frontend.n_fft", n_fft)
+    w.add_uint32("fastconformer.speaker.frontend.hop_length", int(stft.shift))
+    w.add_float32("fastconformer.speaker.frontend.preemphasis", float(emphasis.coef))
+    w.add_float32("fastconformer.speaker.frontend.eps", eps)
+    add("spk.frontend.window", stft.window)
+    add("spk.frontend.filterbank", filterbank)
+
+    # The enrollment's length in samples, which embed_speaker() takes from MIN_ENROLLMENT_SECONDS to
+    # MAX_ENROLLMENT_SECONDS.
+    rate = int(featurizer.sample_rate)
+    assert speaker.dim == net.embed_dim
+    limits = [haas_speaker.MIN_ENROLLMENT_SECONDS * rate, haas_speaker.MAX_ENROLLMENT_SECONDS * rate]
+    assert all(float(n).is_integer() for n in limits)
+    w.add_uint32("fastconformer.speaker.min_samples", int(limits[0]))
+    w.add_uint32("fastconformer.speaker.max_samples", int(limits[1]))
+    # The guard of the voiceprint's norm, a literal of SpeakerEmbedder.forward(): e / e.norm().clamp_min(1e-9).
+    assert "clamp_min(1e-9)" in inspect.getsource(haas_speaker.SpeakerEmbedder.forward)
+    w.add_float32("fastconformer.speaker.norm_guard", 1e-9)
+
+    # The stages: each strides the frequency and the time of the weighted sum of the feature maps before it, sums
+    # (freq_stride, cumulative time stride) patches with a grouped convolution of compress_tconvs' groups, runs its 2D
+    # blocks, projects back where it expanded the channels, and runs a time block on its output in one dimension, which
+    # is upsampled back to every frame and group normalized.
+    stages = backbone.stages_setup
+    assert all([tuple(k) for k in kernels] == [(3, 3)] and red is not None for _, _, _, kernels, red in stages)
+    add_array("fastconformer.speaker.freq_strides", [int(s[0][0]) for s in stages], GGUFValueType.INT32)
+    add_array("fastconformer.speaker.time_strides", [int(s[0][1]) for s in stages], GGUFValueType.INT32)
+    add_array("fastconformer.speaker.blocks", [int(s[1]) for s in stages], GGUFValueType.INT32)
+    first = backbone.stage0[-3]
+    att = first.tcm[-1]
+    # The widths of the time block's depthwise convolutions, 4 ConvNeXt-like blocks before its transformer layer.
+    tcm_kernels = [int(block.dwconvs[0].kernel_size[0]) for block in first.tcm[:-1]]
+    add_array("fastconformer.speaker.tcm_kernels", tcm_kernels, GGUFValueType.INT32)
+    w.add_uint32("fastconformer.speaker.num_heads", int(att.attention.num_heads))
+    # Every layer norm (the stem's, the time blocks' and the transformer layers') has the eps of LayerNorm's default in
+    # layers/layernorm.py and TransformerEncoderLayer's ln_eps; every group norm, the agg_gnorm one of C groups,
+    # GroupNorm's default.
+    norms = [m for m in net.modules() if isinstance(m, (layernorm.LayerNorm, torch.nn.LayerNorm))]
+    groups = [m for m in net.modules() if isinstance(m, torch.nn.GroupNorm)]
+    assert len({m.eps for m in norms}) == 1 and len({m.eps for m in groups}) == 1
+    assert all(m.num_groups == backbone.C for m in groups)
+    w.add_float32("fastconformer.speaker.layer_norm_eps", float(norms[0].eps))
+    w.add_float32("fastconformer.speaker.group_norm_eps", float(groups[0].eps))
+    w.add_uint32("fastconformer.speaker.group_norm_groups", int(backbone.C))
+    # The guard of ASTP's standard deviations, a literal of its forward(): the context's sqrt(var + 1e-7) and the
+    # pooled sqrt(var.clamp(min=1e-7)).
+    source = inspect.getsource(poolings.ASTP.forward)
+    assert "+ 1e-7" in source and "clamp(min=1e-7)" in source
+    w.add_float32("fastconformer.speaker.pool_std_guard", 1e-7)
+
+    add("spk.stem.weight", kernel_2d("backbone.stem.0.weight"))
+    add("spk.stem.bias", take("backbone.stem.0.bias"))
+    assert backbone.stem[0].padding == "same" and backbone.stem[1].data_format == "channels_first"
+    add("spk.stem_norm.weight", take("backbone.stem.1.weight"))
+    add("spk.stem_norm.bias", take("backbone.stem.1.bias"))
+    add("spk.stem_gnorm.weight", take("backbone.stem_gnorm.weight"))
+    add("spk.stem_gnorm.bias", take("backbone.stem_gnorm.bias"))
+    c, stride_t = backbone.C, 1
+    for i, ((sf, st), blocks, _, _, _) in enumerate(stages):
+        s, o, layers = f"backbone.stage{i}.", f"spk.stage.{i}.", list(getattr(backbone, f"stage{i}"))
+        stride_t *= st
+        add(o + "mix", mix(s + "0.w"))
+        down = layers[2]
+        assert down.kernel_size == down.stride == (sf, stride_t) and down.padding == (0, 0)
+        # The grouped convolution [out, in / groups, sf, time stride] as [taps, in / groups, out / groups, groups]: for
+        # each tap (frequency first) and input of a group, the weight of each output of every group.
+        expanded, g = down.out_channels, down.groups
+        weight = take(s + "2.weight").reshape(g, expanded // g, c // g, sf, stride_t)
+        add(o + "down.weight", weight.transpose(3, 4, 2, 1, 0).reshape(sf * stride_t, c // g, expanded // g, g))
+        add(o + "down.bias", take(s + "2.bias"))
+        c *= sf
+        for b in range(blocks):
+            block, r, ob = layers[3 + b].conv_block, s + f"{3 + b}.conv_block.", o + f"blk.{b}."
+            assert type(block) is resblocks.ResBasicBlock and type(block.se) is torch.nn.Identity
+            assert type(block.downsample) is torch.nn.Identity
+            assert block.conv1.groups == block.conv2.groups == expanded and block.conv1.padding == block.conv2.padding == (1, 1)
+            add(ob + "dw1.weight", kernel_2d(r + "conv1.weight"))
+            add(ob + "pw1.weight", take(r + "conv1pw.weight")[:, :, 0, 0])
+            add(ob + "pw1.bias", take(r + "conv1pw.bias"))
+            # The batch norm after the ReLU stays a scale and a shift: the zeros the next convolution pads with are not
+            # shifted.
+            scale, shift = folded(r + "bn1.", block.bn1)
+            add(ob + "bn1.scale", scale)
+            add(ob + "bn1.shift", shift)
+            add(ob + "dw2.weight", kernel_2d(r + "conv2.weight"))
+            scale, shift = folded(r + "bn2.", block.bn2)
+            add(ob + "pw2.weight", take(r + "conv2pw.weight")[:, :, 0, 0] * scale[:, None])
+            add(ob + "pw2.bias", take(r + "conv2pw.bias") * scale + shift)
+        if expanded != c:
+            proj = layers[3 + blocks]
+            scale, shift = folded(s + f"{3 + blocks}.1.", proj[1])
+            add(o + "proj.weight", take(s + f"{3 + blocks}.0.weight")[:, :, 0, 0] * scale[:, None])
+            add(o + "proj.bias", take(s + f"{3 + blocks}.0.bias") * scale + shift)
+        tcm, t = layers[-3], s + f"{len(layers) - 3}."
+        assert type(tcm) is redim_blocks.TimeContextBlock1d and type(layers[-2]) is torch.nn.Upsample
+        assert layers[-2].mode == "nearest" and layers[-2].scale_factor == stride_t
+        add(o + "red.weight", take(t + "red_dim_conv.0.weight")[:, :, 0])
+        add(o + "red.bias", take(t + "red_dim_conv.0.bias"))
+        add(o + "red_norm.weight", take(t + "red_dim_conv.1.weight"))
+        add(o + "red_norm.bias", take(t + "red_dim_conv.1.bias"))
+        for j, block in enumerate(tcm.tcm[:-1]):
+            r = t + f"tcm.{j}."
+            assert type(block) is convnext.ConvNeXtLikeBlock and block.norm_placement == "mid" and not block.ws
+            assert len(block.dwconvs) == 1 and block.dwconvs[0].kernel_size[0] == tcm_kernels[j]
+            assert block.dwconvs[0].padding == "same" and block.dwconvs[0].dilation == (1,)
+            assert type(block.act) is torch.nn.GELU and block.act.approximate == "none"
+            scale, shift = folded(r + "norm.", block.norm)
+            add(o + f"conv.{j}.dw.weight", take(r + "dwconvs.0.weight")[:, 0, :] * scale[:, None])
+            add(o + f"conv.{j}.dw.bias", take(r + "dwconvs.0.bias") * scale + shift)
+            add(o + f"conv.{j}.pw.weight", take(r + "pwconv1.weight")[:, :, 0])
+            add(o + f"conv.{j}.pw.bias", take(r + "pwconv1.bias"))
+        layer, r = tcm.tcm[-1], t + f"tcm.{len(tcm.tcm) - 1}."
+        assert type(layer) is redim_attention.TransformerEncoderLayer and not layer.channel_last
+        assert type(layer.feed_forward.intermediate_act_fn) is redim_attention.NewGELUActivation
+        assert layer.attention.num_heads == att.attention.num_heads and not layer.attention.qk_norm and not layer.attention.qk_rope
+        for src, dst in (("attention.q_proj", "attn_q"), ("attention.k_proj", "attn_k"), ("attention.v_proj", "attn_v"),
+                         ("attention.out_proj", "attn_out"), ("layer_norm", "attn_norm"),
+                         ("feed_forward.intermediate_dense", "ff_up"), ("feed_forward.output_dense", "ff_down"),
+                         ("final_layer_norm", "ff_norm")):
+            add(o + dst + ".weight", take(r + src + ".weight"))
+            add(o + dst + ".bias", take(r + src + ".bias"))
+        add(o + "exp.weight", take(t + "exp_dim_conv.weight")[:, :, 0])
+        add(o + "exp.bias", take(t + "exp_dim_conv.bias"))
+        add(o + "gnorm.weight", take(s + f"{len(layers) - 1}.weight"))
+        add(o + "gnorm.bias", take(s + f"{len(layers) - 1}.bias"))
+    add("spk.mix", mix("backbone.fin_wght1d.w"))
+    add("spk.head.weight", take("backbone.head.weight")[:, :, 0, 0])
+    add("spk.head.bias", take("backbone.head.bias"))
+    add("spk.pool.att1.weight", take("pool.linear1.weight")[:, :, 0])
+    add("spk.pool.att1.bias", take("pool.linear1.bias"))
+    add("spk.pool.att2.weight", take("pool.linear2.weight")[:, :, 0])
+    add("spk.pool.att2.bias", take("pool.linear2.bias"))
+    # The batch norm before the linear layer folded into it.
+    scale, shift = folded("bn.", net.bn)
+    linear = take("linear.weight").astype(np.float64)
+    add("spk.out.weight", linear * scale[None, :])
+    add("spk.out.bias", linear @ shift + take("linear.bias"))
+    present = {k for k in sd if k.startswith("speaker_embedder.")}
+    assert taken == present, sorted(taken ^ present)
 
 # The model's identity and languages in the GGUF specification's general keys, which name the file. They follow the
 # tensors, whose parameters give a size label the name does not, and then go first after general.architecture, since

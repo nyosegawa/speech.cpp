@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -25,12 +26,116 @@ const Storage kMatrix = quantized_storage({{GGML_TYPE_F32, kFirstLayoutRelease},
                                            {GGML_TYPE_Q5_K, "0.8.0"},
                                            {GGML_TYPE_Q4_K, "0.8.0"}});
 const Storage kF32 = float32_storage();
+/**
+ * The speaker network's matrices, which ggml_mul_mat() alone reads, in F16 in every file but F32. Measured on Haas-ja-v1.5's
+ * six enrollments of 0.5 to 60 s against the official voiceprints (Apple M5, 2026-12-18): F16 matrices give a cosine
+ * of 0.999995 or more on the CPU and 0.9999995 on Metal, as close as Metal's own rounding of F32 matrices, and Q8_0
+ * ones 0.99954 to 0.99981, which save 11 MB of a Q8_0 file of 680 MB. Two enrollments of one utterance give cosines of 0.49
+ * to 0.78.
+ */
+const Storage kSpeakerMatrix = half_storage();
 
 /** The width of the subsampling's convolutions, NeMo's default, which the encoder pads by 1 on either side. */
 constexpr int64_t kSubsamplingWidth = 3;
 
 void require(bool condition, const ModelFile & m, const std::string & what) {
     if (!condition) throw Error(Fault::File, m.path() + ": " + what + "; " + m.remedy());
+}
+
+/**
+ * The keys and tensors of the speaker network fastconformer.speaker.network names: none, or ReDimNet2 as Haas-ASR's
+ * SpeakerEmbedder runs it (src/families/fastconformer/speaker.h). The widths no key gives are those of one tensor each:
+ * the window, the filterbank's bins and mels, the stem's channels, each stage's expanded channels and time block, the
+ * head's outputs, the pooling's bottleneck and the embedding.
+ */
+void add_speaker(std::vector<TensorSpec> & t, const ModelFile & m) {
+    const std::string p = "fastconformer.speaker.";
+    if (m.one_of(p + "network", {"none", "redimnet2"}) == "none") return;
+    const uint32_t min_samples = m.u32(p + "min_samples");
+    require(min_samples > 0 && min_samples <= m.u32(p + "max_samples"), m,
+            "fastconformer.speaker.min_samples is 0 or above fastconformer.speaker.max_samples");
+    const int n_fft = m.size(p + "frontend.n_fft");
+    // The front end's real FFT packs the frame's values in pairs.
+    require(n_fft % 2 == 0, m, "fastconformer.speaker.frontend.n_fft is odd");
+    m.size(p + "frontend.hop_length");
+    for (const char * key : {"frontend.preemphasis", "frontend.eps", "norm_guard", "layer_norm_eps", "group_norm_eps", "pool_std_guard"}) {
+        const float value = m.f32(p + key);
+        require(value >= 0 && std::isfinite(value), m, p + key + " is negative or not finite");
+    }
+    const std::vector<int32_t> freq_strides = m.i32_array(p + "freq_strides"), time_strides = m.i32_array(p + "time_strides");
+    const std::vector<int32_t> blocks = m.i32_array(p + "blocks"), kernels = m.i32_array(p + "tcm_kernels");
+    const auto positive = [](const std::vector<int32_t> & v) { return std::all_of(v.begin(), v.end(), [](int32_t x) { return x > 0; }); };
+    require(!freq_strides.empty() && freq_strides.size() == time_strides.size() && freq_strides.size() == blocks.size() &&
+                positive(freq_strides) && positive(time_strides) && positive(blocks),
+            m, "fastconformer.speaker.freq_strides, time_strides and blocks do not give each stage a positive stride and block count");
+    require(positive(kernels) && std::all_of(kernels.begin(), kernels.end(), [](int32_t k) { return k % 2 == 1; }), m,
+            "fastconformer.speaker.tcm_kernels holds a width that is not odd and positive");
+    const int heads = m.size(p + "num_heads"), groups = m.size(p + "group_norm_groups");
+
+    const int64_t window = m.width("spk.frontend.window", 0), bins = m.width("spk.frontend.filterbank", 0);
+    const int64_t mels = m.width("spk.frontend.filterbank", 1), channels = m.width("spk.stem.weight", 3);
+    require(window <= n_fft && bins <= n_fft / 2 + 1, m, "spk.frontend.window or spk.frontend.filterbank is wider than the DFT");
+    const int64_t width = channels * mels;
+    require(width % groups == 0, m, "fastconformer.speaker.group_norm_groups does not divide the channels of a feature map");
+    // The stem's convolution and every residual block's are 3 by 3.
+    const int64_t k = 3;
+    add_block(t, "spk.", {{"frontend.window", {window}, kF32},
+                          {"frontend.filterbank", {bins, mels}, kF32},
+                          {"stem.weight", {k, k, 1, channels}, kF32},
+                          {"stem.bias", {channels}, kF32},
+                          {"stem_norm.weight", {channels}, kF32},
+                          {"stem_norm.bias", {channels}, kF32},
+                          {"stem_gnorm.weight", {width}, kF32},
+                          {"stem_gnorm.bias", {width}, kF32}});
+    int64_t c = channels, f = mels, stride = 1;
+    for (size_t i = 0; i < blocks.size(); i++) {
+        const std::string s = "spk.stage." + std::to_string(i) + ".";
+        require(f % freq_strides[i] == 0, m, "fastconformer.speaker.freq_strides do not divide the mels");
+        stride *= time_strides[i];
+        // The strided convolution has as many groups as its inputs and outputs have in common (compress_tconvs).
+        const int64_t expanded = m.width(s + "down.bias", 0), g = std::gcd(c, expanded);
+        add_block(t, s, {{"mix", {width, (int64_t) i + 1}, kF32},
+                         {"down.weight", {g, expanded / g, c / g, freq_strides[i] * stride}, kF32},
+                         {"down.bias", {expanded}, kF32}});
+        c *= freq_strides[i];
+        f /= freq_strides[i];
+        add_numbered(t, s + "blk.", blocks[i],
+                     {{"dw1.weight", {k, k, 1, expanded}, kF32},   {"pw1.weight", {expanded, expanded}, kSpeakerMatrix},
+                      {"pw1.bias", {expanded}, kF32},              {"bn1.scale", {expanded}, kF32},
+                      {"bn1.shift", {expanded}, kF32},             {"dw2.weight", {k, k, 1, expanded}, kF32},
+                      {"pw2.weight", {expanded, expanded}, kSpeakerMatrix}, {"pw2.bias", {expanded}, kF32}});
+        if (expanded != c) add_block(t, s, {{"proj.weight", {expanded, c}, kSpeakerMatrix}, {"proj.bias", {c}, kF32}});
+        const int64_t hidden = m.width(s + "red.weight", 1), ffn = m.width(s + "ff_up.weight", 1);
+        require(hidden % heads == 0, m, "fastconformer.speaker.num_heads does not divide the width of " + s + "red.weight");
+        add_block(t, s, {{"red.weight", {width, hidden}, kSpeakerMatrix}, {"red.bias", {hidden}, kF32},
+                         {"red_norm.weight", {hidden}, kF32},           {"red_norm.bias", {hidden}, kF32},
+                         {"attn_q.weight", {hidden, hidden}, kSpeakerMatrix}, {"attn_q.bias", {hidden}, kF32},
+                         {"attn_k.weight", {hidden, hidden}, kSpeakerMatrix}, {"attn_k.bias", {hidden}, kF32},
+                         {"attn_v.weight", {hidden, hidden}, kSpeakerMatrix}, {"attn_v.bias", {hidden}, kF32},
+                         {"attn_out.weight", {hidden, hidden}, kSpeakerMatrix}, {"attn_out.bias", {hidden}, kF32},
+                         {"attn_norm.weight", {hidden}, kF32},          {"attn_norm.bias", {hidden}, kF32},
+                         {"ff_up.weight", {hidden, ffn}, kSpeakerMatrix}, {"ff_up.bias", {ffn}, kF32},
+                         {"ff_down.weight", {ffn, hidden}, kSpeakerMatrix}, {"ff_down.bias", {hidden}, kF32},
+                         {"ff_norm.weight", {hidden}, kF32},            {"ff_norm.bias", {hidden}, kF32},
+                         {"exp.weight", {hidden, width}, kSpeakerMatrix}, {"exp.bias", {width}, kF32},
+                         {"gnorm.weight", {width}, kF32},               {"gnorm.bias", {width}, kF32}});
+        for (size_t j = 0; j < kernels.size(); j++) {
+            add_block(t, s + "conv." + std::to_string(j) + ".",
+                      {{"dw.weight", {kernels[j], hidden}, kF32}, {"dw.bias", {hidden}, kF32},
+                       {"pw.weight", {hidden, hidden}, kSpeakerMatrix}, {"pw.bias", {hidden}, kF32}});
+        }
+    }
+    const int64_t heads_out = m.width("spk.head.weight", 1), pooled = heads_out * f;
+    const int64_t bottleneck = m.width("spk.pool.att1.weight", 1), dim = m.width("spk.out.weight", 1);
+    add_block(t, "spk.", {{"mix", {width, (int64_t) blocks.size() + 1}, kF32},
+                          {"head.weight", {c, heads_out}, kSpeakerMatrix},
+                          {"head.bias", {heads_out}, kF32},
+                          {"pool.att1.weight", {3 * pooled, bottleneck}, kSpeakerMatrix},
+                          {"pool.att1.bias", {bottleneck}, kF32},
+                          {"pool.att2.weight", {bottleneck, pooled}, kSpeakerMatrix},
+                          {"pool.att2.bias", {pooled}, kF32},
+                          {"out.weight", {2 * pooled, dim}, kSpeakerMatrix},
+                          {"out.bias", {dim}, kF32}});
 }
 
 /** Reads every key of the layout, checks the ones that must agree, and names the tensors they call for. */
@@ -241,6 +346,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                       {"attn_v.bias", {d}, kF32},      {"attn_out.bias", {d}, kF32},   {"conv_pw1_a.bias", {d}, kF32},
                       {"conv_pw1_gate.bias", {d}, kF32}, {"conv_pw2.bias", {d}, kF32}});
     }
+    add_speaker(t, m);
     if (ctc) return t;
     if (!kda) {
         // An LSTM layer's four gates, input, forget, cell and output, are stacked in its matrices and its summed biases.
@@ -287,10 +393,11 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
  * for every Haas model: a file of an earlier layout that offers it holds those of Haas-ASR before 1.5, a depth scaling
  * of 1 and an alpha of 2 whatever the number of words, and takes 1.5's in their place, a depth scaling of 0.5 and the
  * alpha of default_alpha() in haas_asr/vocabulary.py, 2 up to 20 words, falling to 1.25 at 500, in hundredths. It also
- * adds the transcript modes, which no model before it has.
+ * adds the transcript modes and the speaker network, which no model before it has.
  */
 void upgrade(ModelFile & m) {
     if (m.layout_version() < 8) m.upgrade_str_array("fastconformer.decoder.modes", {});
+    if (m.layout_version() < 8) m.upgrade_str("fastconformer.speaker.network", "none");
     if (m.layout_version() >= 4 && m.layout_version() < 8 && m.one_of("fastconformer.vocabulary.kind", {"none", "haas-asr"}) == "haas-asr") {
         m.upgrade_f32("fastconformer.vocabulary.depth_scaling", 0.5f);
         m.upgrade_f32("fastconformer.vocabulary.alpha", 2.0f);
