@@ -1054,18 +1054,20 @@ SPEECH_API speech_status speech_model_get_info(const speech_model * model, speec
  * enrollment lengths it takes (0.5 to 60 s for Haas-ja-v1.5) as SPEECH_ERROR_OUT_OF_RANGE naming "path". The name is
  * compared with case and must not name a voice the model has. A request that is running finishes first; any thread
  * may call it. A model that takes no voice files is SPEECH_ERROR_UNSUPPORTED, and a voice file made with another
- * codec or speaker network is SPEECH_ERROR_INVALID_ARGUMENT. A model whose speech_model_info_voice_recordings() is 0 (Drama 3, which needs
- * a recording's words) takes a voice file alone, and a recording is SPEECH_ERROR_INVALID_ARGUMENT naming "path"; its
- * information describes the voice by its speakers.
+ * codec or speaker network is SPEECH_ERROR_INVALID_ARGUMENT. A model whose speech_model_info_voice_recordings() is 0
+ * (Drama 3, which needs a recording's words) takes a voice file alone, and a recording is SPEECH_ERROR_INVALID_ARGUMENT
+ * naming "path"; its information describes the voice by its speakers.
  */
 SPEECH_API speech_status speech_voice_add(speech_model * model, const char * name, const char * path);
 
 /**
  * Makes a voice file at `voice_path` from the reference recording in the WAVE file at `reference_path`, for the model
  * file at `model_path`, reading only the codec's encoder from the model file, or the speaker network of a recognition
- * model with focus mode, and running it on the device that the parameters name. The recording is mixed to mono, resampled to the model's rate, and may be at most as long as the
- * model's file allows. On the CPU the latent is the official encoder's to 99 dB SNR; a GPU computes it in less
- * precision, and the voice file records which kind of device made it.
+ * model with focus mode, and running it on the device that the parameters name. The recording is mixed to mono,
+ * resampled to the model's rate, and may be at most as long as the model's file allows. On the CPU the latent is the
+ * official encoder's to 99 dB SNR; a GPU computes it in less precision, and the voice file records which kind of device
+ * made it. A voiceprint, whose file records no device, is the official one to a cosine of 1 - 1e-8 on the CPU and
+ * 1 - 1e-5 on a GPU.
  */
 SPEECH_API speech_status speech_voice_make(const char * model_path, const char * reference_path,
                                            const char * voice_path, const speech_load_params * params);
