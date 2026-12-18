@@ -24,7 +24,7 @@
  * usage: speech-api-check <model.gguf> <out.wav> [--device NAME] [--voice NAME=FILE]...
  *                         [--make-voice <reference.wav> <voice.gguf>]
  *                         [--make-drama3-voice <reference.wav> <transcript> <voice.gguf>]
- *        speech-api-check transcribe <model.gguf> <dump folder>... [--device NAME]
+ *        speech-api-check transcribe <model.gguf> <dump folder>... [--device NAME] [--voice NAME=FILE]...
  *        speech-api-check detect <model.gguf> <dump folder>... [--device NAME]
  *        speech-api-check diarize <model.gguf> <input folder>... [--device NAME]
  *        speech-api-check enhance <model.gguf> <dump folder>... [--device NAME]
@@ -555,7 +555,7 @@ int main(int argc, char ** argv) {
         fprintf(stderr,
                 "usage: %s <model.gguf> <out.wav> [--device NAME] [--voice NAME=FILE]... "
                 "[--make-voice <reference.wav> <voice.gguf>] [--make-drama3-voice <reference.wav> <transcript> <voice.gguf>]\n"
-                "       %s transcribe <model.gguf> <dump folder>... [--device NAME]\n"
+                "       %s transcribe <model.gguf> <dump folder>... [--device NAME] [--voice NAME=FILE]...\n"
                 "       %s detect <model.gguf> <dump folder>... [--device NAME]\n"
                 "       %s diarize <model.gguf> <input folder>... [--device NAME]\n"
                 "       %s enhance <model.gguf> <dump folder>... [--device NAME]\n"

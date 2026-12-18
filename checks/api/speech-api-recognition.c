@@ -20,7 +20,9 @@
  * strip_lang_tags leaves and the language with that of the last tag NeMo's decoding wrote, recognizes audio at three
  * times the model's rate, refuses what a recognition cannot take,
  * speakers with a prompt among it, and runs a request it refused before its work again, reports and stops on progress,
- * and cancels a request from another thread while it runs, its result then without text or language.
+ * and cancels a request from another thread while it runs, its result then without text or language. A model with focus
+ * mode takes the voices of --voice NAME=FILE, each a voice file or a WAVE file, and recognizes the audio of each dump
+ * of dump.py --speaker with the voice named after the dump's speaker; it refuses a voice file made with a loudness.
  */
 
 #include <stdlib.h>
@@ -30,11 +32,12 @@
 #include "speech.h"
 
 #define MAX_DUMPS 16
+#define MAX_VOICES 8
 
 /**
  * What a recognition asks besides its audio: timestamps, and a language, a prompt and a decoding where they are not
  * NULL, decode_on_cpu where it is 0 or 1 rather than -1, a draft where it is not NULL, speakers where it is 1,
- * chunk_size_ms where it is above 0, and a transcript mode where it is not NULL.
+ * chunk_size_ms where it is above 0, and a transcript mode and a voice where they are not NULL.
  */
 typedef struct {
     int timestamps;
@@ -46,6 +49,7 @@ typedef struct {
     int speakers;
     int chunk_size_ms;
     const char * transcript_mode;
+    const char * voice;
 } Asked;
 
 /**
@@ -88,6 +92,7 @@ static speech_status recognize(speech_model * model, const float * samples, size
         (asked.speakers && speech_request_set_bool(r, SPEECH_OPT_SPEAKERS, 1) != SPEECH_OK) ||
         (asked.chunk_size_ms > 0 && speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, asked.chunk_size_ms) != SPEECH_OK) ||
         (asked.transcript_mode && speech_request_set_string(r, SPEECH_OPT_TRANSCRIPT_MODE, asked.transcript_mode) != SPEECH_OK) ||
+        (asked.voice && speech_request_set_string(r, SPEECH_OPT_VOICE, asked.voice) != SPEECH_OK) ||
         (progress && speech_request_set_progress(r, record_progress, progress) != SPEECH_OK)) {
         fail("a request's audio or option");
         speech_request_free(r);
@@ -594,16 +599,39 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     speech_request_free(r);
     size_t tokens = 0;
     ok &= expect(speech_model_info_text_tokens(info, "明日", &tokens), SPEECH_ERROR_UNSUPPORTED, NULL, "the tokens of a text for a recognition");
+    const int voice_files = speech_model_info_voice_files(info);
     speech_model_info_free(info);
-    ok &= expect(speech_voice_add(model, "voice", "voice.gguf"), SPEECH_ERROR_UNSUPPORTED, NULL, "a voice for a recognition");
-    ok &= expect(speech_voice_make(model_path, "reference.wav", "voice.gguf", NULL), SPEECH_ERROR_UNSUPPORTED, "model_path",
-                 "a voice file for a recognition model");
+    if (!voice_files) {
+        ok &= expect(speech_voice_add(model, "voice", "voice.gguf"), SPEECH_ERROR_UNSUPPORTED, NULL, "a voice for a recognition model without focus mode");
+        ok &= expect(speech_voice_make(model_path, "reference.wav", "voice.gguf", NULL), SPEECH_ERROR_UNSUPPORTED, "model_path",
+                     "a voice file for a recognition model without focus mode");
+        return ok ? 0 : 1;
+    }
+    // A voiceprint is made of recordings as they are, so a loudness is refused before any recording is read.
+    ok &= expect(speech_voice_add(model, "missing", "no-such-folder/voice.gguf"), SPEECH_ERROR_IO, "path", "a voice file that is not there");
+    speech_voice_params * voice = NULL;
+    if (speech_voice_params_new(&voice) != SPEECH_OK || speech_voice_params_add_reference(voice, "no-such-folder/reference.wav") != SPEECH_OK ||
+        speech_voice_params_set_loudness(voice, -16) != SPEECH_OK) {
+        return fail("voice parameters");
+    }
+    ok &= expect(speech_voice_make_from(model_path, voice, "voice.gguf", NULL), SPEECH_ERROR_INVALID_ARGUMENT, "loudness",
+                 "a voiceprint made at a loudness");
+    speech_voice_params_free(voice);
     return ok ? 0 : 1;
 }
 
-/** The checks of a loaded recognition model, which check_recognition() frees whatever they find. */
-static int check_loaded(speech_model * model, const char * model_path, const char ** dumps, int n_dumps) {
+/**
+ * The checks of a loaded recognition model, which check_recognition() frees whatever they find, after adding the
+ * `n_voices` voices of `names` from `paths`.
+ */
+static int check_loaded(speech_model * model, const char * model_path, const char ** dumps, int n_dumps, char ** names, char ** paths,
+                        int n_voices) {
     if (check_info_matches(model_path, model) != 0 || check_option_refusals(model) != 0) return 1;
+    for (int i = 0; i < n_voices; i++) {
+        const double start = now_seconds();
+        if (speech_voice_add(model, names[i], paths[i]) != SPEECH_OK) return fail("speech_voice_add");
+        printf("added the voice %s from %s in %.3f s\n", names[i], paths[i], now_seconds() - start);
+    }
     speech_model_info * info = NULL;
     if (speech_model_get_info(model, &info) != SPEECH_OK) return fail("speech_model_get_info");
     // The texts are compared with the dumps byte for byte, which quantized weights do not reproduce: Qwen3-ASR 0.6B in
@@ -616,8 +644,9 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
     }
     const int rate = speech_model_info_sample_rate(info);
     const char * use = meta_of(info, "speech.language_use");
-    if (speech_model_info_task(info) != SPEECH_TASK_RECOGNITION || speech_model_info_incremental(info) || speech_model_info_voice_count(info) ||
-        speech_model_info_voice_files(info) || speech_model_info_max_text_tokens(info) || rate <= 0 || speech_model_info_language_count(info) == 0 ||
+    if (speech_model_info_task(info) != SPEECH_TASK_RECOGNITION || speech_model_info_incremental(info) ||
+        speech_model_info_voice_count(info) != (size_t) n_voices || speech_model_info_voice_files(info) != speech_model_info_takes(info, SPEECH_OPT_VOICE) ||
+        (speech_model_info_voice_files(info) && !speech_model_info_voice_recordings(info)) || speech_model_info_max_text_tokens(info) || rate <= 0 || speech_model_info_language_count(info) == 0 ||
         !use || speech_model_info_option_steers(info, SPEECH_OPT_LANGUAGE) != !strcmp(use, "\"steers\"")) {
         fprintf(stderr, "FAIL: the recognition model is not described as speech.h declares\n");
         return 1;
@@ -660,6 +689,18 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         lengths[d] = n;
         Asked asked = plain;
         char * prompt = NULL, * mode = NULL, * forced = NULL, * style = NULL;
+        // A dump of dump.py --speaker follows the speaker of its voiceprint, which a voice of the same name holds.
+        char * speaker = meta_member(dumps[d], "speaker");
+        if (speaker) {
+            int added = 0;
+            for (int v = 0; v < n_voices; v++) added |= !strcmp(names[v], speaker);
+            if (!added) {
+                fprintf(stderr, "FAIL: %s follows the speaker %s; give --voice %s=FILE, a voice file or a WAVE file of its enrollment\n", dumps[d], speaker,
+                        speaker);
+                return 1;
+            }
+            asked.voice = speaker;
+        }
         if (nemotron_dump(dumps[d])) {
             if (nemotron_request(info, dumps[d], &texts[d], &prompt, &asked.speakers) != 0) return 1;
             asked.prompt = prompt;
@@ -703,7 +744,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         }
         if (recognize(model, audio[d], n, rate, asked, &progress, &text, &languages, &stop) != SPEECH_OK) return fail("speech_transcribe");
         const int equal = !strcmp(text, texts[d]) && stop == want_stop, same_languages = !strcmp(languages, want_languages);
-        printf("%s: %.2f s of audio in %.3f s, text %s, stop %s, languages %s (%s)\n", dumps[d], (double) n / rate, now_seconds() - start,
+        printf("%s%s%s: %.2f s of audio in %.3f s, text %s, stop %s, languages %s (%s)\n", dumps[d], speaker ? " with the voice " : "",
+               speaker ? speaker : "", (double) n / rate, now_seconds() - start,
                equal ? "equal to the dump's" : "DIFFERS", speech_stop_name(stop), same_languages ? "the dump's" : "DIFFER",
                languages[0] ? languages : "none");
         if (!equal) printf("  got  %s (%s)\n  want %s (%s)\n", text, speech_stop_name(stop), texts[d], speech_stop_name(want_stop));
@@ -766,8 +808,9 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             snprintf(request, sizeof request, "%s/%s", dumps[d], decoding);
             snprintf(file, sizeof file, "%s/text.txt", request);
             char * want = read_whole(file, &text_size), * languages = NULL, * want_languages = dump_languages(info, request, "parsed_language");
-            const Asked asked = {timestamps, NULL, NULL, decoding, -1};
-            if (!want || !want_languages || recognize(model, audio[d], n, rate, asked, NULL, &text, &languages, NULL) != SPEECH_OK) {
+            Asked asked_decoding = {timestamps, NULL, NULL, decoding, -1};
+            asked_decoding.voice = asked.voice;
+            if (!want || !want_languages || recognize(model, audio[d], n, rate, asked_decoding, NULL, &text, &languages, NULL) != SPEECH_OK) {
                 fprintf(stderr, "FAIL: %s: no text.txt, or the audio cannot be recognized with the decoding %s\n", dumps[d], decoding);
                 return 1;
             }
@@ -791,6 +834,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             char * want = streaming ? meta_member(folder, "text_stripped") : read_whole(file, &text_size);
             Asked elsewhere = {timestamps, NULL, NULL, decoding, !decode_on_cpu};
             elsewhere.transcript_mode = asked.transcript_mode;
+            elsewhere.voice = asked.voice;
             if (!want || recognize(model, audio[d], n, rate, elsewhere, NULL, &text, NULL, NULL) != SPEECH_OK) {
                 fprintf(stderr, "FAIL: %s: no %s, or the audio cannot be recognized with decode_on_cpu %s\n", dumps[d], file,
                         decode_on_cpu ? "false" : "true");
@@ -849,6 +893,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         free(mode);
         free(forced);
         free(style);
+        free(speaker);
         if (texts[d][0] && (shortest < 0 || n < lengths[shortest])) shortest = d;
         if (n > lengths[longest]) longest = d;
     }
@@ -934,10 +979,16 @@ int check_recognition(int argc, char ** argv) {
     speech_load_params * params = NULL;
     if (speech_load_params_new(&params) != SPEECH_OK) return fail("speech_load_params_new");
     const char * dumps[MAX_DUMPS];
-    int n_dumps = 0;
+    char * names[MAX_VOICES], * paths[MAX_VOICES];
+    int n_dumps = 0, n_voices = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--device") && i + 1 < argc) {
             if (speech_load_params_set_device(params, argv[++i]) != SPEECH_OK) return fail("speech_load_params_set_device");
+        } else if (!strcmp(argv[i], "--voice") && i + 1 < argc && strchr(argv[i + 1], '=') && n_voices < MAX_VOICES) {
+            names[n_voices] = argv[++i];
+            paths[n_voices] = strchr(argv[i], '=') + 1;
+            paths[n_voices][-1] = '\0';
+            n_voices++;
         } else if (argv[i][0] != '-' && n_dumps < MAX_DUMPS) {
             dumps[n_dumps++] = argv[i];
         } else {
@@ -955,7 +1006,7 @@ int check_recognition(int argc, char ** argv) {
     if (speech_model_load(model_path, params, &model) != SPEECH_OK) return fail("speech_model_load");
     speech_load_params_free(params);
     printf("loaded without a warm-up in %.2f s\n", now_seconds() - load_start);
-    const int status = check_loaded(model, model_path, dumps, n_dumps);
+    const int status = check_loaded(model, model_path, dumps, n_dumps, names, paths, n_voices);
     speech_model_free(model);
     if (status == 0) printf("ok\n");
     return status;

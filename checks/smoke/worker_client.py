@@ -167,7 +167,9 @@ def check_model_information(speech, model, loaded, added_voices=()):
     # What the library says of an added voice is read from its file, which the model file's information cannot give.
     said = {v["name"]: v["description"] for v in loaded.get("voices", []) if isinstance(v.get("description"), str)}
     for name in added_voices:
-        want["voices"].append({"name": name, "language": "", "gender": "", "description": said.get(name, "")})
+        # A model of another task than synthesis lists no voices but in the choices of its option voice.
+        if "voices" in want:
+            want["voices"].append({"name": name, "language": "", "gender": "", "description": said.get(name, "")})
         for option in want["options"]:
             if option["name"] == "voice":
                 option["choices"].append(name)
@@ -207,7 +209,7 @@ def dump_requests(speech, model, dump, options=()):
     --json), a request with each decoding other than the default and the text in the dump's folder of its name, and for one that takes the option
     keywords, a request with each vocabulary of the dump's words/ (dump.py --words) as its keywords, its keywords_alpha
     where the vocabulary gives one, since the option has no default of its own, its keywords_guard where it is false,
-    and the text of its meta.json; for one of reference/qwen3-asr/dump.py, which keeps each request in a folder of its own, auto, forced, auto-prompt and
+    and the text of its meta.json, each request of a dump of dump.py --speaker with the voice its meta.json names; for one of reference/qwen3-asr/dump.py, which keeps each request in a folder of its own, auto, forced, auto-prompt and
     forced-prompt, the forced language given by the tag of general.languages whose name qwen3-asr.language_names gives
     (read with speech info --json --meta), the prompt by its text, and the language qwen-asr parsed by its tag, or
     none; for one of reference/cohere-transcribe/dump.py, whose meta.json holds its language, or null for auto, and its
@@ -289,10 +291,12 @@ def dump_requests(speech, model, dump, options=()):
     if not os.path.isfile(os.path.join(dump, "auto", "meta.json")):
         r = subprocess.run([speech, "info", model, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         takes = {o["name"]: o for o in json.loads(r.stdout)["options"]}
+        # A dump of dump.py --speaker follows the speaker of its voiceprint, a voice of the same name added with --add-voice.
+        voice = {"voice": clip["speaker"]} if "speaker" in clip else {}
         if clip.get("mode") and clip["mode"] != takes["transcript_mode"]["default"]:
-            return library_texts(speech, model, dump, options, [(clip["mode"], {"transcript_mode": clip["mode"]}, text(dump), [])])
+            return library_texts(speech, model, dump, options, [(clip["mode"], {"transcript_mode": clip["mode"], **voice}, text(dump), [])])
         others = [c for c in takes["decoding"]["choices"] if c != takes["decoding"]["default"]] if "decoding" in takes else []
-        requests = [("auto", {}, text(dump), [])] + [(c, {"decoding": c}, text(os.path.join(dump, c)), []) for c in others]
+        requests = [("auto", voice, text(dump), [])] + [(c, {"decoding": c, **voice}, text(os.path.join(dump, c)), []) for c in others]
         folder = os.path.join(dump, "words")
         for name in sorted(os.listdir(folder)) if "keywords" in takes and os.path.isdir(folder) else []:
             with open(os.path.join(folder, name, "meta.json"), encoding="utf-8") as f:
@@ -367,6 +371,7 @@ def library_texts(speech, model, dump, options, requests, rounded=False):
         return requests
     takes = {o["name"]: o for o in info["options"]}
     defaults = recognition_defaults(options, takes)
+    added = [f for i, o in enumerate(options) if i > 0 and options[i - 1] == "--add-voice" for f in ("--add-voice", o)]
     rate = info["sample_rate"]
     pcm = pcm16(read_npy(os.path.join(dump, "audio.npy")))
     with tempfile.TemporaryDirectory() as temp:
@@ -380,7 +385,7 @@ def library_texts(speech, model, dump, options, requests, rounded=False):
             for k, v in (defaults | members).items():
                 flag = "--" + k.replace("_", "-")
                 flags += [f"{flag}={str(v).lower()}"] if k in takes and takes[k]["type"] == "bool" else [flag, str(v)]
-            r = subprocess.run([speech, "asr", model, path, "--format", "json", *flags], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            r = subprocess.run([speech, "asr", model, path, "--format", "json", *added, *flags], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if r.returncode != 0:
                 raise SystemExit(f"speech asr exited with {r.returncode} on {dump}: {r.stderr.decode(errors='replace')[-800:]}")
             end = json.loads(r.stdout)
