@@ -46,9 +46,12 @@ void require(bool condition, const ModelFile & m, const std::string & what) {
  * The keys and tensors of the speaker network fastconformer.speaker.network names: none, or ReDimNet2 as Haas-ASR's
  * SpeakerEmbedder runs it (src/families/fastconformer/speaker.h). The widths no key gives are those of one tensor each:
  * the window, the filterbank's bins and mels, the stem's channels, each stage's expanded channels and time block, the
- * head's outputs, the pooling's bottleneck and the embedding.
+ * head's outputs, the pooling's bottleneck and the embedding. With the network come the SHA-256 of its official weights,
+ * which a voice file carries, and the FiLM of focus mode before each conformer layer of
+ * fastconformer.speaker.film_layers, out of the `layers` layers of width `d`, each a linear layer from the embedding to
+ * gamma and beta, kept in F32 as Haas-ASR computes it.
  */
-void add_speaker(std::vector<TensorSpec> & t, const ModelFile & m) {
+void add_speaker(std::vector<TensorSpec> & t, const ModelFile & m, int64_t d, int layers) {
     const std::string p = "fastconformer.speaker.";
     if (m.one_of(p + "network", {"none", "redimnet2"}) == "none") return;
     const uint32_t min_samples = m.u32(p + "min_samples");
@@ -141,6 +144,16 @@ void add_speaker(std::vector<TensorSpec> & t, const ModelFile & m) {
                           {"pool.att2.bias", {pooled}, kF32},
                           {"out.weight", {2 * pooled, dim}, kSpeakerMatrix},
                           {"out.bias", {dim}, kF32}});
+    const std::string sha256 = m.str(p + "sha256");
+    require(sha256.size() == 64 && sha256.find_first_not_of("0123456789abcdef") == std::string::npos, m,
+            "fastconformer.speaker.sha256 is not a SHA-256 in lowercase hexadecimal");
+    std::vector<int32_t> film = m.i32_array(p + "film_layers");
+    require(!film.empty() && std::all_of(film.begin(), film.end(), [&](int32_t l) { return l >= 0 && l < layers; }) &&
+                std::adjacent_find(film.begin(), film.end(), [](int32_t a, int32_t b) { return a >= b; }) == film.end(),
+            m, "fastconformer.speaker.film_layers is empty, out of order or names a layer the encoder lacks");
+    for (int32_t l : film) {
+        add_block(t, "film." + std::to_string(l) + ".", {{"weight", {dim, 2 * d}, kF32}, {"bias", {2 * d}, kF32}});
+    }
 }
 
 /** Reads every key of the layout, checks the ones that must agree, and names the tensors they call for. */
@@ -351,7 +364,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                       {"attn_v.bias", {d}, kF32},      {"attn_out.bias", {d}, kF32},   {"conv_pw1_a.bias", {d}, kF32},
                       {"conv_pw1_gate.bias", {d}, kF32}, {"conv_pw2.bias", {d}, kF32}});
     }
-    add_speaker(t, m);
+    add_speaker(t, m, d, layers);
     if (ctc) return t;
     if (!kda) {
         // An LSTM layer's four gates, input, forget, cell and output, are stacked in its matrices and its summed biases.

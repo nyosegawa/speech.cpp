@@ -4,7 +4,7 @@ reads.
 usage: uv run python convert.py <model> <out dir>
 
 Writes parakeet-tdt_ctc-0.6B-ja-F32.gguf, parakeet-tdt-0.6B-v3-F32.gguf, reazonspeech-nemo-619M-v2-F32.gguf,
-Haas-616M-ja-v1.0-F32.gguf, Haas-628M-ja-v1.5-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
+Haas-616M-ja-v1.0-F32.gguf, Haas-629M-ja-v1.5-F32.gguf, nemotron-3.5-asr-streaming-0.6B-F32.gguf, KLab-ASR-<size>-v1.0-F32.gguf or the file of a
 fine-tune of one of them, named under GGUF's naming convention, in layout 8: the frontend's window and mel filterbank,
 the silence the model hears around its audio, the subsampling, the conformer layers, the prediction network, LSTM layers or Haas's Kimi Delta Attention layers, and
 the joint, the vectors Haas-ja-v1.5 adds to the prediction network's input for each transcript mode but its default,
@@ -12,7 +12,8 @@ or a CTC checkpoint's head, with the SentencePiece pieces the token ids name and
 bytes, the settings of the decoding transcribe() runs (greedy TDT's durations and limit, the beam and length of RNN-T's
 alignment-length synchronous beam search, or greedy RNN-T's limit) and, for RNN-T's beam search, the limit of the greedy
 decoding NeMo also runs on it, for Haas the settings of Haas-ASR's custom vocabulary with what SentencePiece encodes a
-word with, for Haas-ja-v1.5 the speaker network that turns an enrollment into the voiceprint it follows, for a
+word with, for Haas-ja-v1.5 the speaker network that turns an enrollment into the voiceprint it follows, its SHA-256
+and the FiLM of focus mode that follows the voiceprint, for a
 cache-aware streaming checkpoint the chunks it streams in and its language prompt, every other constant
 the C++ reads and the model's identity in the GGUF specification's general keys. A hybrid checkpoint's CTC head is left
 out, since NeMo decodes with its transducer.
@@ -30,8 +31,10 @@ environment of haas/ (pins.py).
 """
 
 import argparse
+import hashlib
 import os
 import re
+import struct
 
 import numpy as np
 import torch
@@ -840,6 +843,33 @@ if speaker is not None:
     add("spk.out.bias", linear @ shift + take("linear.bias"))
     present = {k for k in sd if k.startswith("speaker_embedder.")}
     assert taken == present, sorted(taken ^ present)
+
+    # The SHA-256 a voice file carries, over the checkpoint's speaker network as it is: for each tensor in ascending
+    # order of its name, the name in UTF-8, a 0 byte, the number of dimensions as a little-endian u32, each dimension as
+    # a little-endian u64, and the values as little-endian float32 in row-major order.
+    digest = hashlib.sha256()
+    for name in sorted(present):
+        values = np.ascontiguousarray(sd[name], dtype="<f4")
+        digest.update(name.encode("utf-8") + b"\0")
+        digest.update(struct.pack("<I", values.ndim) + struct.pack(f"<{values.ndim}Q", *values.shape))
+        digest.update(values.tobytes())
+    w.add_string("fastconformer.speaker.sha256", digest.hexdigest())
+
+    # Focus mode's FiLM (SpeakerModulation, applied by _film_hook before each conditioned conformer layer): a Linear of
+    # the voiceprint whose first d_model outputs are gamma and the rest beta, and the layer's input x, after the input
+    # scaling, becomes x + x * gamma + beta, in float32.
+    condition = model.cfg.speaker_condition
+    assert str(condition.get("kind", "film")) == "film" and int(condition.embedding_dim) == speaker.dim
+    assert "y = xf + xf * gamma[:, None, :] + beta[:, None, :]" in inspect.getsource(haas_speaker.SpeakerModulation.forward)
+    assert '"x": modulation(layer, x, emb, mask)' in inspect.getsource(haas_speaker._film_hook)
+    film_layers = [int(i) for i in model.speaker_layers]
+    add_array("fastconformer.speaker.film_layers", film_layers, GGUFValueType.INT32)
+    for i in film_layers:
+        assert sd[f"speaker_modulation.proj.{i}.weight"].shape == (2 * d, speaker.dim)
+        add(f"film.{i}.weight", sd[f"speaker_modulation.proj.{i}.weight"])
+        add(f"film.{i}.bias", sd[f"speaker_modulation.proj.{i}.bias"])
+    modulation = {k for k in sd if k.startswith("speaker_modulation.")}
+    assert modulation == {f"speaker_modulation.proj.{i}.{p}" for i in film_layers for p in ("weight", "bias")}, sorted(modulation)
 
 # The model's identity and languages in the GGUF specification's general keys, which name the file. They follow the
 # tensors, whose parameters give a size label the name does not, and then go first after general.architecture, since
