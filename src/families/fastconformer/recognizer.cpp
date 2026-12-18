@@ -274,11 +274,12 @@ std::vector<std::string> Recognizer::languages(const Decoding & decoding) const 
     return {};
 }
 
-Transcript Recognizer::recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on, int mode) {
+Transcript Recognizer::recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on, int mode,
+                                 const std::vector<float> & voiceprint) {
     int64_t frames = 0;
     const std::vector<float> features = this->features(samples, frames);
     Transcript t;
-    t.decoding = decoding(streaming() ? encode(features, frames, default_streaming()) : encode(features, frames), name, on, {}, mode);
+    t.decoding = decoding(streaming() ? encode(features, frames, default_streaming()) : encode(features, frames, voiceprint), name, on, {}, mode);
     t.text = text(t.decoding);
     return t;
 }

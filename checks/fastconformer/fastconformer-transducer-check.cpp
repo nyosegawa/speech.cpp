@@ -8,7 +8,7 @@
 // dumps are those of the model, in <reference out dir>/<its general.name>/: the model's default decoding is checked
 // against the dump's own tokens and text, and each other one against those in the dump's folder of its name, which
 // dump.py --greedy writes for an RNN-T's greedy decoding. A dump in a transcript mode other than the default, which its
-// meta.json names, is checked in that mode.
+// meta.json names, is checked in that mode, and a dump of focus mode follows its voiceprint from the audio.
 //
 // usage: fastconformer-transducer-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
@@ -203,13 +203,14 @@ int main(int argc, char ** argv) {
                 }
 
                 // The whole path with each decoding, timed after a first run that builds Metal's pipelines.
-                for (const std::string & name : decodings) recognizer.recognize(audio.f32, name, DecodeOn::Cpu, mode);
+                const std::vector<float> voiceprint = dump_voiceprint(d);
+                for (const std::string & name : decodings) recognizer.recognize(audio.f32, name, DecodeOn::Cpu, mode, voiceprint);
                 for (const std::string & name : decodings) recognizer.decoding(dump_projected, name, DecodeOn::Device, {}, mode);
                 const auto t0 = Clock::now();
                 int64_t frames = 0;
                 const std::vector<float> features = recognizer.features(audio.f32, frames);
                 const auto t1 = Clock::now();
-                const std::vector<float> path_projected = recognizer.encode(features, frames);
+                const std::vector<float> path_projected = recognizer.encode(features, frames, voiceprint);
                 const auto t2 = Clock::now();
                 std::printf("  audio to text: frontend %.1f ms, encoder %.1f ms\n", ms(t0, t1), ms(t1, t2));
                 for (size_t k = 0; k < decodings.size(); k++) {

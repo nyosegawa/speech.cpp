@@ -9,7 +9,7 @@
 // decoding's are in the dump's folder of its name, which dump.py --greedy writes for an RNN-T's greedy decoding. On a
 // GPU each decoding of a transducer runs twice, on the CPU's copy of its tensors and on the GPU; a CTC decoding runs on
 // the host once, from the head's output on the device. A dump in a transcript mode other than the default, which its
-// meta.json names, is decoded in that mode.
+// meta.json names, is decoded in that mode, and a dump of focus mode follows its voiceprint from the audio.
 //
 // usage: fastconformer-times-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
@@ -133,7 +133,7 @@ Off frames_off(const char * what, const Decoding & d, const Npy & timestep, cons
  * more or one fewer than NeMo's, which the transducer check allows, has no times to compare, and passes.
  */
 bool check_times(Recognizer & recognizer, const std::string & dump, const std::vector<float> & projected, const Npy & audio,
-                 const std::filesystem::path & from, const std::string & name, DecodeOn on, int mode) {
+                 const std::filesystem::path & from, const std::string & name, DecodeOn on, int mode, const std::vector<float> & voiceprint) {
     const Detokenizer & detokenizer = recognizer.detokenizer();
     const bool tdt = recognizer.model().str("fastconformer.decoder.kind") == "tdt";
     // NeMo's beam search records the step of its search with each token, its greedy decodings the frame.
@@ -219,7 +219,7 @@ bool check_times(Recognizer & recognizer, const std::string & dump, const std::v
     // an Apple M5 on 2026-10-06, the 17th token of reazonspeech-nemo-v2's 9518252661993015549 is on frame 58 with a
     // log-probability of -1.4191 and on frame 57 with -1.4258 on the CPU in float32; from Metal's encoder with F16
     // weights, -1.4225 and -1.4210, and it goes on 57.
-    const Transcript path = recognizer.recognize(audio.f32, name, on, mode);
+    const Transcript path = recognizer.recognize(audio.f32, name, on, mode, voiceprint);
     if (path.decoding.ids == want_ids.i32) {
         frames_off("from the audio", path.decoding, timestep, tdt ? &duration : nullptr, steps);
     } else {
@@ -267,6 +267,7 @@ int main(int argc, char ** argv) {
                 const Npy encoded = read_npy((d / "encoded.npy").u8string());
                 const Npy audio = read_npy((d / "audio.npy").u8string());
                 const int mode = dump_mode(recognizer, d);
+                const std::vector<float> voiceprint = dump_voiceprint(d);
                 Graph e;
                 ggml_tensor * projected = recognizer.project(e.ctx(), e.input(encoded.f32, encoded.shape[1], encoded.shape[0]));
                 e.output(projected);
@@ -275,9 +276,10 @@ int main(int argc, char ** argv) {
                 const std::vector<std::string> & decodings = recognizer.decodings();
                 for (size_t k = 0; k < decodings.size(); k++) {
                     const std::filesystem::path from = k == 0 ? d : d / std::filesystem::u8path(decodings[k]);
-                    ok = check_times(recognizer, d.filename().u8string(), dump_projected, audio, from, decodings[k], DecodeOn::Cpu, mode) && ok;
+                    ok = check_times(recognizer, d.filename().u8string(), dump_projected, audio, from, decodings[k], DecodeOn::Cpu, mode, voiceprint) && ok;
                     if (!recognizer.on_cpu() && recognizer.transducer()) {
-                        ok = check_times(recognizer, d.filename().u8string(), dump_projected, audio, from, decodings[k], DecodeOn::Device, mode) && ok;
+                        ok = check_times(recognizer, d.filename().u8string(), dump_projected, audio, from, decodings[k], DecodeOn::Device, mode,
+                                         voiceprint) && ok;
                     }
                 }
             }

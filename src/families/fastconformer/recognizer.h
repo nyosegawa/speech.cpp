@@ -69,9 +69,10 @@ public:
 
     /**
      * The text of mono samples at sample_rate(), decoded with the decoding of decodings() named `name` where `on` says,
-     * in the transcript mode of modes() at index `mode`.
+     * in the transcript mode of modes() at index `mode`, following the speaker of `voiceprint` where one is given.
      */
-    Transcript recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on = DecodeOn::Cpu, int mode = 0);
+    Transcript recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on = DecodeOn::Cpu, int mode = 0,
+                         const std::vector<float> & voiceprint = {});
     /** The same with the default decoding. */
     Transcript recognize(const std::vector<float> & samples) { return recognize(samples, decodings().front()); }
 

@@ -5,9 +5,11 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "fastconformer/recognizer.h"
 #include "json-reader.h"
+#include "npy.h"
 
 /**
  * The index in the recognizer's modes() of the transcript mode a dump of reference/fastconformer/dump.py was decoded
@@ -24,4 +26,13 @@ inline int dump_mode(const fastconformer::Recognizer & recognizer, const std::fi
         if (modes[i] == mode->text) return (int) i;
     }
     throw std::runtime_error(dump.u8string() + " was decoded in the transcript mode " + mode->text + ", which the model file lacks");
+}
+
+/**
+ * The voiceprint a dump of reference/fastconformer/dump.py --speaker followed in focus mode, its voiceprint.npy, or none
+ * for a dump of the model without a speaker.
+ */
+inline std::vector<float> dump_voiceprint(const std::filesystem::path & dump) {
+    const std::filesystem::path file = dump / "voiceprint.npy";
+    return std::filesystem::exists(file) ? read_npy(file.u8string()).f32 : std::vector<float>();
 }
