@@ -423,13 +423,18 @@ int run_serve(const CommandLine & line, FILE *) {
     }
     if (line.args.empty()) std::fprintf(stderr, "  %s\n", terminal::paint(terminal::Color::Gray, "No model yet: pick one of each task on the page").c_str());
     if (!loading.voices.empty()) {
-        const auto synthesis = models.of(SPEECH_TASK_SYNTHESIS);
-        const auto dialogue = models.of(SPEECH_TASK_DIALOGUE);
-        if (!synthesis && !dialogue) throw UsageError("--add-voice adds voices to the synthesis and the dialogue model, and neither is given");
+        // A recognition model takes the voices only where it follows a speaker (focus mode), and is left out otherwise.
+        std::vector<std::shared_ptr<Served>> takers;
+        for (const speech_task task : {SPEECH_TASK_SYNTHESIS, SPEECH_TASK_DIALOGUE, SPEECH_TASK_RECOGNITION}) {
+            const auto served = models.of(task);
+            if (served && (task != SPEECH_TASK_RECOGNITION || speech_model_info_voice_files(served->info().get()))) takers.push_back(served);
+        }
+        if (takers.empty()) {
+            throw UsageError("--add-voice adds voices to the synthesis and the dialogue model, and to a recognition model with focus mode, and "
+                             "none is given");
+        }
         for (const auto & [name, file] : loading.voices) {
-            for (const auto & served : {synthesis, dialogue}) {
-                if (served) served->add_voice(name, file);
-            }
+            for (const auto & served : takers) served->add_voice(name, file);
         }
     }
     give_defaults(models, line);
@@ -481,7 +486,8 @@ Command serve_command() {
     c.description =
         "Loads each MODEL, one model of each task at most (synthesis, recognition, detection, diarization, enhancement\n"
         "and dialogue), warmed up unless --no-warmup, adds the voices of --add-voice to the synthesis and the dialogue\n"
-        "model, and serves them over HTTP: POST /v1/audio/speech, POST /v1/audio/transcriptions, which with\n"
+        "model and to a recognition model with focus mode, whose transcriptions follow the speaker of their \"voice\",\n"
+        "and serves them over HTTP: POST /v1/audio/speech, POST /v1/audio/transcriptions, which with\n"
         "chunking_strategy recognizes the regions where the detection model finds speech and with response_format\n"
         "diarized_json gives each its speakers, POST /v1/audio/enhancements, speech.cpp's own, which enhances a WAV file,\n"
         "GET /v1/models, GET /health, OpenAI's Realtime transcription over a WebSocket at /v1/realtime, which transcribes\n"

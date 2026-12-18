@@ -86,7 +86,7 @@ std::optional<Enhancer> enhancer_of(const CommandLine & line, const std::optiona
                                     const std::vector<const speech_model_info *> & others, std::vector<RequestOption> & options) {
     if (!path) return std::nullopt;
     Enhancer e;
-    e.model = load_model(*path, line.loading(false));
+    e.model = load_model(*path, without_voices(line.loading(false)));
     const ModelInfo info = model_info(e.model.get());
     std::vector<RequestOption> rest;
     for (const RequestOption & o : options) {
@@ -128,7 +128,7 @@ std::optional<Detection> detection_of(const CommandLine & line, const std::optio
                                       std::vector<RequestOption> & options) {
     if (!path) return std::nullopt;
     Detection d;
-    d.model = load_model(*path, detection_loading(line.loading(false)));
+    d.model = load_model(*path, detection_loading(without_voices(line.loading(false))));
     const ModelInfo info = model_info(d.model.get());
     std::vector<RequestOption> recognition;
     for (const RequestOption & o : options) {
@@ -149,7 +149,7 @@ std::optional<Diarizer> diarizer_of(const CommandLine & line, const std::optiona
                                     const speech_model_info * detector, std::vector<RequestOption> & options) {
     if (!path) return std::nullopt;
     Diarizer d;
-    d.model = load_model(*path, line.loading(false));
+    d.model = load_model(*path, without_voices(line.loading(false)));
     const ModelInfo info = model_info(d.model.get());
     std::vector<RequestOption> rest;
     for (const RequestOption & o : options) {
@@ -365,6 +365,8 @@ Command asr_command() {
         "alone and the texts are joined, the times of the whole file. The detection options are those of speech vad,\n"
         "with OpenAI's server_vad defaults and a longest region:\n" + region_defaults() + ".\n"
         "A file in which no one speaks gives an empty text.\n"
+        "A model with focus mode (Haas-ja-v1.5) follows the speaker of --voice NAME, a voice added with --add-voice\n"
+        "NAME=FILE from a voice file of speech voice or a WAVE file of that speaker alone, 0.5 to 60 s.\n"
         "With --diarize, a diarization model finds who speaks where, each file whole in its offline mode, and each region\n"
         "has its speakers: with --format text a line FILE<TAB>START<TAB>END<TAB>SPEAKER<TAB>TEXT, SPEAKER the number of\n"
         "the one who speaks the most in it, or - for none, and with --format json \"regions\", each {\"start\", \"end\",\n"
@@ -389,6 +391,7 @@ Command asr_command() {
         {"--rate", "HZ", false, "the rate of the PCM that - reads from stdin, 16000 unless given"},
         device_flag("auto (the first GPU, or the CPU without one), gpu, cpu or a name `speech devices` lists; for MODEL"),
         threads_flag(),
+        add_voice_flag(),
         verbose_flag("also report the release, the sample rate and the model's languages, and each utterance as it ends"),
     };
     c.request_options = true;

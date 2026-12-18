@@ -292,6 +292,9 @@ void print_info(const speech_model_info * m, bool meta, FILE * out) {
                                    (speech_model_info_voice_recordings(m) ? "; a WAVE file is added as a voice too" : "; made with speech voice"));
         }
         row("text", "at most " + std::to_string(speech_model_info_max_text_tokens(m)) + " tokens");
+    } else if (speech_model_info_task(m) == SPEECH_TASK_RECOGNITION && speech_model_info_voice_files(m)) {
+        row("voice files", std::string("yes, voiceprints of the speaker network ") + speech_model_info_voice_codec(m) +
+                               "; a WAVE file is added as a voice too");
     }
     size_t width = 16;
     for (size_t i = 0; i < speech_model_info_option_count(m); i++) {
@@ -410,7 +413,10 @@ Command voice_command() {
         "Drama 3 reads each recording's words beside it, given by --transcript in the order of the recordings, and gives\n"
         "each recording or voice file one of the speakers a text names, by --speaker in their order: a recording is\n"
         "speaker 0's and a voice file keeps its speakers unless one is given. A voice file of Drama 3 as an input adds its\n"
-        "recordings as they are, so that a voice of several speakers is put together from voices made before.";
+        "recordings as they are, so that a voice of several speakers is put together from voices made before.\n"
+        "\n"
+        "Haas-ja-v1.5 runs only its speaker network on each recording of one speaker alone, 0.5 to 60 s, as recorded, and\n"
+        "keeps the voiceprint of them all, which speech asr --voice then follows in focus mode.";
     c.flags = {
         {"--lufs", "LUFS", false, "the loudness each recording is brought to, instead of the model's (-16)"},
         {"--keep-loudness", "", false, "keep each recording's loudness, scaling down a peak above 1"},

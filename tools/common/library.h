@@ -40,6 +40,12 @@ inline Loading detection_loading(Loading loading) {
     return loading;
 }
 
+/** What a model beside the one a subcommand names loads with: `loading` without its voices, which are the named model's. */
+inline Loading without_voices(Loading loading) {
+    loading.voices.clear();
+    return loading;
+}
+
 inline LoadParams load_params(const Loading & loading) {
     speech_load_params * raw = nullptr;
     check(speech_load_params_new(&raw));
