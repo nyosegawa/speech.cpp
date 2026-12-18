@@ -191,6 +191,7 @@ speech_family(fastconformer
     src/families/fastconformer/speaker.cpp
     src/families/fastconformer/voice-file.cpp
     src/families/fastconformer/buffered.cpp
+    src/families/fastconformer/stream.cpp
 )
 
 # Kanaria speech recognition (Parakeet Inc.): the family.
@@ -316,7 +317,7 @@ speech_family(haru
 # libspeech for bindings and other programs. On Windows the two would both write speech.lib, the static one as
 # the library and the shared one as its import library, hence speech-static. The table of families in
 # src/api/speech.cpp holds the line of each family the build takes, which SPEECH_FAMILY_<FAMILY> marks.
-set(SPEECH_SOURCES src/api/speech.cpp src/api/info.cpp src/api/request.cpp src/api/detection.cpp src/api/diarization.cpp src/api/enhancement.cpp src/api/dialogue.cpp src/api/voice.cpp)
+set(SPEECH_SOURCES src/api/speech.cpp src/api/info.cpp src/api/request.cpp src/api/detection.cpp src/api/transcription.cpp src/api/diarization.cpp src/api/enhancement.cpp src/api/dialogue.cpp src/api/voice.cpp)
 set(SPEECH_FAMILY_LIBRARIES "")
 set(SPEECH_FAMILY_DEFINITIONS "")
 foreach(family ${SPEECH_FAMILIES})
@@ -580,6 +581,7 @@ add_executable(quantize-check checks/common/quantize-check.cpp)
 target_link_libraries(quantize-check PRIVATE speechcommon)
 
 add_executable(speech-api-check checks/api/speech-api-check.c checks/api/speech-api-irodori.c checks/api/speech-api-drama3.c checks/api/speech-api-recognition.c
+               checks/api/speech-api-transcription-stream.c
                checks/api/speech-api-detection.c checks/api/speech-api-detection-stream.c checks/api/speech-api-diarization.c
                checks/api/speech-api-enhancement.c checks/api/speech-api-dialogue.c
                checks/api/speech-api-common.c

@@ -40,6 +40,32 @@ struct Boost {
     float alpha;
 };
 
+/**
+ * A greedy decoding of the encoder's frames as they come, which continues its state from one push to the next and
+ * never looks past the frames it has been given: a token, once emitted, is final. The tokens of frames pushed in the
+ * same pieces are the same however the pushes are timed, and those of all the frames pushed at once are decode()'s.
+ */
+class DecodingStream {
+public:
+    virtual ~DecodingStream() = default;
+
+    /**
+     * Takes the next `frames` frames, [frames, hidden] row-major, and decodes as far as they allow, telling `progress`,
+     * when it is given, the share of the frames given so far that the decoding has passed; answering false stops the
+     * decoding for good, with the tokens it has found.
+     */
+    virtual void push(const float * projected, size_t frames, const DecodingProgress & progress = {}) = 0;
+
+    /** Says that no frame follows, and decodes the rest as push() does. */
+    virtual void end(const DecodingProgress & progress = {}) = 0;
+
+    /** The tokens emitted so far. */
+    const Decoding & decoding() const { return decoding_; }
+
+protected:
+    Decoding decoding_;
+};
+
 /** A decoding of the transducer's outputs into tokens. */
 class Decoder {
 public:
@@ -55,7 +81,18 @@ public:
     virtual Decoding decode(const std::vector<float> & projected, ggml_backend_t backend, const DecodingProgress & progress,
                             const Boost & boost) const;
 
+    /**
+     * A decoding of frames that come a piece at a time on `backend`, with `boost`'s words boosted where it is not null,
+     * by a greedy decoding that continues frame by frame (TDT's and the RNN-T's); any other throws.
+     */
+    virtual std::unique_ptr<DecodingStream> start(ggml_backend_t backend, const Boost * boost = nullptr) const;
+
     virtual int blank() const = 0;
+
+protected:
+    /** The tokens of all of `projected`, of frames of `hidden` floats, pushed at once to a stream of start(). */
+    Decoding decode_whole(const std::vector<float> & projected, int hidden, ggml_backend_t backend, const DecodingProgress & progress,
+                          const Boost * boost) const;
 };
 
 /**

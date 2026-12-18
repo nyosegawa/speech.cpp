@@ -118,6 +118,35 @@ int check_detection_stream(speech_model * model, float * const * audio, const si
 int check_recognition(int argc, char ** argv);
 
 /**
+ * What a recognition of a dump asks besides its audio, for the checks of transcriptions given a piece at a time:
+ * timestamps where it is not 0, a language, a transcript mode and a voice where they are not NULL, chunk_size_ms where
+ * it is above 0, and right_context_ms where it is not NULL.
+ */
+typedef struct {
+    int timestamps;
+    const char * language;
+    const char * transcript_mode;
+    const char * voice;
+    int chunk_size_ms;
+    const int * right_context_ms;
+} StreamAsked;
+
+/**
+ * The checks of transcriptions given a piece at a time of `n` samples at the model's `rate`, named `name`, with `asked`,
+ * on a model that takes chunk_size_ms. Returns nonzero on a failure.
+ */
+int check_transcription_stream(speech_model * model, const float * samples, size_t n, int rate, const char * name, StreamAsked asked);
+
+/**
+ * The checks of transcriptions a model that takes chunk_size_ms runs once, on `n` samples at its `rate`: every chunk it
+ * takes, two transcriptions at once, another rate, too little audio and the refusals. Returns nonzero on a failure.
+ */
+int check_transcription_stream_once(speech_model * model, const float * samples, size_t n, int rate);
+
+/** Whether a model that does not stream refuses a transcription as unsupported; nonzero on a failure. */
+int check_transcription_refused(speech_model * model, int rate);
+
+/**
  * The checks of a diarization model: `argv` is <model.gguf> <input folder of reference/sortformer/dump.py>... [--device
  * NAME]. Returns the exit status.
  */

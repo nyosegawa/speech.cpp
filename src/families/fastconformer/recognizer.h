@@ -88,21 +88,8 @@ public:
      */
     std::vector<float> encode(const std::vector<float> & features, int64_t frames, const std::vector<float> & voiceprint = {});
 
-    /**
-     * A streaming model's output for `features` ([frames, mels] row-major), computed chunk by chunk with the encoder's
-     * caches as `streaming` says, with its language prompt and through project(), [T, hidden] row-major.
-     */
-    std::vector<float> encode(const std::vector<float> & features, int64_t frames, const Streaming & streaming);
-
-    /**
-     * The model's output through project() for mono samples at sample_rate(), streamed under `window` by Haas-ASR's
-     * buffered steps (buffer_steps()): each step's buffer heard as a recording of its own, its features normalized
-     * over it, the encoder restricted by the window placed on it, and the frames it decodes kept, the steps' one after
-     * the other, [T, width] row-major, following the speaker of `voiceprint` in focus mode where one is given.
-     * `progress` hears the share of the steps done, and stops them where it returns false, with no output.
-     */
-    std::vector<float> encode_buffered(const std::vector<float> & samples, const Window & window, const std::vector<float> & voiceprint = {},
-                                       const DecodingProgress & progress = {});
+    /** Computes `g` on the model's backend and reads `out`, [T, width] row-major, into `rows`. */
+    void compute(Graph & g, ggml_tensor * out, std::vector<float> & rows);
 
     /** Whether the model was trained to stream as well, by Haas-ASR's buffered steps (fastconformer.unified.chunks). */
     bool buffered() const { return !model_.i32_array("fastconformer.unified.chunks").empty(); }
@@ -150,6 +137,14 @@ public:
      */
     std::string text(const Decoding & decoding) const;
 
+    /**
+     * The part of text(decoding) that no token decoded after it changes, so that it is a prefix of text() of any
+     * decoding that continues this one: the detokenizer's settled text (Detokenizer::settled_text()), and, for a
+     * prompted model, without the end that may yet begin a language tag, which text() removes with the whitespace before
+     * it.
+     */
+    std::string settled_text(const Decoding & decoding) const;
+
     /** A decoding without its language tags, whose tokens are those of text(). */
     Decoding without_tags(const Decoding & decoding) const;
 
@@ -177,6 +172,12 @@ public:
                       const Boost & boost, int mode = 0);
     /** The same with the default decoding. */
     Decoding decoding(const std::vector<float> & projected) { return decoding(projected, decodings().front()); }
+
+    /**
+     * A decoding of the frames of encode()'s output that come a piece at a time, by the decoding of decodings() named
+     * `name` in the transcript mode of modes() at index `mode`, computed where `on` says.
+     */
+    std::unique_ptr<DecodingStream> start_decoding(const std::string & name, DecodeOn on, int mode = 0);
 
     /** The token ids of encode()'s output, by the default decoding. */
     std::vector<int32_t> decode(const std::vector<float> & projected) { return decoding(projected).ids; }
@@ -287,10 +288,11 @@ private:
     Detokenizer detokenizer_;
     std::unique_ptr<WordsModel> words_;
     std::vector<std::string> separators_, breaks_;
+    /** text() of the detokenizer's text of a prompted model, without its language tags. */
+    std::string untagged(const std::string & text) const;
+
     /** The pieces that are language tags. */
     std::vector<int32_t> tags_;
-    /** A streaming model's encoder caches, made for its first request. */
-    std::unique_ptr<EncoderCaches> caches_;
     ggml_gallocr_t allocr_;
 };
 

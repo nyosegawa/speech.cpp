@@ -43,37 +43,51 @@ std::vector<float> taps_past_end(int64_t t, const PlacedWindow & w, int tap) {
     return any ? past : std::vector<float>();
 }
 
-std::vector<BufferStep> buffer_steps(size_t samples, const Window & w, size_t frame_samples) {
+BufferSteps::BufferSteps(const Window & w, size_t frame_samples)
+    : frame_(frame_samples),
+      left_((size_t) w.left * frame_samples),
+      chunk_((size_t) w.chunk * frame_samples),
+      right_((size_t) w.right * frame_samples) {
     if (w.chunk < 1 || w.left < 0 || w.right < 0) throw std::logic_error("a streaming window needs a chunk and no negative context");
-    const size_t left = (size_t) w.left * frame_samples, chunk = (size_t) w.chunk * frame_samples, right = (size_t) w.right * frame_samples;
-    const size_t total = samples + chunk, most = left + chunk + right;
-    // The buffer's parts as ContextSize.add_frames_get_removed_() keeps them, and the audio not yet added.
-    size_t kept_left = 0, kept_chunk = 0, kept_right = 0, rest = samples;
-    std::vector<BufferStep> steps;
-    for (size_t from = 0, to = std::min(chunk + right, total); from < total && rest > 0; from = to, to = std::min(to + chunk, total)) {
-        const size_t added = to - from;
-        const bool last = added >= rest;
-        kept_left += kept_chunk;
-        kept_right += added;
-        if (to >= total) {
-            kept_chunk = kept_right;
-            kept_right = 0;
-        } else {
-            kept_chunk = chunk;
-            kept_right -= chunk;
-        }
-        const size_t size = kept_left + kept_chunk + kept_right;
-        kept_left -= size > most ? size - most : 0;
-        BufferStep step;
-        step.size = kept_left + kept_chunk + kept_right;
-        step.start = to - step.size;
-        step.valid = samples > step.start ? std::min(samples - step.start, step.size) : 0;
-        step.offset = (int64_t) (kept_left / frame_samples);
-        step.last = last;
-        steps.push_back(step);
-        rest -= last ? rest : added;
+}
+
+std::optional<BufferStep> BufferSteps::next(size_t samples, bool ended) {
+    // The samples the next step adds to the buffer: the first takes the right context as well.
+    const size_t from = added_, unclamped = from + (from == 0 ? chunk_ + right_ : chunk_);
+    if (done_ || from >= samples) return std::nullopt;
+    // A step reaches the end of the audio, and is the last, once it adds what remains of it; until the audio has
+    // ended, the step whose end has not been passed may be the last.
+    const bool last = unclamped >= samples;
+    if (last && !ended) return std::nullopt;
+    const size_t total = samples + chunk_, most = left_ + chunk_ + right_;
+    const size_t to = std::min(unclamped, total);
+    kept_left_ += kept_chunk_;
+    kept_right_ += to - from;
+    if (to >= total) {
+        kept_chunk_ = kept_right_;
+        kept_right_ = 0;
+    } else {
+        kept_chunk_ = chunk_;
+        kept_right_ -= chunk_;
     }
-    return steps;
+    const size_t size = kept_left_ + kept_chunk_ + kept_right_;
+    kept_left_ -= size > most ? size - most : 0;
+    BufferStep step;
+    step.size = kept_left_ + kept_chunk_ + kept_right_;
+    step.start = to - step.size;
+    step.valid = samples > step.start ? std::min(samples - step.start, step.size) : 0;
+    step.offset = (int64_t) (kept_left_ / frame_);
+    step.last = last;
+    added_ = to;
+    done_ = last;
+    return step;
+}
+
+std::vector<BufferStep> buffer_steps(size_t samples, const Window & w, size_t frame_samples) {
+    BufferSteps steps(w, frame_samples);
+    std::vector<BufferStep> out;
+    while (const std::optional<BufferStep> step = steps.next(samples, true)) out.push_back(*step);
+    return out;
 }
 
 }  // namespace fastconformer

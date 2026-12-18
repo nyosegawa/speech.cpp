@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "decoder.h"
@@ -18,6 +19,10 @@ namespace fastconformer {
  * utterance, and fed to the prediction network for the next step; after max_symbols tokens on one frame whose
  * last duration is 0, the frame advances by 1. Each token keeps the frame it was found on and the duration predicted
  * with it, the time index and the token duration the decoding stores for timestamps.
+ *
+ * Each step reads one frame, so that frames given a piece at a time (start()) are decoded as they come: the decoding
+ * waits where the frame it would read next has not come, and once the frames have ended, a blank past the last frame
+ * ends it.
  */
 class TdtDecoder : public Decoder {
 public:
@@ -26,11 +31,12 @@ public:
     Decoding decode(const std::vector<float> & projected, ggml_backend_t backend, const DecodingProgress & progress) const override;
     Decoding decode(const std::vector<float> & projected, ggml_backend_t backend, const DecodingProgress & progress,
                     const Boost & boost) const override;
+    std::unique_ptr<DecodingStream> start(ggml_backend_t backend, const Boost * boost) const override;
 
     int blank() const override { return blank_; }
 
 private:
-    Decoding run(const std::vector<float> & projected, ggml_backend_t backend, const DecodingProgress & progress, const Boost * boost) const;
+    class Stream;
 
     const PredictionNetwork & prediction_;
     const Joint & joint_;

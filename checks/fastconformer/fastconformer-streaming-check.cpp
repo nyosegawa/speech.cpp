@@ -137,7 +137,7 @@ int main(int argc, char ** argv) {
                     for (const ChunkInput & chunk : chunks) {
                         Graph g;
                         EncoderStages stages;
-                        ggml_tensor * out = encoder.build_chunk(g, features.f32, chunk, *caches, &stages);
+                        ggml_tensor * out = encoder.build_chunk(g, features.f32, 0, chunk, *caches, &stages);
                         g.output(out);
                         g.output(stages.subsampled);
                         for (ggml_tensor * l : stages.layers) g.output(l);

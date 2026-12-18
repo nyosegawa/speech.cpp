@@ -118,6 +118,46 @@ std::string Detokenizer::text(const std::vector<int32_t> & ids) const {
     return text;
 }
 
+std::string Detokenizer::settled_text(const std::vector<int32_t> & ids) const {
+    // A character of a run of byte pieces at the end whose first byte announces more bytes than follow it, each of them
+    // a continuation byte, which the bytes after the run may complete.
+    size_t run = ids.size(), keep = ids.size();
+    while (run > 0 && byte_of(ids[run - 1]) >= 0) run--;
+    std::string bytes;
+    for (size_t i = run; i < ids.size(); i++) bytes += (char) byte_of(ids[i]);
+    for (size_t at = 0; at < bytes.size();) {
+        const size_t len = character_at(bytes, at);
+        if (len == 0) {
+            const unsigned char c = (unsigned char) bytes[at];
+            const size_t announced = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+            bool continued = announced > 0 && at + announced > bytes.size();
+            for (size_t k = at + 1; continued && k < bytes.size(); k++) continued = ((unsigned char) bytes[k] & 0xC0) == 0x80;
+            if (continued) {
+                keep = run + at;
+                break;
+            }
+        }
+        at += std::max<size_t>(len, 1);
+    }
+    std::string text = this->text(std::vector<int32_t>(ids.begin(), ids.begin() + (ptrdiff_t) keep));
+    // The last whitespace character and what follows it, where that is nothing or the start of a punctuation mark.
+    size_t last = std::string::npos;
+    for (size_t at = 0; at < text.size();) {
+        const size_t len = std::max<size_t>(character_at(text, at), 1);
+        const auto c = decode_utf8(text.substr(at, len));
+        if (c && whitespace(c->front())) last = at;
+        at += len;
+    }
+    if (last != std::string::npos) {
+        const size_t after = last + std::max<size_t>(character_at(text, last), 1);
+        const std::string rest = text.substr(after);
+        bool begins = rest.empty();
+        for (const std::string & p : punctuation_) begins = begins || (p.size() > rest.size() && p.compare(0, rest.size(), rest) == 0);
+        if (begins) text.erase(last);
+    }
+    return text;
+}
+
 std::string Detokenizer::decoded_alone(int32_t id) const {
     return surfaces({id}).front();
 }

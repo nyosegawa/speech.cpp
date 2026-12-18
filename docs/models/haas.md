@@ -88,6 +88,9 @@ audio as Haas-ASR's `transcribe_streaming()` does, and gives the text a live str
 - A shorter right context writes sooner and less accurately. `right_context_ms` takes multiples of 80 ms from 0 to
   1040 ms.
 - `transcript_mode`, `voice` and `timestamps` apply as to whole audio. `keywords` are refused in a stream.
+- A program can give the audio a piece at a time through the C API ([c-api.md](../c-api.md#transcriptions)), in
+  chunks of 160 ms unless it sets `chunk_size_ms`. Each chunk's words are written once its right context has arrived;
+  once the audio ends, the text is the one a request of the whole audio with the same chunk gives.
 
 ```sh
 speech asr haas-ja-v1.5 --chunk-size-ms 80 --right-context-ms 240 talk.wav   # words 320 ms after they are spoken

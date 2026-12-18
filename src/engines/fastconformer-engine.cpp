@@ -10,6 +10,7 @@
 #include "error.h"
 #include "fastconformer/recognizer.h"
 #include "fastconformer/speaker.h"
+#include "fastconformer/stream.h"
 #include "fastconformer/voice-file.h"
 
 namespace {
@@ -22,58 +23,63 @@ public:
 
     /**
      * The three stages report their progress in thirds, the decoding by the frames it has passed: the frontend takes
-     * milliseconds, the encoder runs as one graph, and the decoding steps frame by frame. A buffered stream computes
-     * the frontend and the encoder of each step together, and reports the steps it has passed in the first two thirds.
+     * milliseconds, the encoder runs as one graph, and the decoding steps frame by frame. A stream computes its steps or
+     * chunks with their decoding, and reports the share of the audio they have reached.
      */
     Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run) override {
         // Before the work passes anything to the caller, so that a request whose keywords are refused can be fixed and run.
         const std::optional<fastconformer::Vocabulary> vocabulary = vocabulary_of(values);
-        const std::optional<fastconformer::Streaming> streaming = streaming_of(values);
-        const std::vector<float> & voiceprint = values.has(SPEECH_OPT_VOICE) ? voices_.at(values.string(SPEECH_OPT_VOICE)) : kNoVoiceprint;
-        const std::optional<fastconformer::Window> window = window_of(values);
-        if (window && vocabulary) {
+        const std::optional<fastconformer::StreamEncoding> encoding = encoding_of(values, false);
+        const std::vector<float> & voiceprint = voiceprint_of(values);
+        if (encoding && vocabulary) {
             throw Error(Fault::Unsupported,
                         "the option keywords applies only to a recognition of the whole audio, not a stream with chunk_size_ms; leave out "
                         "keywords or chunk_size_ms",
                         speech_option_name(SPEECH_OPT_KEYWORDS));
         }
-        std::vector<float> projected;
-        if (window) {
-            // A buffered stream computes the features of each step's buffer with its encoder, together two thirds.
-            projected = recognizer_.encode_buffered(samples, *window, voiceprint, [&](double done) { return run.progress(done * 2 / 3); });
+        const std::string & name = decoding_of(values);
+        const int mode = mode_of(values);
+        const fastconformer::DecodeOn on = on_of(values);
+        fastconformer::Decoding found;
+        if (encoding) {
+            fastconformer::Stream stream(recognizer_, *encoding, name, mode, on, voiceprint,
+                                         [&](size_t through) { return run.progress(std::min(1.0, (double) through / (double) samples.size())); });
+            stream.push(samples.data(), samples.size());
+            stream.end();
             if (run.stopped()) return {};
+            found = stream.decoding();
         } else {
             int64_t frames = 0;
             const std::vector<float> features = recognizer_.features(samples, frames);
             if (!run.progress(1.0 / 3)) return {};
-            projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames, voiceprint);
+            const std::vector<float> projected = recognizer_.encode(features, frames, voiceprint);
             if (!run.progress(2.0 / 3)) return {};
+            const auto progress = [&](double done) { return run.progress((2 + done) / 3); };
+            if (vocabulary) return with_keywords(*vocabulary, values, samples, projected, name, mode, on, progress, run);
+            found = recognizer_.decoding(projected, name, on, progress, mode);
+            if (run.stopped()) return {};
         }
-        const std::string & name = values.has(SPEECH_OPT_DECODING) ? values.string(SPEECH_OPT_DECODING) : recognizer_.decodings().front();
-        const int mode = recognizer_.modes().empty() ? 0 : recognizer_.mode(values.string(SPEECH_OPT_TRANSCRIPT_MODE));
-        const fastconformer::DecodeOn on = recognizer_.transducer() && values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? fastconformer::DecodeOn::Cpu
-                                                                                                                : fastconformer::DecodeOn::Device;
-        const auto progress = [&](double done) { return run.progress((2 + done) / 3); };
-        if (vocabulary) return with_keywords(*vocabulary, values, samples, projected, name, mode, on, progress, run);
-        const fastconformer::Decoding found = recognizer_.decoding(projected, name, on, progress, mode);
-        if (run.stopped()) return {};
-        const fastconformer::Detokenizer & detokenizer = recognizer_.detokenizer();
-        Recognized out;
-        out.text = recognizer_.text(found);
-        out.languages = recognizer_.languages(found);
-        const fastconformer::Decoding decoding = recognizer_.without_tags(found);
-        if (values.boolean(SPEECH_OPT_TIMESTAMPS)) {
-            const std::vector<std::string> texts = recognizer_.token_texts(found);
-            const std::vector<fastconformer::Span> spans = fastconformer::token_spans(decoding, detokenizer);
-            for (size_t i = 0; i < texts.size(); i++) {
-                out.tokens.push_back({recognizer_.audio_seconds(spans[i].start, samples.size()), recognizer_.audio_seconds(spans[i].end, samples.size()), texts[i]});
-            }
-            for (const fastconformer::Segment & s : recognizer_.segments(found)) {
-                out.segments.push_back({recognizer_.audio_seconds(s.span.start, samples.size()), recognizer_.audio_seconds(s.span.end, samples.size()), s.text});
-            }
-        }
+        Recognized out = recognized(found, samples.size(), values.boolean(SPEECH_OPT_TIMESTAMPS));
         run.progress(1);
         return out;
+    }
+
+    /**
+     * A stream of a model that streams, by the request's chunk or, for a model trained to stream as well, which takes no
+     * default chunk in a request, the file's fastconformer.unified.chunk. Haas-ASR's StreamGuard, which holds back the end
+     * of the text while a keyword may be starting, is not ported, so that keywords are refused.
+     */
+    std::unique_ptr<TranscriptionStream> start_transcription(const RequestValues & values) override {
+        if (vocabulary_of(values)) {
+            throw Error(Fault::Unsupported,
+                        "the option keywords applies only to a recognition of the whole audio, not to audio given a piece at a time; leave "
+                        "out keywords or run speech_transcribe()",
+                        speech_option_name(SPEECH_OPT_KEYWORDS));
+        }
+        const std::optional<fastconformer::StreamEncoding> encoding = encoding_of(values, true);
+        if (!encoding) throw std::logic_error("a FastConformer model that does not stream was given audio a piece at a time");
+        return std::make_unique<Transcription>(*this, *encoding, decoding_of(values), mode_of(values), on_of(values), voiceprint_of(values),
+                                               values.boolean(SPEECH_OPT_TIMESTAMPS));
     }
 
     void warm_up() override {
@@ -82,14 +88,20 @@ public:
         // default, a decoding there makes the CPU's copy of the decoding's tensors, which a model on a GPU makes when a
         // decoding first computes on the CPU.
         const std::vector<float> second((size_t) recognizer_.sample_rate(), 0.0f);
+        std::vector<fastconformer::DecodeOn> places{fastconformer::DecodeOn::Device};
+        if (recognizer_.transducer() && fastconformer::quantized_decoding(recognizer_.model())) places.push_back(fastconformer::DecodeOn::Cpu);
+        if (recognizer_.streaming()) {
+            for (const fastconformer::DecodeOn on : places) {
+                fastconformer::Stream stream(recognizer_, recognizer_.default_streaming(), recognizer_.decodings().front(), 0, on);
+                stream.push(second.data(), second.size());
+                stream.end();
+            }
+            return;
+        }
         int64_t frames = 0;
         const std::vector<float> features = recognizer_.features(second, frames);
-        const std::vector<float> projected = recognizer_.streaming() ? recognizer_.encode(features, frames, recognizer_.default_streaming())
-                                                                      : recognizer_.encode(features, frames);
-        recognizer_.decoding(projected, recognizer_.decodings().front(), fastconformer::DecodeOn::Device);
-        if (recognizer_.transducer() && fastconformer::quantized_decoding(recognizer_.model())) {
-            recognizer_.decoding(projected, recognizer_.decodings().front(), fastconformer::DecodeOn::Cpu);
-        }
+        const std::vector<float> projected = recognizer_.encode(features, frames);
+        for (const fastconformer::DecodeOn on : places) recognizer_.decoding(projected, recognizer_.decodings().front(), on);
     }
 
     bool computes_on_cpu() const override { return true; }
@@ -100,8 +112,93 @@ public:
     }
 
 private:
+    /** A stream whose settled text is the part of its tokens' text that no later token changes. */
+    class Transcription : public TranscriptionStream {
+    public:
+        Transcription(FastConformerEngine & engine, const fastconformer::StreamEncoding & encoding, const std::string & name, int mode,
+                      fastconformer::DecodeOn on, const std::vector<float> & voiceprint, bool timestamps)
+            : engine_(engine), stream_(engine.recognizer_, encoding, name, mode, on, voiceprint), timestamps_(timestamps) {}
+
+        void push(const float * samples, size_t n) override {
+            stream_.push(samples, n);
+            if (stream_.decoding().ids.size() == settled_tokens_) return;
+            settled_tokens_ = stream_.decoding().ids.size();
+            settle(engine_.recognizer_.settled_text(stream_.decoding()));
+        }
+
+        void end() override {
+            stream_.end();
+            recognized_ = engine_.recognized(stream_.decoding(), stream_.samples(), timestamps_);
+            settle(recognized_.text);
+        }
+
+        const std::string & text() const override { return text_; }
+        const Recognized & recognized() const override { return recognized_; }
+
+    private:
+        void settle(const std::string & text) {
+            if (text.compare(0, text_.size(), text_) != 0) throw std::logic_error("a stream's text changed what it had settled");
+            text_ = text;
+        }
+
+        FastConformerEngine & engine_;
+        fastconformer::Stream stream_;
+        bool timestamps_;
+        size_t settled_tokens_ = 0;
+        std::string text_;
+        Recognized recognized_;
+    };
+
     /** The voiceprint of a request without a voice, which follows no speaker. */
     inline static const std::vector<float> kNoVoiceprint;
+
+    const std::vector<float> & voiceprint_of(const RequestValues & values) const {
+        return values.has(SPEECH_OPT_VOICE) ? voices_.at(values.string(SPEECH_OPT_VOICE)) : kNoVoiceprint;
+    }
+
+    const std::string & decoding_of(const RequestValues & values) const {
+        return values.has(SPEECH_OPT_DECODING) ? values.string(SPEECH_OPT_DECODING) : recognizer_.decodings().front();
+    }
+
+    int mode_of(const RequestValues & values) const {
+        return recognizer_.modes().empty() ? 0 : recognizer_.mode(values.string(SPEECH_OPT_TRANSCRIPT_MODE));
+    }
+
+    fastconformer::DecodeOn on_of(const RequestValues & values) const {
+        return recognizer_.transducer() && values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? fastconformer::DecodeOn::Cpu : fastconformer::DecodeOn::Device;
+    }
+
+    /**
+     * What a request finds in its decoding of `samples` samples: the text, the languages, and with `timestamps` the
+     * tokens and the segments with their times.
+     */
+    Recognized recognized(const fastconformer::Decoding & found, size_t samples, bool timestamps) const {
+        Recognized out;
+        out.text = recognizer_.text(found);
+        out.languages = recognizer_.languages(found);
+        if (!timestamps) return out;
+        const fastconformer::Decoding decoding = recognizer_.without_tags(found);
+        const std::vector<std::string> texts = recognizer_.token_texts(found);
+        const std::vector<fastconformer::Span> spans = fastconformer::token_spans(decoding, recognizer_.detokenizer());
+        for (size_t i = 0; i < texts.size(); i++) {
+            out.tokens.push_back({recognizer_.audio_seconds(spans[i].start, samples), recognizer_.audio_seconds(spans[i].end, samples), texts[i]});
+        }
+        for (const fastconformer::Segment & s : recognizer_.segments(found)) {
+            out.segments.push_back({recognizer_.audio_seconds(s.span.start, samples), recognizer_.audio_seconds(s.span.end, samples), s.text});
+        }
+        return out;
+    }
+
+    /**
+     * How a request streams: a streaming model's chunk and prompt (streaming_of()), or the window of a model trained to
+     * stream as well (window_of()), whose chunk a stream of audio given a piece at a time (`pushed`) takes from the file
+     * where the request sets none; none for a request that recognizes the whole audio at once.
+     */
+    std::optional<fastconformer::StreamEncoding> encoding_of(const RequestValues & values, bool pushed) const {
+        if (const std::optional<fastconformer::Streaming> streaming = streaming_of(values)) return *streaming;
+        if (const std::optional<fastconformer::Window> window = window_of(values, pushed)) return *window;
+        return std::nullopt;
+    }
 
     /**
      * A streaming model's chunk and prompt for the request, or none for another model: the chunk of chunk_size_ms, one
@@ -123,22 +220,26 @@ private:
     }
 
     /**
-     * The window of a request that streams a model trained to stream as well, one that sets chunk_size_ms, in encoder
-     * frames: the chunk of chunk_size_ms, one of fastconformer.unified.chunks, the right context of right_context_ms,
-     * and the file's left context; or none for a request without chunk_size_ms, which takes no right_context_ms, and
-     * for another model. right_context_ms is a whole number of frames within the range the table holds.
+     * The window of a request that streams a model trained to stream as well, one that sets chunk_size_ms or gives its
+     * audio a piece at a time (`pushed`), in encoder frames: the chunk of chunk_size_ms, one of
+     * fastconformer.unified.chunks, or else the file's fastconformer.unified.chunk, the right context of
+     * right_context_ms, and the file's left context; or none for a request of the whole audio without chunk_size_ms,
+     * which takes no right_context_ms, and for another model. right_context_ms is a whole number of frames within the
+     * range the table holds.
      */
-    std::optional<fastconformer::Window> window_of(const RequestValues & values) const {
+    std::optional<fastconformer::Window> window_of(const RequestValues & values, bool pushed) const {
         if (!recognizer_.buffered()) return std::nullopt;
         const ModelFile & m = recognizer_.model();
-        if (!values.has(SPEECH_OPT_CHUNK_SIZE_MS)) {
+        if (!values.has(SPEECH_OPT_CHUNK_SIZE_MS) && !pushed) {
             if (values.given(SPEECH_OPT_RIGHT_CONTEXT_MS)) {
                 throw Error(Fault::InvalidArgument, "the option right_context_ms applies only to a stream; leave it out or give chunk_size_ms",
                             speech_option_name(SPEECH_OPT_RIGHT_CONTEXT_MS));
             }
             return std::nullopt;
         }
-        const int64_t chunk = values.integer(SPEECH_OPT_CHUNK_SIZE_MS), right = values.integer(SPEECH_OPT_RIGHT_CONTEXT_MS), frame = recognizer_.frame_ms();
+        const int64_t frame = recognizer_.frame_ms(), right = values.integer(SPEECH_OPT_RIGHT_CONTEXT_MS);
+        const int64_t chunk = values.has(SPEECH_OPT_CHUNK_SIZE_MS) ? values.integer(SPEECH_OPT_CHUNK_SIZE_MS)
+                                                                   : (int64_t) m.u32("fastconformer.unified.chunk") * frame;
         const std::vector<int32_t> chunks = m.i32_array("fastconformer.unified.chunks");
         if (chunk % frame != 0 || std::find(chunks.begin(), chunks.end(), (int32_t) (chunk / frame)) == chunks.end()) {
             std::string sizes;

@@ -190,6 +190,28 @@ struct Recognized {
 };
 
 /**
+ * A recognition of mono audio at the model's rate that arrives a piece at a time, with a request's options: the text
+ * settled so far, which only grows, each text a prefix of every later one, and, once the audio has ended, what
+ * transcribe() gives for the whole audio with the same options, whose text the last settled text is a prefix of.
+ */
+class TranscriptionStream {
+public:
+    virtual ~TranscriptionStream() = default;
+
+    /** Takes the next `n` samples. */
+    virtual void push(const float * samples, size_t n) = 0;
+
+    /** Ends the audio and recognizes the rest. */
+    virtual void end() = 0;
+
+    /** The text settled so far; once the audio has ended, the recognition's text. */
+    virtual const std::string & text() const = 0;
+
+    /** What the recognition found, once the audio has ended. */
+    virtual const Recognized & recognized() const = 0;
+};
+
+/**
  * A detection of mono audio at the model's rate that arrives a piece at a time, with a request's options: the regions
  * given so far, in seconds from the start and in order, each with an empty text, which never change once given, and,
  * once the audio has ended, are those detect() gives for the whole audio.
@@ -314,6 +336,13 @@ public:
      * family's rules ask of the request as a whole.
      */
     virtual Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run);
+
+    /**
+     * A recognition of audio that arrives a piece at a time, with the request's options, after checking what the family's
+     * rules ask of them, for a model that takes chunk_size_ms, which the C API has checked. It computes on the engine,
+     * which runs one of its calls at a time, and lives no longer.
+     */
+    virtual std::unique_ptr<TranscriptionStream> start_transcription(const RequestValues & values);
 
     /**
      * The regions of mono samples at the model's sample rate where someone speaks, in seconds from the start and in

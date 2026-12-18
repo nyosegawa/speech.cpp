@@ -63,6 +63,18 @@ Decoding Decoder::decode(const std::vector<float> &, ggml_backend_t, const Decod
     throw std::logic_error("this decoding boosts no words");
 }
 
+std::unique_ptr<DecodingStream> Decoder::start(ggml_backend_t, const Boost *) const {
+    throw std::logic_error("this decoding takes no frames a piece at a time");
+}
+
+Decoding Decoder::decode_whole(const std::vector<float> & projected, int hidden, ggml_backend_t backend, const DecodingProgress & progress,
+                               const Boost * boost) const {
+    const std::unique_ptr<DecodingStream> stream = start(backend, boost);
+    stream->push(projected.data(), projected.size() / (size_t) hidden, progress);
+    stream->end(progress);
+    return stream->decoding();
+}
+
 int first_argmax(const float * v, int n) {
     int best = 0;
     for (int i = 1; i < n; i++) {

@@ -284,6 +284,16 @@ speech_status timed_text(const speech_result * result, const std::vector<TimedTe
 
 }  // namespace
 
+void put_recognized(speech_result & result, Recognized found) {
+    result.text = std::move(found.text);
+    result.segments = std::move(found.segments);
+    result.tokens = std::move(found.tokens);
+    result.stop = found.stop;
+    result.languages = std::move(found.languages);
+    result.speakers = std::move(found.speakers);
+    result.untimed = std::move(found.untimed);
+}
+
 RequestValues run_values(const speech_request & request) {
     const FileInfo & file = *request.model->file;
     RequestValues values;
@@ -419,14 +429,7 @@ speech_status speech_transcribe(speech_request * request) {
     return guarded([&] {
         return hear(request, SPEECH_TASK_RECOGNITION, [&](const std::vector<float> & samples, const RequestValues & values, Run & run, speech_result & result) {
             Recognized found = request->model->engine->transcribe(samples, values, run);
-            if (run.stopped()) return;
-            result.text = std::move(found.text);
-            result.segments = std::move(found.segments);
-            result.tokens = std::move(found.tokens);
-            result.stop = found.stop;
-            result.languages = std::move(found.languages);
-            result.speakers = std::move(found.speakers);
-            result.untimed = std::move(found.untimed);
+            if (!run.stopped()) put_recognized(result, std::move(found));
         });
     });
 }

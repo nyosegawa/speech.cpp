@@ -12,9 +12,10 @@ text a live stream of a recording ends with, and `StreamSession` the same steps 
 and right contexts of 0, 1, 3, 7 and 13; Haas-ASR offers chunks of 1 and 2 frames and any right context between the
 least and the most trained. Its offline `transcribe()` writes another text for the same audio.
 
-speech.cpp has `chunk_size_ms` for Nemotron 3.5 ASR Streaming, a cache-aware model that always streams. Its C API
-recognizes a request's audio whole (`speech_transcribe()`); detection, diarization and enhancement have calls that take
-audio a piece at a time, recognition has none, and live transcription recognizes each utterance again as it grows.
+speech.cpp has `chunk_size_ms` for Nemotron 3.5 ASR Streaming, a cache-aware model that always streams. A request
+recognizes its audio whole (`speech_transcribe()`); audio that arrives a piece at a time takes calls of its own, as
+[a record of its own](a-recognition-model-that-takes-chunk_size_ms-takes-audio-a-piece-at-a-time-and-settles-a-text-that-only-grows-to-the-requests-text.md)
+says.
 
 ## Decision
 
@@ -45,10 +46,6 @@ The alternatives were turned down:
   every stream's latency in one unit.
 - A boolean `streaming` that switches to the checkpoint's window. A caller would set the chunk through a second option
   anyway, and `chunk_size_ms` alone says both that the request streams and how.
-- A call that takes a recognition's audio a piece at a time, as `StreamSession` does, is not taken in this decision.
-  The C API has no such call for any recognition model, and it is a change of the API of its own; each buffered step
-  depends only on the audio up to the end of its right context, so such a call could give the same steps the same
-  computation as the audio arrives.
 
 ## Consequences
 

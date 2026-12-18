@@ -23,7 +23,9 @@
  * speakers with a prompt among it, and runs a request it refused before its work again, reports and stops on progress,
  * and cancels a request from another thread while it runs, its result then without text or language. A model with focus
  * mode takes the voices of --voice NAME=FILE, each a voice file or a WAVE file, and recognizes the audio of each dump
- * of dump.py --speaker with the voice named after the dump's speaker; it refuses a voice file made with a loudness.
+ * of dump.py --speaker with the voice named after the dump's speaker; it refuses a voice file made with a loudness. A
+ * model that takes chunk_size_ms takes each dump's audio a piece at a time as well (speech-api-transcription-stream.c),
+ * and any other refuses a transcription of audio given so.
  */
 
 #include <stdlib.h>
@@ -708,6 +710,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         return 1;
     }
     const int timestamps = speech_model_info_takes(info, SPEECH_OPT_TIMESTAMPS);
+    // A model that takes chunk_size_ms takes its audio a piece at a time as well.
+    const int streams = speech_model_info_takes(info, SPEECH_OPT_CHUNK_SIZE_MS);
     const Asked plain = {timestamps, NULL, NULL, NULL, -1};
     const char * default_decoding = NULL;
     // The model's default of decode_on_cpu, or -1 for a model that does not take it.
@@ -815,6 +819,11 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         free(text);
         free(languages);
         free(want_languages);
+        // The same audio given a piece at a time, for a model that streams.
+        if (streams) {
+            const StreamAsked pushed = {timestamps, asked.language, asked.transcript_mode, asked.voice, asked.chunk_size_ms, asked.right_context_ms};
+            ok = check_transcription_stream(model, audio[d], n, rate, dumps[d], pushed) == 0 && ok;
+        }
         // The same audio with the dump's text as its draft, whose tokens the model checks against those it writes.
         if (speech_model_info_takes(info, SPEECH_OPT_DRAFT)) {
             Asked drafted = asked;
@@ -979,6 +988,9 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
     free(text);
     free(tripled);
     if (check_refusals(model, model_path, audio[shortest], n, rate) != 0) return 1;
+    if (streams ? check_transcription_stream_once(model, audio[shortest], n, rate) != 0 : check_transcription_refused(model, rate) != 0) {
+        return 1;
+    }
 
     // The text of the shortest audio with no option set, which the request after a cancelled one must give again: a
     // dump's own text may be that of a forced language or mode.

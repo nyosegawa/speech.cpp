@@ -3,9 +3,9 @@
 // the stream takes over the dump's audio, exactly; for the two steps the dump keeps, the features of the step's buffer
 // from the audio, then the encoder with the window placed on the buffer from the dump's own features; then the whole
 // stream from the dump's audio, its tokens and the frames they were emitted on exactly, and its text, decoded on the
-// CPU's copy of the tensors and, on a GPU, on the GPU. The dumps are those under <reference out dir>/<its general.name>/
-// that hold steps.npy, each decoded in the transcript mode its meta.json names and following the speaker of its
-// voiceprint.npy in focus mode where it has one.
+// CPU's copy of the tensors and, on a GPU, on the GPU, each step's frames as the step gives them. The dumps are those
+// under <reference out dir>/<its general.name>/ that hold steps.npy, each decoded in the transcript mode its meta.json
+// names and following the speaker of its voiceprint.npy in focus mode where it has one.
 //
 // usage: fastconformer-buffered-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
@@ -21,6 +21,7 @@
 #include "fastconformer/buffered.h"
 #include "fastconformer/layout.h"
 #include "fastconformer/recognizer.h"
+#include "fastconformer/stream.h"
 #include "json-reader.h"
 #include "npy.h"
 #include "reference-dumps.h"
@@ -169,9 +170,11 @@ int main(int argc, char ** argv) {
                 const std::vector<int32_t> want_frames32 = read_npy((d / "token_frames.npy").u8string()).i32;
                 const std::vector<int64_t> want_frames(want_frames32.begin(), want_frames32.end());
                 const std::string want_text = dump_text(d / "text.txt");
-                const std::vector<float> projected = recognizer.encode_buffered(audio.f32, window, voiceprint);
                 for (const DecodeOn on : places) {
-                    const Decoding decoding = recognizer.decoding(projected, recognizer.decodings().front(), on, {}, mode);
+                    Stream stream(recognizer, window, recognizer.decodings().front(), mode, on, voiceprint);
+                    stream.push(audio.f32.data(), audio.f32.size());
+                    stream.end();
+                    const Decoding & decoding = stream.decoding();
                     const std::string text = recognizer.text(decoding);
                     const bool ids = decoding.ids == want_ids, frames = decoding.frames == want_frames, texts = text == want_text;
                     std::printf("  stream decoded on the %s: ids %s, frames %s, text %s\n", on == DecodeOn::Cpu ? "cpu" : "device", ids ? "equal" : "DIFFER",

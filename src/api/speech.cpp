@@ -225,6 +225,10 @@ Recognized Engine::transcribe(const std::vector<float> &, const RequestValues &,
     throw std::logic_error("the family's engine does not recognize speech, though the table of families says it does");
 }
 
+std::unique_ptr<TranscriptionStream> Engine::start_transcription(const RequestValues &) {
+    throw std::logic_error("the family's engine takes no audio a piece at a time, though its model takes chunk_size_ms");
+}
+
 std::vector<TimedText> Engine::detect(const std::vector<float> &, const RequestValues &, Run &) {
     throw std::logic_error("the family's engine does not detect speech, though the table of families says it does");
 }

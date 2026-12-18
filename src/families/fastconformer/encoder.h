@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -84,11 +85,12 @@ public:
                         const std::vector<float> & voiceprint = {}, const PlacedWindow * window = nullptr) const;
 
     /**
-     * A streaming encoder's output for one chunk of `features` ([frames, mels] row-major) as `chunk` cuts it, its
-     * attention and convolutions reading `caches` and writing the chunk's rows into them, [d_model, frames of the chunk].
+     * A streaming encoder's output for one chunk of a stream's features as `chunk` cuts it, its attention and
+     * convolutions reading `caches` and writing the chunk's rows into them, [d_model, frames of the chunk]. `features`
+     * holds the stream's frames from frame `first` on, [frames, mels] row-major, the frames the chunk repeats among them.
      * The graph is computed before the next chunk's is built, which reads what it writes.
      */
-    ggml_tensor * build_chunk(Graph & g, const std::vector<float> & features, const ChunkInput & chunk, EncoderCaches & caches,
+    ggml_tensor * build_chunk(Graph & g, const std::vector<float> & features, int64_t first, const ChunkInput & chunk, EncoderCaches & caches,
                               EncoderStages * stages = nullptr) const;
 
     /**
@@ -98,6 +100,13 @@ public:
      * buffer stops before.
      */
     std::vector<ChunkInput> chunks(int64_t frames, int chunk_frames) const;
+
+    /**
+     * The chunk of chunks() that starts at frame `at` of a stream of which `frames` frames of features are known, all of
+     * them where `ended` says so; none after the last chunk, and, until the features have ended, while the chunk's
+     * frames have not all come, since the last chunk may take fewer.
+     */
+    std::optional<ChunkInput> chunk_at(int64_t at, int64_t frames, int chunk_frames, bool ended) const;
 
     /** Caches for a stream of this encoder. */
     std::unique_ptr<EncoderCaches> caches() const;

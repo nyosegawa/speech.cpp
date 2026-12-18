@@ -570,7 +570,8 @@ typedef enum speech_option {
      * accurate and waits longer for its words. A model trained both to recognize whole audio and to stream
      * (Haas-ja-v1.5) has no default: it recognizes the whole audio at once, and a request that sets the option streams
      * the audio instead, a chunk at a time with right_context_ms after it, and gives the text a live stream of the same
-     * audio ends with. Added in 4.4.
+     * audio ends with; a transcription of audio given a piece at a time (speech_transcription_start()) streams it in its
+     * checkpoint's 160 ms where the request sets none. Added in 4.4.
      */
     SPEECH_OPT_CHUNK_SIZE_MS = 76,
     /**
@@ -630,7 +631,7 @@ typedef enum speech_option {
      * which the stream waits for before it decodes the chunk and every frame of the chunk sees, a multiple of the
      * model's frame within the range it was trained on; a stream's words come chunk_size_ms plus right_context_ms after
      * they are spoken, and a longer right context is more accurate. Setting it without chunk_size_ms is refused when the
-     * request runs. Added in 4.8.
+     * request runs, but for a transcription of audio given a piece at a time, which always streams. Added in 4.8.
      */
     SPEECH_OPT_RIGHT_CONTEXT_MS = 86
 } speech_option;
@@ -1172,6 +1173,9 @@ SPEECH_API speech_status speech_voice_make_from(const char * model_path, const s
  */
 typedef struct speech_request speech_request;
 
+/** What a request or a transcription did, owned by it. */
+typedef struct speech_result speech_result;
+
 /** A request for `model`, with no input and no option set, freed with speech_request_free() before the model. */
 SPEECH_API speech_status speech_request_new(speech_model * model, speech_request ** request);
 
@@ -1289,6 +1293,70 @@ SPEECH_API speech_status speech_diarize(speech_request * request);
  * SPEECH_ERROR_UNSUPPORTED. Added in 4.1.
  */
 SPEECH_API speech_status speech_enhance(speech_request * request, speech_audio_callback on_audio, void * user_data);
+
+/*
+ * Recognitions of audio that arrives a piece at a time, as from a microphone, for a recognition model that streams, one
+ * that takes chunk_size_ms (speech_model_info_takes()): Nemotron 3.5 ASR Streaming and Haas-ja-v1.5. The model computes
+ * each chunk of audio once it and the audio the chunk waits for have arrived, and its decoding writes tokens that
+ * nothing after them changes, so that the text settled so far only grows. Once the audio has ended, the result is the
+ * one speech_transcribe() gives for all of it with the same options and with chunk_size_ms set to the chunk the
+ * transcription streamed with, byte for byte, however it was cut into pieces. A transcription is used by one thread at
+ * a time. Added in 4.8.
+ */
+typedef struct speech_transcription speech_transcription;
+
+/**
+ * Starts a recognition of audio at `sample_rate` Hz, which speech_transcription_push() gives, with the options of
+ * `request`, checked as speech_transcribe() checks them and copied; the request is left as it was. It streams in the
+ * request's chunk_size_ms or else in the model's: Nemotron 3.5 ASR Streaming's default, and for Haas-ja-v1.5, whose
+ * request has no default chunk, the chunk of its checkpoint's streaming window, 160 ms, with right_context_ms.
+ * Haas-ja-v1.5's keywords are SPEECH_ERROR_UNSUPPORTED naming "keywords": its custom vocabulary applies to a
+ * recognition of the whole audio alone. A request that has audio is SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as
+ * its audio would go unused, and so is a rate that speech_request_set_audio() refuses. A recognition model that does not
+ * take chunk_size_ms, and a model of another task, are SPEECH_ERROR_UNSUPPORTED. On success `*transcription` is a
+ * transcription that speech_transcription_free() frees before the model. Added in 4.8.
+ */
+SPEECH_API speech_status speech_transcription_start(const speech_request * request, int sample_rate, speech_transcription ** transcription);
+
+/** Frees a transcription. NULL is ignored. Added in 4.8. */
+SPEECH_API void speech_transcription_free(speech_transcription * transcription);
+
+/**
+ * Gives the transcription the next `n_samples` mono samples, nominally within [-1, 1], at its rate, copied; none at all
+ * is allowed, and `samples` may then be NULL. The samples are resampled to the model's rate, which holds back a few
+ * milliseconds as a detection's push does. The model computes each chunk once its audio has arrived, Haas-ja-v1.5's
+ * once its right_context_ms as well and one sample more, and decodes it, on the model's device while the model does
+ * nothing else, so that the pushes of transcriptions on one model and the model's requests wait for each other; the
+ * settled text (speech_transcription_text()) then holds the tokens decoded. A transcription that has ended, or whose
+ * push or end failed, takes no more audio: SPEECH_ERROR_INVALID_ARGUMENT. Added in 4.8.
+ */
+SPEECH_API speech_status speech_transcription_push(speech_transcription * transcription, const float * samples, size_t n_samples);
+
+/**
+ * Ends the audio: the samples held back are resampled, the model computes the chunks left, and the result
+ * (speech_transcription_result()) holds the recognition of all of the audio pushed. Audio too short for the model's
+ * frontend, none at all among it, is refused with SPEECH_ERROR_OUT_OF_RANGE naming "audio", as speech_transcribe()
+ * refuses it. A transcription that has ended, or whose push failed, is SPEECH_ERROR_INVALID_ARGUMENT. Added in 4.8.
+ */
+SPEECH_API speech_status speech_transcription_end(speech_transcription * transcription);
+
+/**
+ * The text settled so far, UTF-8: that of the tokens decoded, less an end that a later token may still change, as a
+ * byte of a character not yet whole or a space that a punctuation mark after it removes. Each text is a prefix, byte for
+ * byte, of every later one and of the result's text, which it is once the audio has ended. It trails the audio pushed
+ * by the chunk under way and, for Haas-ja-v1.5, its right_context_ms. The string is owned by the transcription and lives
+ * until the next speech_transcription_push(), speech_transcription_end() or speech_transcription_free() of it. NULL for
+ * a NULL transcription. Added in 4.8.
+ */
+SPEECH_API const char * speech_transcription_text(const speech_transcription * transcription);
+
+/**
+ * The result of a transcription that has ended, as speech_request_result() gives a recognition's: its text, its tokens
+ * and segments with their times where the request set timestamps, and its languages, those of speech_transcribe() for the
+ * same audio and options. NULL before speech_transcription_end() has succeeded. It lives until
+ * speech_transcription_free(). Added in 4.8.
+ */
+SPEECH_API const speech_result * speech_transcription_result(const speech_transcription * transcription);
 
 /*
  * Detections of audio that arrives a piece at a time, as from a microphone, for a detection model: the regions where
@@ -1545,8 +1613,6 @@ typedef enum speech_stop {
  */
 SPEECH_API const char * speech_stop_name(speech_stop stop);
 
-/** What a request did, owned by the request. */
-typedef struct speech_result speech_result;
 
 /**
  * The result of a request that returned SPEECH_OK or SPEECH_CANCELLED, or NULL before the request has run and after

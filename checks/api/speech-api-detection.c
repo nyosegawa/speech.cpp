@@ -166,6 +166,7 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     ok &= expect(speech_request_set_text(r, "明日の東京は晴れです。"), SPEECH_ERROR_UNSUPPORTED, "text", "a text for a detection");
     ok &= expect(speech_synthesize(r, ignore_audio, NULL), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_synthesize() of a detection model");
     ok &= expect(speech_transcribe(r), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_transcribe() of a detection model");
+    ok &= check_transcription_refused(model, rate) == 0;
     ok &= expect(speech_diarize(r), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_diarize() of a detection model");
     speech_diarization * diarization = NULL;
     ok &= expect(speech_diarization_start(r, rate, &diarization), SPEECH_ERROR_UNSUPPORTED, NULL, "a diarization of a detection model") &&

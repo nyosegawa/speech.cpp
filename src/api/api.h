@@ -154,6 +154,9 @@ struct speech_request {
  */
 RequestValues run_values(const speech_request & request);
 
+/** Puts what a recognition found into a result. */
+void put_recognized(speech_result & result, Recognized found);
+
 /** A refusal of the C API itself: its status, its message, and the input it concerns, or none. */
 class ApiError : public std::runtime_error {
 public:

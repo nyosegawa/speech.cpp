@@ -36,6 +36,10 @@ The models compute the audio a chunk at a time, as NeMo's cache-aware streaming 
 the same chunk. Each frame of 80 ms sees the 4.48 s before its chunk and the frames of its chunk after it. A request is
 recognized whole, however long, in a time that grows with its length and a memory that does not.
 
+A program can give the audio a piece at a time through the C API ([c-api.md](../c-api.md#transcriptions)). Each chunk
+is computed once its audio has arrived, and its words are written then and never change; once the audio ends, the text
+is the one a request of the whole audio gives.
+
 ## Languages
 
 `language` tells the model its language:

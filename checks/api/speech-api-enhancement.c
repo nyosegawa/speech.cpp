@@ -157,6 +157,7 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     ok &= expect(speech_request_set_text(r, "明日の東京は晴れです。"), SPEECH_ERROR_UNSUPPORTED, "text", "a text for an enhancement");
     ok &= expect(speech_synthesize(r, collect, &audio), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_synthesize() of an enhancement model");
     ok &= expect(speech_transcribe(r), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_transcribe() of an enhancement model");
+    ok &= check_transcription_refused(model, rate) == 0;
     ok &= expect(speech_detect(r), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_detect() of an enhancement model");
     ok &= expect(speech_diarize(r), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_diarize() of an enhancement model");
     speech_detection * detection = NULL;

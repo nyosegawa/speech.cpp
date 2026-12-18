@@ -9,6 +9,7 @@
 #include "language.h"
 #include "layout.h"
 #include "log.h"
+#include "stream.h"
 
 namespace fastconformer {
 
@@ -104,53 +105,10 @@ std::vector<float> Recognizer::encode(const std::vector<float> & features, int64
     return Graph::read(out);
 }
 
-std::vector<float> Recognizer::encode(const std::vector<float> & features, int64_t frames, const Streaming & streaming) {
-    if (!caches_) caches_ = encoder_.caches();
-    caches_->reset();
-    std::vector<float> out, rows;
-    for (const ChunkInput & chunk : encoder_.chunks(frames, streaming.chunk_frames)) {
-        Graph g;
-        ggml_tensor * encoded = encoder_.build_chunk(g, features, chunk, *caches_);
-        ggml_tensor * projected = project(g.ctx(), encoder_.prompt(g.ctx(), encoded, streaming.prompt));
-        g.output(projected);
-        g.compute(backend_, allocr_);
-        Graph::read(projected, rows);
-        out.insert(out.end(), rows.begin(), rows.end());
-    }
-    return out;
-}
-
-std::vector<float> Recognizer::encode_buffered(const std::vector<float> & samples, const Window & window, const std::vector<float> & voiceprint,
-                                               const DecodingProgress & progress) {
-    const size_t frame = (size_t) frontend_.hop_length() * (size_t) encoder_.subsampling_factor();
-    // The first step's buffer holds the whole audio up to its chunk and right context, so that audio too short for the
-    // frontend is refused before any step reports its progress and the request can be fixed and run again.
-    frontend_.check_length(samples.size());
-    const std::vector<BufferStep> steps = buffer_steps(samples.size(), window, frame);
-    std::vector<float> out, rows;
-    for (size_t i = 0; i < steps.size(); i++) {
-        if (progress && !progress((double) i / (double) steps.size())) return {};
-        const BufferStep & step = steps[i];
-        const std::vector<float> audio(samples.begin() + (ptrdiff_t) step.start, samples.begin() + (ptrdiff_t) (step.start + step.valid));
-        const int64_t frames = frontend_.frames(audio.size());
-        // calc_length() of no frames is none, where the C++ formula's division rounds toward zero.
-        const int64_t t = frames > 0 ? encoder_.subsampled_frames(frames) : 0;
-        // NeMo's last step decodes what its encoder gives after the left context, which may be nothing.
-        const int64_t decoded = step.last ? t - step.offset : window.chunk;
-        if (decoded <= 0) continue;
-        if (step.offset + decoded > t) throw std::logic_error("a buffered step decodes frames its buffer does not give");
-        Graph g;
-        const PlacedWindow placed{window, step.offset};
-        ggml_tensor * encoded = encoder_.build(g, frontend_.features(audio), frames, nullptr, voiceprint, &placed);
-        encoded = ggml_view_2d(g.ctx(), encoded, encoded->ne[0], decoded, encoded->nb[1], (size_t) step.offset * encoded->nb[1]);
-        ggml_tensor * projected = project(g.ctx(), encoded);
-        g.output(projected);
-        g.compute(backend_, allocr_);
-        Graph::read(projected, rows);
-        out.insert(out.end(), rows.begin(), rows.end());
-    }
-    if (progress && !progress(1.0)) return {};
-    return out;
+void Recognizer::compute(Graph & g, ggml_tensor * out, std::vector<float> & rows) {
+    g.output(out);
+    g.compute(backend_, allocr_);
+    Graph::read(out, rows);
 }
 
 std::vector<float> with_edge_silence(const std::vector<float> & samples, size_t edge) {
@@ -225,18 +183,45 @@ int Recognizer::prompt(const std::string & language) const {
                 "language");
 }
 
+namespace {
+
+/**
+ * Whether the `n` bytes of `text` from `i` on match the first `n` characters of a language tag "<ll-RR>", the pattern
+ * of strip_lang_tags: two lowercase ASCII letters, a hyphen and two uppercase ones within angle brackets.
+ */
+bool tag_prefix_at(const std::string & text, size_t i, size_t n) {
+    static const char kShape[] = "<ll-UU>";
+    if (i + n > text.size()) return false;
+    for (size_t k = 0; k < n; k++) {
+        const unsigned char c = (unsigned char) text[i + k];
+        const char shape = kShape[k];
+        const bool ok = shape == 'l' ? c < 0x80 && std::islower(c) : shape == 'U' ? c < 0x80 && std::isupper(c) : c == (unsigned char) shape;
+        if (!ok) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 std::string Recognizer::text(const Decoding & decoding) const {
-    std::string text = detokenizer_.text(decoding.ids);
+    const std::string text = detokenizer_.text(decoding.ids);
+    return tags_.empty() ? text : untagged(text);
+}
+
+std::string Recognizer::settled_text(const Decoding & decoding) const {
+    std::string text = detokenizer_.settled_text(decoding.ids);
     if (tags_.empty()) return text;
+    // An end that begins a tag, which untagged() keeps until the tag's last character comes.
+    const size_t open = text.rfind('<');
+    if (open != std::string::npos && text.size() - open < 7 && tag_prefix_at(text, open, text.size() - open)) text.erase(open);
+    return untagged(text);
+}
+
+std::string Recognizer::untagged(const std::string & text) const {
     // strip_lang_tags: re.sub(r"\s*<[a-z]{2}-[A-Z]{2}>", "", text).strip(), whose whitespace is the spaces a text of
     // these pieces holds.
     const auto space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
-    const auto tag_at = [&](size_t i) {
-        return i + 7 <= text.size() && text[i] == '<' && std::islower((unsigned char) text[i + 1]) && std::islower((unsigned char) text[i + 2]) &&
-               text[i + 3] == '-' && std::isupper((unsigned char) text[i + 4]) && std::isupper((unsigned char) text[i + 5]) && text[i + 6] == '>' &&
-               (unsigned char) text[i + 1] < 0x80 && (unsigned char) text[i + 2] < 0x80 && (unsigned char) text[i + 4] < 0x80 &&
-               (unsigned char) text[i + 5] < 0x80;
-    };
+    const auto tag_at = [&](size_t i) { return tag_prefix_at(text, i, 7); };
     std::string out;
     for (size_t i = 0; i < text.size();) {
         if (tag_at(i)) {
@@ -309,10 +294,17 @@ std::vector<std::string> Recognizer::languages(const Decoding & decoding) const 
 
 Transcript Recognizer::recognize(const std::vector<float> & samples, const std::string & name, DecodeOn on, int mode,
                                  const std::vector<float> & voiceprint) {
-    int64_t frames = 0;
-    const std::vector<float> features = this->features(samples, frames);
     Transcript t;
-    t.decoding = decoding(streaming() ? encode(features, frames, default_streaming()) : encode(features, frames, voiceprint), name, on, {}, mode);
+    if (streaming()) {
+        Stream stream(*this, default_streaming(), name, mode, on);
+        stream.push(samples.data(), samples.size());
+        stream.end();
+        t.decoding = stream.decoding();
+    } else {
+        int64_t frames = 0;
+        const std::vector<float> features = this->features(samples, frames);
+        t.decoding = decoding(encode(features, frames, voiceprint), name, on, {}, mode);
+    }
     t.text = text(t.decoding);
     return t;
 }
@@ -327,6 +319,12 @@ Decoding Recognizer::decoding(const std::vector<float> & projected, const std::s
     if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name, mode).decode(projected, backend_, progress);
     OnCpu & copy = cpu();
     return copy.transducer.decoder(name, mode).decode(projected, copy.backend.get(), progress);
+}
+
+std::unique_ptr<DecodingStream> Recognizer::start_decoding(const std::string & name, DecodeOn on, int mode) {
+    if (on == DecodeOn::Device || on_cpu_ || !device_) return decoder(name, mode).start(backend_);
+    OnCpu & copy = cpu();
+    return copy.transducer.decoder(name, mode).start(copy.backend.get());
 }
 
 Decoding Recognizer::decoding(const std::vector<float> & projected, const std::string & name, DecodeOn on,

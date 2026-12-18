@@ -118,16 +118,19 @@ int64_t Encoder::subsampled_frames(int64_t frames) const {
 }
 
 std::vector<ChunkInput> Encoder::chunks(int64_t frames, int chunk_frames) const {
-    const int64_t factor = subsampling_factor();
     std::vector<ChunkInput> out;
-    for (int64_t at = 0; at < frames;) {
-        const bool first = at == 0;
-        const int64_t fresh = std::min<int64_t>(first ? 1 + factor * (chunk_frames - 1) : factor * chunk_frames, frames - at);
-        if (!first && fresh < factor) break;
-        out.push_back({at, first ? 0 : pre_encode_frames_, fresh, first ? 0 : drop_frames_});
-        at += fresh;
-    }
+    for (int64_t at = 0; const std::optional<ChunkInput> chunk = chunk_at(at, frames, chunk_frames, true); at += chunk->fresh) out.push_back(*chunk);
     return out;
+}
+
+std::optional<ChunkInput> Encoder::chunk_at(int64_t at, int64_t frames, int chunk_frames, bool ended) const {
+    const int64_t factor = subsampling_factor();
+    const bool first = at == 0;
+    const int64_t whole = first ? 1 + factor * (chunk_frames - 1) : factor * chunk_frames;
+    if (!ended && at + whole > frames) return std::nullopt;
+    const int64_t fresh = std::min(whole, frames - at);
+    if (fresh <= 0 || (!first && fresh < factor)) return std::nullopt;
+    return ChunkInput{at, first ? 0 : pre_encode_frames_, fresh, first ? 0 : drop_frames_};
 }
 
 std::unique_ptr<EncoderCaches> Encoder::caches() const {
@@ -502,14 +505,15 @@ ggml_tensor * Encoder::film(ggml_context * ctx, ggml_tensor * x, ggml_tensor * v
     return ggml_add(ctx, ggml_add(ctx, x, ggml_mul(ctx, x, gamma)), beta);
 }
 
-ggml_tensor * Encoder::build_chunk(Graph & g, const std::vector<float> & features, const ChunkInput & chunk, EncoderCaches & caches,
+ggml_tensor * Encoder::build_chunk(Graph & g, const std::vector<float> & features, int64_t first, const ChunkInput & chunk, EncoderCaches & caches,
                                    EncoderStages * stages) const {
     ggml_context * ctx = g.ctx();
     const int64_t frames = chunk.cached + chunk.fresh;
+    if (chunk.start - chunk.cached < first && first > 0) throw std::logic_error("a chunk repeats features the stream no longer holds");
     std::vector<float> input((size_t) (frames * mels_), 0.0f);
     for (int64_t f = 0; f < frames; f++) {
         const int64_t source = chunk.start - chunk.cached + f;
-        if (source >= 0) std::copy_n(&features[(size_t) (source * mels_)], mels_, &input[(size_t) (f * mels_)]);
+        if (source >= 0) std::copy_n(&features[(size_t) ((source - first) * mels_)], mels_, &input[(size_t) (f * mels_)]);
     }
     ggml_tensor * x = subsample(g, input, frames);
     x = ggml_view_2d(ctx, x, d_model_, x->ne[1] - chunk.drop, x->nb[1], (size_t) chunk.drop * x->nb[1]);

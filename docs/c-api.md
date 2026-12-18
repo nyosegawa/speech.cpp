@@ -61,6 +61,24 @@ if (check(speech_model_load("parakeet-tdt_ctc-0.6B-ja-F16.gguf", NULL, &model)) 
 }
 ```
 
+The text of speech while it arrives, as from a microphone, with a model that streams, in pieces of any size at any rate:
+
+```c
+speech_transcription * transcription = NULL;
+if (check(speech_model_load("nemotron-3.5-asr-streaming-0.6B-Q8_0.gguf", NULL, &model)) &&
+    check(speech_request_new(model, &request)) &&
+    check(speech_transcription_start(request, 48000, &transcription))) {
+    while (next_piece(&samples, &n_samples)) {  /* the caller's audio, at 48 kHz */
+        check(speech_transcription_push(transcription, samples, n_samples));
+        printf("%s\n", speech_transcription_text(transcription));  /* the text so far, which only grows */
+    }
+    if (check(speech_transcription_end(transcription))) {
+        printf("%s\n", speech_result_text(speech_transcription_result(transcription)));
+    }
+}
+speech_transcription_free(transcription);
+```
+
 The regions of a recording where someone speaks, each a segment with an empty text, of 10 s at most:
 
 ```c
@@ -173,6 +191,10 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
 - **Progress and cancelling.** `speech_request_set_progress()` gives a callback that hears how far a request has come
   while it passes no audio. `speech_request_cancel()` stops a request, from any thread, at the next audio, step or
   stage; a request cancelled before it runs returns at once. A cancelled request returns `SPEECH_CANCELLED`.
+- **Transcriptions of audio that arrives.** `speech_transcription_start()` starts a recognition with a request's
+  options and the rate of the audio to come, for a model that streams; `speech_transcription_push()` gives it samples,
+  `speech_transcription_end()` ends the audio, `speech_transcription_text()` reads the text settled so far and
+  `speech_transcription_result()` the result once it has ended ([below](#transcriptions)).
 - **Detections of audio that arrives.** `speech_detection_start()` starts a detection with a request's options and the
   rate of the audio to come; `speech_detection_push()` gives it samples, `speech_detection_end()` ends the audio, and
   `speech_detection_region_count()`, `speech_detection_region()`, `speech_detection_speaking()` and
@@ -226,6 +248,32 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
 - Audio that comes out not finite, as from extreme option values, is never passed on: the request ends with
   `out_of_range` naming no option.
 - Nothing is cut short or moved to another device without the caller asking.
+
+## Transcriptions
+
+A transcription recognizes audio that arrives a piece at a time, with a model that streams: one that takes
+`chunk_size_ms` (`speech_model_info_takes()`), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md) and
+[Haas-ja-v1.5](models/haas.md#streaming). Any other model is `unsupported`.
+
+- **The result is `speech_transcribe()`'s.** Once the audio has ended, `speech_transcription_result()` gives what
+  `speech_transcribe()` gives for all of it with the same options and `chunk_size_ms` set to the chunk the transcription
+  streamed in: the text, the languages, and the tokens and segments with their times where the request set
+  `timestamps`, byte for byte, however the audio was cut into pieces.
+- **The chunk.** The request's `chunk_size_ms`, or else the model's: Nemotron 3.5 ASR Streaming's default, and for
+  Haas-ja-v1.5, whose requests have no default chunk, 160 ms, with `right_context_ms` (640 ms by default).
+- **The text only grows.** `speech_transcription_text()` gives the text of the tokens decoded so far, which no later
+  audio changes: each text is a prefix, byte for byte, of every later one and of the result's. It holds back only an
+  end that the next token may still change, such as a space before a punctuation mark to come. A token's text comes
+  once its chunk has been computed: the chunk under way and, for Haas-ja-v1.5, its right context after the token's
+  audio, and the time the chunk takes to compute.
+- **Any rate.** The audio is resampled to the model's rate as a detection's is.
+- **Refusals.** A request with audio of its own, and a rate `speech_request_set_audio()` refuses, are
+  `invalid_argument` with the option `audio`. Haas-ja-v1.5's `keywords` are `unsupported`: the custom vocabulary applies
+  to a recognition of the whole audio alone. Audio too short for the model, none at all among it, is refused at the end
+  with `out_of_range`, option `audio`, as `speech_transcribe()` refuses it. A push after the end, or after a push or end
+  that failed, is `invalid_argument`.
+- **Threads.** A transcription is used by one thread at a time. A push computes while the model does nothing else, so
+  the pushes of several transcriptions on one model and its requests wait for each other.
 
 ## Detections
 
@@ -390,21 +438,23 @@ it concerns (an option's name, `text`, `audio`, `device`, `threads`, `name`, `pa
 
 - **Ownership.** Every object the library returns is freed only through the function named for it. Every string it
   returns lives as long as the object it was read from: an information's until `speech_model_info_free()`, a result's
-  until `speech_request_free()`, the version, a device's and a name's (`speech_option_name()`, `speech_status_name()`,
+  until `speech_request_free()` or `speech_transcription_free()`, a transcription's text until its next push, end or
+  free, the version, a device's and a name's (`speech_option_name()`, `speech_status_name()`,
   `speech_stop_name()`) as long as the process, and the error message until the next call on the thread. Nothing the
   caller passes is kept after the call.
-- **Freeing before the process ends.** Free every request and detection, then every model, before the program returns
+- **Freeing before the process ends.** Free every request, transcription and detection, then every model, before the program returns
   from `main()` or calls `exit()`. On Metal, a process that ends with a model
   still loaded aborts as it ends (exit status 134, `GGML_ASSERT([rsets->data count] == 0)`), after its work is done. A
   binding frees its models when the program shuts down, such as from Python's `atexit`, not only when they are
   collected.
 - **Threads.** A model serves one request at a time; requests that several threads run on the same model wait for each
-  other and for the pushes of its detections. A request is used by one thread at a time, but `speech_request_cancel()`
-  may be called from any thread; a detection is used by one thread at a time. Information never changes once made and
+  other and for the pushes of its transcriptions and detections. A request is used by one thread at a time, but
+  `speech_request_cancel()` may be called from any thread; a transcription or a detection is used by one thread at a
+  time. Information never changes once made and
   may be read from any thread. Separate models are independent.
 - **Versions.** `speech_version()` gives the release the library was built from (`"0.19.0"`). `SPEECH_API_VERSION_MAJOR`
   and `SPEECH_API_VERSION_MINOR`, and `speech_api_version_major()` and `speech_api_version_minor()` for a caller that
-  loads the library at run time, give the API's version, 4.5. The major rises when a declaration changes in a way an
+  loads the library at run time, give the API's version, 4.8. The major rises when a declaration changes in a way an
   existing caller notices, and the minor when a function, an option or an enum value is added; the header says the
   version that added each. A program built against M.m runs against a library of the same major version and a minor
   version of m or more. The shared library's SOVERSION is the major version (`libspeech.4.dylib`, `libspeech.so.4`).

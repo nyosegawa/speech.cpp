@@ -13,10 +13,10 @@
  * cancels a request from another thread and one before it runs, and runs requests from two threads at once.
  * Irodori-TTS's own checks are in speech-api-irodori.c.
  *
- * With a recognition model (transcribe), speech-api-recognition.c, which takes F32 or F16 weights only, with a
- * detection model (detect), speech-api-detection.c and speech-api-detection-stream.c, and with a diarization model
- * (diarize), speech-api-diarization.c, with an enhancement model (enhance), speech-api-enhancement.c, and with a
- * dialogue model (dialogue), speech-api-dialogue.c.
+ * With a recognition model (transcribe), speech-api-recognition.c, which takes F32 or F16 weights only, and for one that
+ * streams speech-api-transcription-stream.c, with a detection model (detect), speech-api-detection.c and
+ * speech-api-detection-stream.c, and with a diarization model (diarize), speech-api-diarization.c, with an enhancement
+ * model (enhance), speech-api-enhancement.c, and with a dialogue model (dialogue), speech-api-dialogue.c.
  *
  * With --make-drama3-voice, Drama 3's voice files of a recording and its transcript, of them put together as two
  * speakers, and the ones refused (speech-api-drama3.c), then refuses the recording added alone and speaks both voices.
@@ -505,6 +505,7 @@ static int check_model(speech_model * model, const char * model_path, const char
         ok &= expect(speech_request_set_audio(r, audio.samples, audio.n, rate), SPEECH_ERROR_UNSUPPORTED, "audio", "audio for a synthesis");
     }
     ok &= expect(speech_transcribe(r), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_transcribe() of a synthesis model");
+    ok &= check_transcription_refused(model, rate) == 0;
     ok &= expect(speech_detect(r), SPEECH_ERROR_UNSUPPORTED, NULL, "speech_detect() of a synthesis model");
     speech_detection * detection = NULL;
     ok &= expect(speech_detection_start(r, rate, &detection), SPEECH_ERROR_UNSUPPORTED, NULL, "a detection of a synthesis model") &&

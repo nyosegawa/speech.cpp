@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "decoder.h"
@@ -24,16 +25,24 @@ namespace fastconformer {
  * last token and the joint at a run of frames from the current one, and the host takes the first frame whose label
  * is a token: one graph per token where the beam search takes one per step of its search. A run of only blanks is
  * followed by a run twice as long, so that silence takes few graphs.
+ *
+ * A run reaches no further than the frames given (start()), so that frames given a piece at a time are decoded as they
+ * come, a run cut at the last frame given. A streaming model's encoder gives its frames chunk by chunk, and its
+ * decoding takes them so, whether its audio comes whole or a piece at a time: its runs, and with them the sizes of the
+ * graphs whose rounding may decide a near tie, are the same either way.
  */
 class RnntGreedyDecoder : public Decoder {
 public:
     RnntGreedyDecoder(const ModelFile & m, const PredictionNetwork & prediction, const Joint & joint);
 
     Decoding decode(const std::vector<float> & projected, ggml_backend_t backend, const DecodingProgress & progress) const override;
+    std::unique_ptr<DecodingStream> start(ggml_backend_t backend, const Boost * boost) const override;
 
     int blank() const override { return blank_; }
 
 private:
+    class Stream;
+
     const PredictionNetwork & prediction_;
     const Joint & joint_;
     int blank_;

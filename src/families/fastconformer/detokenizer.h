@@ -24,6 +24,13 @@ public:
     std::string text(const std::vector<int32_t> & ids) const;
 
     /**
+     * The part of text(ids) that no id after them changes, so that it is a prefix of text() of any ids that begin with
+     * them: the text of the ids without the byte pieces that end within a character the bytes after them may complete,
+     * and without the last whitespace where what follows it may yet become a punctuation mark, which removes it.
+     */
+    std::string settled_text(const std::vector<int32_t> & ids) const;
+
+    /**
      * The text of each token as it stands in text(ids), which they make when joined: a whitespace the decoding
      * removes before a punctuation mark is taken from the token that holds it.
      */
