@@ -123,6 +123,9 @@ std::vector<float> Recognizer::encode(const std::vector<float> & features, int64
 std::vector<float> Recognizer::encode_buffered(const std::vector<float> & samples, const Window & window, const std::vector<float> & voiceprint,
                                                const DecodingProgress & progress) {
     const size_t frame = (size_t) frontend_.hop_length() * (size_t) encoder_.subsampling_factor();
+    // The first step's buffer holds the whole audio up to its chunk and right context, so that audio too short for the
+    // frontend is refused before any step reports its progress and the request can be fixed and run again.
+    frontend_.check_length(samples.size());
     const std::vector<BufferStep> steps = buffer_steps(samples.size(), window, frame);
     std::vector<float> out, rows;
     for (size_t i = 0; i < steps.size(); i++) {

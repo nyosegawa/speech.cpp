@@ -195,7 +195,7 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
                        "", ""};
     }
     std::vector<std::string> known = {"file", "model", "language", "prompt", "response_format", "decoding", "transcript_mode", "voice",
-                                      "keywords_alpha", "keywords_guard", "noise_reduction", "chunking_strategy", "chunking_strategy[type]"};
+                                      "keywords_alpha", "keywords_guard", "chunk_size_ms", "right_context_ms", "noise_reduction", "chunking_strategy", "chunking_strategy[type]"};
     for (const VadMember & m : kServerVad) known.push_back(std::string("chunking_strategy[") + m.name + "]");
     std::string listed;
     for (const std::string & name : known) listed += name + ", ";
@@ -279,8 +279,10 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
     // speech.cpp's own field: the voice whose speaker a model with focus mode follows.
     if (voice) r.options.push_back({SPEECH_OPT_VOICE, voice->content});
     if (keywords) r.options.push_back({SPEECH_OPT_KEYWORDS, *keywords});
-    // speech.cpp's own fields, how a model that takes keywords boosts them, read as the command line reads them.
-    for (const speech_option option : {SPEECH_OPT_KEYWORDS_ALPHA, SPEECH_OPT_KEYWORDS_GUARD}) {
+    // speech.cpp's own fields, read as the command line reads them: how a model that takes keywords boosts them, and
+    // the chunk and the right context of a streaming model's stream.
+    for (const speech_option option :
+         {SPEECH_OPT_KEYWORDS_ALPHA, SPEECH_OPT_KEYWORDS_GUARD, SPEECH_OPT_CHUNK_SIZE_MS, SPEECH_OPT_RIGHT_CONTEXT_MS}) {
         const std::string name = speech_option_name(option);
         const FormPart * part = field(name);
         if (!part) continue;

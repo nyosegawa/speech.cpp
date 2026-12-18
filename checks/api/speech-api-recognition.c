@@ -594,6 +594,18 @@ static int check_refusals(speech_model * model, const char * model_path, const f
               expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request streamed without keywords");
         speech_request_free(r);
     }
+    // A stream of less audio than the frontend takes is refused before any of its steps reports its progress, so that
+    // the same request given the whole audio runs.
+    if (speech_model_info_takes(info, SPEECH_OPT_RIGHT_CONTEXT_MS)) {
+        if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, 200, rate) != SPEECH_OK ||
+            speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, chunk_ms) != SPEECH_OK) {
+            return fail("a stream of 200 samples");
+        }
+        ok &= expect(speech_transcribe(r), SPEECH_ERROR_OUT_OF_RANGE, "audio", "a stream of 200 samples") &&
+              expect(speech_request_set_audio(r, samples, n, rate), SPEECH_OK, NULL, "the whole audio after the refusal") &&
+              expect(speech_transcribe(r), SPEECH_OK, NULL, "the same stream given the whole audio");
+        speech_request_free(r);
+    }
     // A model that takes keywords refuses keywords_alpha without them, timestamps with them, keywords of blank lines
     // alone and a keyword without a written form before the work, so that the same request, given keywords that it
     // takes, runs: its text that of the keywords alone.

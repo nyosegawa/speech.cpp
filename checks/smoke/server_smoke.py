@@ -418,8 +418,10 @@ else:
                   f"{len(set(s['speaker'] for s in segments))} labels joining into the expected text"
                   + (f", no times: {diarized['untimed']}" if "untimed" in diarized else ""))
             continue
-        # The request of the dump's own prompt, as a Nemotron 3.5 Transcribe dump of the contextual instruction holds it.
-        [(_, auto, want, _)] = [r for r in requests if r[0] == "auto"]
+        # The request of the dump's own prompt, as a Nemotron 3.5 Transcribe dump of the contextual instruction holds it,
+        # or, for a dump that holds no plain request, its own: that of its transcript mode, or of its stream with
+        # chunk_size_ms and right_context_ms as form fields.
+        [(primary, auto, want, _)] = [r for r in requests if r[0] == "auto"] or requests[:1]
         if want and not first and not auto:
             first = (wav, want, samples)
         status, headers, body = transcribe([("model", info["name"]), *auto.items()], [("file", name + ".wav", wav)])
@@ -432,7 +434,7 @@ else:
             # A form field holds text: a boolean member as JSON writes it, and keywords OpenAI's array, a field a line.
             fields = [(k, json.dumps(v) if isinstance(v, bool) else str(v)) for k, v in members.items() if k != "keywords"]
             fields += [("keywords[]", line) for line in members["keywords"].split("\n")] if "keywords" in members else []
-            if request != "auto":
+            if request != primary:
                 status, _, body = transcribe(fields, [("file", name + ".wav", wav)])
                 assert status == 200 and json.loads(body) == {"text": want_request}, (name, request, body)
             status, _, body = transcribe(fields + [("response_format", "verbose_json")], [("file", name + ".wav", wav)])
@@ -443,7 +445,7 @@ else:
             assert status == 200 and set(verbose) == want_members and verbose["task"] == "transcribe", (name, request, body)
             assert verbose["text"] == want_request and verbose.get("language") == (",".join(want_languages) or None), (name, request, body)
             assert abs(verbose["duration"] - len(samples) / rate) < 1e-9, verbose["duration"]
-            if request == "auto":
+            if request == primary:
                 plain_verbose = verbose
         verbose_form = [("response_format", "verbose_json"), ("timestamp_granularities[]", "segment"), *auto.items()]
         words_form = [("response_format", "verbose_json"), ("timestamp_granularities[]", "word"), *auto.items()]

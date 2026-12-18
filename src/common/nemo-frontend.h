@@ -44,6 +44,12 @@ public:
     int64_t frames(size_t samples) const;
 
     /**
+     * Refuses, naming "audio", a number of samples too few for features(): fewer than a frame, or than the two frames
+     * the normalization per feature divides by one less than.
+     */
+    void check_length(size_t samples) const;
+
+    /**
      * The pre-emphasized samples of `n` samples, in float32 as FilterbankFeatures.forward() computes them: each less
      * preemphasis times the sample before it, `previous`, the last sample of the audio before these, for all but the
      * first sample of the audio, which `first` says these begin with.

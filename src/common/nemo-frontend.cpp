@@ -86,14 +86,18 @@ std::vector<float> NemoFrontend::features(const std::vector<float> & samples) co
     return out;
 }
 
-std::vector<double> NemoFrontend::log_mels(const std::vector<float> & samples) const {
-    const int64_t frames = this->frames(samples.size());
+void NemoFrontend::check_length(size_t samples) const {
     // normalize_batch() divides by frames - 1.
-    if (frames < (per_feature_ ? 2 : 1)) {
-        throw Error(Fault::OutOfRange, "the audio has " + std::to_string(samples.size()) + " samples at " + std::to_string(sample_rate_) +
+    if (frames(samples) < (per_feature_ ? 2 : 1)) {
+        throw Error(Fault::OutOfRange, "the audio has " + std::to_string(samples) + " samples at " + std::to_string(sample_rate_) +
                                            " Hz; the model needs at least " + std::to_string((per_feature_ ? 2 : 1) * hop_),
                     "audio");
     }
+}
+
+std::vector<double> NemoFrontend::log_mels(const std::vector<float> & samples) const {
+    check_length(samples.size());
+    const int64_t frames = this->frames(samples.size());
     std::vector<float> x(samples.size());
     preemphasize(samples.data(), samples.size(), true, 0.0f, x.data());
     std::vector<double> mel((size_t) (frames * mels_));
