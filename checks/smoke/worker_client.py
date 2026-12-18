@@ -202,8 +202,9 @@ REFERENCE_TYPES = (0, 1)
 def dump_requests(speech, model, dump, options=()):
     """The requests of a dump of a recognition model's reference, each as (name, members, text, languages): for one of
     reference/fastconformer/dump.py, the request without options, the dump's text and no language, since FastConformer
-    writes none, then, for a model that takes the option decoding (read with speech info --json), a request with each
-    decoding other than the default and the text in the dump's folder of its name, and for one that takes the option
+    writes none, or, for a dump in a transcript mode other than the model's default, which its meta.json names, the
+    request with that transcript_mode alone, then, for a model that takes the option decoding (read with speech info
+    --json), a request with each decoding other than the default and the text in the dump's folder of its name, and for one that takes the option
     keywords, a request with each vocabulary of the dump's words/ (dump.py --words) as its keywords, its keywords_alpha
     where the vocabulary gives one, since the option has no default of its own, its keywords_guard where it is false,
     and the text of its meta.json; for one of reference/qwen3-asr/dump.py, which keeps each request in a folder of its own, auto, forced, auto-prompt and
@@ -288,6 +289,8 @@ def dump_requests(speech, model, dump, options=()):
     if not os.path.isfile(os.path.join(dump, "auto", "meta.json")):
         r = subprocess.run([speech, "info", model, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         takes = {o["name"]: o for o in json.loads(r.stdout)["options"]}
+        if clip.get("mode") and clip["mode"] != takes["transcript_mode"]["default"]:
+            return library_texts(speech, model, dump, options, [(clip["mode"], {"transcript_mode": clip["mode"]}, text(dump), [])])
         others = [c for c in takes["decoding"]["choices"] if c != takes["decoding"]["default"]] if "decoding" in takes else []
         requests = [("auto", {}, text(dump), [])] + [(c, {"decoding": c}, text(os.path.join(dump, c)), []) for c in others]
         folder = os.path.join(dump, "words")

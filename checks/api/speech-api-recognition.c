@@ -2,8 +2,9 @@
  * The recognition half of speech-api-check: the C API with a recognition model, through the shared libspeech. Loads the
  * model without a warm-up, compares the information read without loading with the loaded model's, refuses each option's
  * values with the category and the option's name, recognizes the audio of each dump of reference/fastconformer/dump.py,
- * reference/qwen3-asr/dump.py or reference/nemotron-transcribe/dump.py, the last with the prompt its request gives or
- * with speakers for the model card's prompt for speaker tags, its text then without the tags, and compares the text
+ * reference/qwen3-asr/dump.py or reference/nemotron-transcribe/dump.py, the first with the transcript mode its meta.json
+ * names where that is not the model's default, the last with the prompt its request gives or with speakers for the
+ * model card's prompt for speaker tags, its text then without the tags, and compares the text
  * with the dump's text byte for byte, the stop with the dump's, at the model's limit where qwen-asr's decoding of a
  * part reached max_new_tokens, and the languages with the one qwen-asr parsed, or those it merged from the parts of an
  * input it split, by their tags, or with none for a dump of FastConformer or Nemotron 3.5 Transcribe, which write no
@@ -658,7 +659,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         audio[d] = read_audio(dumps[d], &n);
         lengths[d] = n;
         Asked asked = plain;
-        char * prompt = NULL, * mode = NULL, * forced = NULL;
+        char * prompt = NULL, * mode = NULL, * forced = NULL, * style = NULL;
         if (nemotron_dump(dumps[d])) {
             if (nemotron_request(info, dumps[d], &texts[d], &prompt, &asked.speakers) != 0) return 1;
             asked.prompt = prompt;
@@ -669,6 +670,14 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             forced = meta_member(dumps[d], "language");
             asked.language = forced;
             asked.transcript_mode = mode;
+            texts[d] = read_whole(path, &text_size);
+        } else if ((style = meta_member(dumps[d], "mode"))) {
+            // A dump of reference/fastconformer/dump.py of a model with transcript modes, made in the mode it names.
+            const char * default_style = NULL;
+            if (speech_model_info_option_default_string(info, SPEECH_OPT_TRANSCRIPT_MODE, &default_style) != SPEECH_OK) {
+                return fail("the default of transcript_mode");
+            }
+            if (strcmp(style, default_style) != 0) asked.transcript_mode = style;
             texts[d] = read_whole(path, &text_size);
         } else {
             texts[d] = read_whole(path, &text_size);
@@ -780,8 +789,9 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             char file[4096 + 16];
             snprintf(file, sizeof file, "%s/%s/text.txt", dumps[d], other ? decoding : ".");
             char * want = streaming ? meta_member(folder, "text_stripped") : read_whole(file, &text_size);
-            const Asked asked = {timestamps, NULL, NULL, decoding, !decode_on_cpu};
-            if (!want || recognize(model, audio[d], n, rate, asked, NULL, &text, NULL, NULL) != SPEECH_OK) {
+            Asked elsewhere = {timestamps, NULL, NULL, decoding, !decode_on_cpu};
+            elsewhere.transcript_mode = asked.transcript_mode;
+            if (!want || recognize(model, audio[d], n, rate, elsewhere, NULL, &text, NULL, NULL) != SPEECH_OK) {
                 fprintf(stderr, "FAIL: %s: no %s, or the audio cannot be recognized with decode_on_cpu %s\n", dumps[d], file,
                         decode_on_cpu ? "false" : "true");
                 return 1;
@@ -838,6 +848,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         free(prompt);
         free(mode);
         free(forced);
+        free(style);
         if (texts[d][0] && (shortest < 0 || n < lengths[shortest])) shortest = d;
         if (n > lengths[longest]) longest = d;
     }

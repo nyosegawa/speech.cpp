@@ -171,12 +171,6 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
         decoding.choices = decodings;
         info.options.push_back(decoding);
     }
-    const std::vector<std::string> modes = file->str_array("fastconformer.decoder.modes");
-    if (!modes.empty()) {
-        OptionSpec mode{SPEECH_OPT_TRANSCRIPT_MODE, false, true, modes.front()};
-        mode.choices = modes;
-        info.options.push_back(mode);
-    }
     if (fastconformer::transducer(*file)) {
         info.options.push_back({SPEECH_OPT_DECODE_ON_CPU, false, true, fastconformer::quantized_decoding(*file)});
     }
@@ -200,6 +194,12 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
         const auto [least, most] = std::minmax_element(chunks.begin(), chunks.end());
         info.options.push_back({SPEECH_OPT_CHUNK_SIZE_MS, false, true, (int64_t) (file->u32("fastconformer.streaming.default_chunk_frames") * frame),
                                 (double) (*least * frame), (double) (*most * frame)});
+    }
+    const std::vector<std::string> modes = file->str_array("fastconformer.decoder.modes");
+    if (!modes.empty()) {
+        OptionSpec mode{SPEECH_OPT_TRANSCRIPT_MODE, false, true, modes.front()};
+        mode.choices = modes;
+        info.options.push_back(mode);
     }
     return info;
 }
