@@ -6,7 +6,7 @@ the completed of the text, the languages and the duration of the same samples se
 cleared buffer, a commit with transcription null left untranscribed, an error event for each member and value it does
 not take with the client's event_id, a session.update that changes only the members it gives, OpenAI's keywords with
 speech.cpp's own keywords_alpha and keywords_guard (a commit transcribed with them as the file with the same fields and a
-value out of range refused, or their refusal by a model that does not take them, or by its stream), the bound on the audio a
+value out of range refused, or their refusal by a model that does not take them), the bound on the audio a
 session holds before it is transcribed, two commits and an HTTP request run in the order they arrived, a client gone
 while its commit is transcribed, and the refusals of the upgrade: another model, another query member, another Origin
 and another Host. The deltas of every item join into its completed text, or stop where the text does not go on from
@@ -229,13 +229,10 @@ if any(o["name"] == "keywords" for o in info["options"]):
     done = outcome(ws)
     fields = [("keywords[]", k) for k in v["words"]] + [("keywords_alpha", str(v["alpha"])), ("keywords_guard", json.dumps(v["guard"]))]
     status, _, body = transcribe(fields, [("file", "x.wav", wav24(pcms[0]))])
-    # A request that streams the file (with a chunk_size_ms the server is given) refuses the keywords too.
-    filed = json.loads(body)["text"] if status == 200 else None
-    # A request that streams refuses the keywords in each live utterance as in the file.
-    refused = streams and done["type"].endswith(".failed")
-    assert refused or (status == 200 and done["type"] == "conversation.item.input_audio_transcription.completed" and done["transcript"] == filed), (done, body)
-    if refused:
-        assert done["error"]["param"] == at + "keywords" and done["error"]["code"] == "unsupported_parameter", done
+    # A request that streams (with a chunk_size_ms the server is given) streams the file and each live utterance alike.
+    assert status == 200, body
+    filed = json.loads(body)["text"]
+    assert done["type"] == "conversation.item.input_audio_transcription.completed" and done["transcript"] == filed, (done, body)
     ws.send(session({"model": name}))
     assert ws.event()["session"]["audio"]["input"]["transcription"] == {"model": name, "language": None, **keywords}
     ws.send(session({"model": name, "keywords_alpha": 0}, event_id="alpha"))
@@ -246,8 +243,8 @@ if any(o["name"] == "keywords" for o in info["options"]):
     ws.send({"type": "input_audio_buffer.commit"})
     plain = outcome(ws)
     assert plain["type"].endswith(".completed") and plain["transcript"] == wants[0][0], plain
-    print(f"realtime: {len(v['words'])} keywords " + ("refused by the stream" if refused else "transcribed as the file with the same fields, " +
-          f"{'another text than' if filed != wants[0][0] else 'the same text as'} without them ({filed[:30]!r})") +
+    print(f"realtime: {len(v['words'])} keywords transcribed as the file with the same fields" + (", streamed" if streams else "") +
+          f", {'another text than' if filed != wants[0][0] else 'the same text as'} without them ({filed[:30]!r})" +
           ", kept by a session.update without them and taken away by null")
 else:
     ws.send(session({"model": name, **keywords}, event_id="keywords"))
