@@ -13,6 +13,7 @@ and takes a custom vocabulary, and of DeNA's fine-tune of it for the replies of 
 speech asr haas-ja-v1.0 utterance.wav                              # the text on stdout
 speech asr haas-ja-v1.0 --timestamps utterance.wav                 # Japanese with punctuation, with times
 speech asr haas-ja-v1.0 --keywords $'Haas=ハース\nAIモデル' talk.wav    # with a custom vocabulary of two keywords
+speech asr haas-ja-v1.5 --chunk-size-ms 160 talk.wav                # the text a live stream of 160 ms chunks ends with
 speech asr haas-ja-v1.0-dialogue --vad silero-vad reply.wav        # a reply in a voice dialogue
 speech worker haas-ja-v1.0                                         # a recognition worker
 speech serve haas-ja-v1.0                                          # POST /v1/audio/transcriptions
@@ -22,8 +23,8 @@ speech serve haas-ja-v1.0                                          # POST /v1/au
 
 - Each model writes the text NeMo's `transcribe()` writes by default, with greedy decoding. Haas writes a rare
   character that its vocabulary lacks from its UTF-8 bytes, as its tokenizer does.
-- A request is recognized whole, however long. The models attend over the whole request, so their time and memory grow
-  with the square of its length.
+- A request is recognized whole, however long, unless it streams ([Streaming](#streaming)). The models attend over the
+  whole request, so their time and memory grow with the square of its length.
 - A long stretch that holds several sentences loses whole sentences, as in NeMo itself. Recognize a long recording by
   the regions where someone speaks, with `--vad silero-vad` or the server's `chunking_strategy`.
 - `haas-ja-v1.0-dialogue` is DeNA's fine-tune for the replies of a voice dialogue. It writes backchannels, short replies
@@ -35,6 +36,7 @@ speech serve haas-ja-v1.0                                          # POST /v1/au
   score almost the same.
 
 Not supported: `transcribe_longform()` of Haas's Python package; recognize a long recording by its regions instead.
+`StreamSession`, which gives the text while the audio arrives; a request streams audio it already has.
 
 ## Transcript modes
 
@@ -72,6 +74,27 @@ speech serve haas-ja-v1.5 --add-voice alice=alice.gguf                          
 
 Haas-ja-v1.0 and its dialogue fine-tune have no focus mode and refuse voices.
 
+## Streaming
+
+Haas-ja-v1.5 was trained to stream as well as to recognize whole audio. A request that sets `chunk_size_ms` streams its
+audio as Haas-ASR's `transcribe_streaming()` does, and gives the text a live stream of the same audio ends with:
+
+- The audio goes in chunks of `chunk_size_ms`, 80 or 160 ms. Each chunk is decoded once `right_context_ms` of audio
+  after it has arrived, 640 ms by default, so a word is written `chunk_size_ms` plus `right_context_ms` after it is
+  spoken, and the time the step takes.
+- Each step hears the chunk, its right context and up to 5.6 s of audio before it, so a stream computes the same audio
+  many times and takes longer than recognizing it whole.
+- Each token is final once written: the text of a stream only grows.
+- A shorter right context writes sooner and less accurately. `right_context_ms` takes multiples of 80 ms from 0 to
+  1040 ms.
+- `transcript_mode`, `voice` and `timestamps` apply as to whole audio. `keywords` are refused in a stream.
+
+```sh
+speech asr haas-ja-v1.5 --chunk-size-ms 80 --right-context-ms 240 talk.wav   # words 320 ms after they are spoken
+```
+
+Haas-ja-v1.0 and its dialogue fine-tune were not trained to stream and refuse both options.
+
 ## A custom vocabulary
 
 Both Haas models take the custom vocabulary of Haas's Python package, Haas-ASR. You list names and terms the model
@@ -102,7 +125,9 @@ use one.
 | `decode_on_cpu` | true for Q8_0 and K-quant files, false for F16 and F32 | for a model on a GPU, decode on the CPU (true) or on the GPU (false). A model on the CPU decodes there either way |
 | `transcript_mode` | `verbatim` | Haas-ja-v1.5 only: `verbatim` or `intended` ([Transcript modes](#transcript-modes)) |
 | `voice` | none | Haas-ja-v1.5 only: a voice added with `--add-voice`, whose speaker the model follows ([Focus mode](#focus-mode)) |
-| `keywords` | `""` | the custom vocabulary, one keyword a line: its written form, then `=` and the readings Haas would write for it, usually in kana, separated by commas (`Haas=ハース,ハウス`). `＝`, `、` and `，` work as `=` and `,`. A keyword Haas already writes as listed needs no readings (`AIモデル`) |
+| `chunk_size_ms` | none | Haas-ja-v1.5 only: stream the audio in chunks of 80 or 160 ms rather than recognize it whole ([Streaming](#streaming)) |
+| `right_context_ms` | 640 | Haas-ja-v1.5 only, with `chunk_size_ms`: the audio after each chunk that the stream waits for, a multiple of 80 ms from 0 to 1040 |
+| `keywords` | `""` | the custom vocabulary, one keyword a line: its written form, then `=` and the readings Haas would write for it, usually in kana, separated by commas (`Haas=ハース,ハウス`). `＝`, `、` and `，` work as `=` and `,`. A keyword Haas already writes as listed needs no readings (`AIモデル`). Refused with `chunk_size_ms` |
 | `keywords_alpha` | 2 for up to 20 keywords, falling to 1.25 at 500 | how strongly the keywords are boosted. Larger fixes more missed words and writes more words where they were not said |
 | `keywords_guard` | true | also decode without the keywords, and keep a change the keywords made only where it holds a whole keyword |
 
@@ -117,6 +142,7 @@ Every stage is checked against NeMo's tensors on utterances of FLEURS' test spli
 | `haas-ja-v1.5`, 11 ja_jp utterances, 6 to 26 s, and 2 synthesized utterances with fillers, on the CPU in F32 and on Metal | NeMo's text on all thirteen in `verbatim`, and on two of FLEURS and the two with fillers in `intended` |
 | `haas-ja-v1.5`'s speaker network, 6 enrollments of 0.5 to 60 s cut from ja_jp utterances, on the CPU in F32 and on Metal | Haas-ASR's voiceprint, at a cosine of 0.9999996 or more |
 | `haas-ja-v1.5` in focus mode, a ja_jp utterance and its mixture with another speaker's at 0 dB, following either speaker, on the CPU in F32 and on Metal | Haas-ASR's text in all three |
+| `haas-ja-v1.5` streamed, the same 13 with chunks of 160 ms and a right context of 640 ms, four of them at 80 and 0 ms, two at 160 and 240 ms, two in `intended` and the mixture following one speaker, on the CPU in F32 and on Metal | the text of Haas-ASR's stream on all 22, its tokens on the same frames |
 | `haas-ja-v1.0` with keywords, 11 ja_jp utterances, 6 to 26 s, each with 5 vocabularies of names and terms, on the CPU in F32 and on Metal | Haas-ASR's text on all 55 |
 
 The times of tokens and segments are NeMo's exactly with F32 weights, and with F16 weights decoding on Metal. Decoding
