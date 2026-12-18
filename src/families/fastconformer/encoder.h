@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "buffered.h"
 #include "graph.h"
 #include "model-file.h"
 
@@ -75,10 +76,12 @@ public:
 
     /**
      * The encoder's output for `features` ([frames, mels] row-major), [d_model, subsampled_frames(frames)], following the
-     * speaker of `voiceprint` in focus mode where one is given, for a model that has focus mode (focus()).
+     * speaker of `voiceprint` in focus mode where one is given, for a model that has focus mode (focus()); with
+     * `window`, each frame's attention and depthwise convolutions see only the frames the window shows it, as
+     * streaming_mode() in haas_asr/streaming.py restricts an encoder over the whole utterance.
      */
     ggml_tensor * build(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages = nullptr,
-                        const std::vector<float> & voiceprint = {}) const;
+                        const std::vector<float> & voiceprint = {}, const PlacedWindow * window = nullptr) const;
 
     /**
      * A streaming encoder's output for one chunk of `features` ([frames, mels] row-major) as `chunk` cuts it, its
@@ -120,17 +123,18 @@ private:
     /** The subsampling of `frames` frames of features, [mels, frames] in ggml order. */
     ggml_tensor * subsample(Graph & g, const std::vector<float> & features, int64_t frames) const;
     /**
-     * The layers on the scaled subsampling's output, with build()'s attention inputs or, for a chunk, its caches, and the
-     * FiLM of `voiceprint` before each layer of film_layers_ where it is not empty.
+     * The layers on the scaled subsampling's output, with build()'s attention inputs and window or, for a chunk, its
+     * caches, and the FiLM of `voiceprint` before each layer of film_layers_ where it is not empty.
      */
-    ggml_tensor * conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages, const std::vector<float> & voiceprint) const;
+    ggml_tensor * conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages, const std::vector<float> & voiceprint,
+                            const PlacedWindow * window) const;
     /**
      * Haas-ASR's FiLM before conformer layer `layer`, x + x * gamma + beta, with gamma and beta the halves of the linear
      * layer film.<layer> of `voiceprint`, [embedding].
      */
     ggml_tensor * film(ggml_context * ctx, ggml_tensor * x, ggml_tensor * voiceprint, int layer) const;
     ggml_tensor * feed_forward(ggml_context * ctx, ggml_tensor * x, const std::string & name) const;
-    /** The inputs every layer's attention shares: the positional encodings and, for local attention, its mask. */
+    /** The inputs every layer's attention shares: the positional encodings and, for local or windowed attention, its mask. */
     struct AttentionInputs {
         ggml_tensor * pos;
         ggml_tensor * mask;
@@ -140,8 +144,12 @@ private:
     ggml_tensor * chunk_attention(Graph & g, ggml_tensor * x, const AttentionInputs & in, EncoderCaches & caches, int layer) const;
     ggml_tensor * local_attention(Graph & g, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, const AttentionInputs & in,
                                   const std::string & name) const;
-    /** The convolution module; with `cache`, a causal one whose frames before its input the cache holds. */
-    ggml_tensor * convolution(Graph & g, ggml_tensor * x, const std::string & name, ggml_tensor * cache) const;
+    /**
+     * The convolution module; with `cache`, a causal one whose frames before its input the cache holds. Element o of
+     * `past`, where it is not null, marks the frames whose tap o frames after them a window hides (taps_past_end()).
+     */
+    ggml_tensor * convolution(Graph & g, ggml_tensor * x, const std::string & name, ggml_tensor * cache,
+                              const std::vector<ggml_tensor *> & past = {}) const;
 
     /** The projections of attention's fixed positions, shared by every utterance. */
     struct Positions;

@@ -94,6 +94,19 @@ public:
      */
     std::vector<float> encode(const std::vector<float> & features, int64_t frames, const Streaming & streaming);
 
+    /**
+     * The model's output through project() for mono samples at sample_rate(), streamed under `window` by Haas-ASR's
+     * buffered steps (buffer_steps()): each step's buffer heard as a recording of its own, its features normalized
+     * over it, the encoder restricted by the window placed on it, and the frames it decodes kept, the steps' one after
+     * the other, [T, width] row-major, following the speaker of `voiceprint` in focus mode where one is given.
+     * `progress` hears the share of the steps done, and stops them where it returns false, with no output.
+     */
+    std::vector<float> encode_buffered(const std::vector<float> & samples, const Window & window, const std::vector<float> & voiceprint = {},
+                                       const DecodingProgress & progress = {});
+
+    /** Whether the model was trained to stream as well, by Haas-ASR's buffered steps (fastconformer.unified.chunks). */
+    bool buffered() const { return !model_.i32_array("fastconformer.unified.chunks").empty(); }
+
     /** Whether the model streams chunk by chunk (Encoder::streaming()), and takes a chunk and a language prompt. */
     bool streaming() const { return encoder_.streaming(); }
 

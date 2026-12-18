@@ -5,6 +5,8 @@ usage: uv run python dump.py [--mode <mode>] [--speaker <voiceprint.npy>] <model
        uv run python dump.py --greedy <model> <out dir>
        uv run python dump.py --texts <model> <out dir>
        uv run python dump.py --words <words.json> <model> <out dir>
+       uv run python dump.py --stream <chunk>,<right> [--mode <mode>] [--speaker <voiceprint.npy>] <model> <out dir>
+           [<dump folder>...]
 
 Each WAVE file, mono at the model's sample rate, goes to <out dir>/<model>/<file name without .wav>/, or for a transcript
 mode other than the model's default, which --mode names for a model that has modes (Haas-ja-v1.5), to
@@ -96,6 +98,33 @@ Vocabulary.parse(), recognized from the dump's encoder output as Haas-ASR's boos
 and meta.json with the vocabulary, the texts of the two decodings, whether the audio has speech (has_speech()), the
 guarded text where the guard runs, and the text Haas-ASR gives, which is asserted to be the text of
 haas_asr.transcribe() of the dump's audio.
+
+With --stream, for a model trained to stream as well (Haas-ja-v1.5's `unified` config), the audio of each dump folder
+named under <out dir>/<model>/ (as 2630315561484880103 or focus/10s/mix-1036356791308610933-2630315561484880103), or of
+every dump directly under it where none is named, is streamed as haas_asr.transcribe_streaming() streams it, with a chunk
+and a right context in encoder frames of 80 ms, in the mode --mode names or the model's default, following --speaker's
+voiceprint where it is given, into <out dir>/<model>/stream-<chunk x 80>ms-<right x 80>ms/[<mode>/][focus/<the
+voiceprint's case>/]<the folder's name>/, the mode's folder for a mode other than the default. Haas-ASR's buffered steps (streaming._encoder_chunks()) run on the audio with a chunk of silence after it, each
+on a buffer of the left context, the chunk and the right context, of which the preprocessor hears the samples before the
+audio's end, and the greedy TDT decoding continues from step to step on the chunk's frames:
+
+  audio            the samples as read, [N]
+  steps            for each step, the buffer's first sample, its samples, those of them that are audio, the encoder
+                   frames of its left context (the window's offset) and the frames after them it decodes, [S, 5]
+  ids              the token ids of the decoding, [m]
+  token_frames     the frame each was emitted on, counted over the frames the steps decode one after another, [m]
+
+and, for the step after which the whole left context is in the buffer (or the middle step where none is) and the last:
+
+  buffer_steps     the two steps' indices, [2]
+  buffer_frames    the preprocessor's valid frames of each buffer, [2]
+  buffer_mels      those frames, normalized over the buffer, one buffer after the other, [sum of buffer_frames, mels]
+  buffer_encoded   the encoder's output on each buffer's valid frames with the streaming window, [sum of T, d_model]
+  voiceprint       --speaker's voiceprint, where it is given, [dim]
+
+text.txt holds the text, asserted to be transcribe_streaming()'s, and meta.json it with the window, the options a
+request gives for it (chunk_size_ms and right_context_ms), the mode and the voiceprint's case. The folder holds no features.npy, so that the
+checks of the offline stages do not take it for a dump of theirs.
 """
 
 import argparse
@@ -119,20 +148,21 @@ parser.add_argument("--times", action="store_true", help="add the times to the m
 parser.add_argument("--greedy", action="store_true", help="add NeMo's greedy decoding to the model's existing dumps")
 parser.add_argument("--texts", action="store_true", help="write NeMo's texts of token sequences with byte pieces")
 parser.add_argument("--words", help="add Haas-ASR's recognition with each custom vocabulary of this JSON file to the dumps")
-parser.add_argument("--mode", help="the transcript mode to decode the WAVE files in, of a model that has modes")
+parser.add_argument("--mode", help="the transcript mode to decode the WAVE files or the stream in, of a model that has modes")
 parser.add_argument("--speaker", help="a voiceprint.npy of dump_speaker.py, whose speaker the model follows in focus mode")
+parser.add_argument("--stream", help="stream the dumps' audio with this chunk and right context in encoder frames, as 2,8")
 parser.add_argument("model", choices=sorted(MODELS))
 parser.add_argument("out_dir")
 parser.add_argument("audio", nargs="*")
 args = parser.parse_args()
-if args.times + args.greedy + args.texts + bool(args.words) > 1:
-    parser.error("give one of --times, --greedy, --texts and --words")
-if (args.times or args.greedy or args.texts or bool(args.words)) == bool(args.audio):
+if args.times + args.greedy + args.texts + bool(args.words) + bool(args.stream) > 1:
+    parser.error("give one of --times, --greedy, --texts, --words and --stream")
+if not args.stream and (args.times or args.greedy or args.texts or bool(args.words)) == bool(args.audio):
     parser.error("give WAVE files, or --times, --greedy, --texts or --words without them")
-if args.mode and not args.audio:
-    parser.error("--mode takes WAVE files")
-if args.speaker and not args.audio:
-    parser.error("--speaker takes WAVE files")
+if args.mode and not (args.audio or args.stream):
+    parser.error("--mode takes WAVE files or --stream")
+if args.speaker and not (args.audio or args.stream):
+    parser.error("--speaker takes WAVE files or --stream")
 
 pin = MODELS[args.model]
 model = restore(pin)
@@ -594,14 +624,93 @@ def dump_words(dumps, vocabularies):
             print(json.dumps({"dump": words_out, "plain": plain_text, "boosted": boosted_text, "text": text}, ensure_ascii=False))
 
 
+def dump_stream(names, chunk, right):
+    """Streams the audio of the dumps `names` as transcribe_streaming() does and saves the steps, the decoding and two
+    buffers' stages under <out dir>/<model>/stream-<chunk>ms-<right>ms/."""
+    from haas_asr import streaming
+    from haas_asr.modes import decode_scope, use_mode
+
+    assert pin.get("environment") == "haas" and edge == 0, "Haas-ASR's streaming is Haas's"
+    ctx = streaming.window(model, chunk, right)
+    per_frame = streaming.samples_per_frame(model)
+    frame_ms = per_frame * 1000 // sample_rate
+    folder = os.path.join(args.out_dir, args.model, f"stream-{ctx.chunk * frame_ms}ms-{ctx.right * frame_ms}ms", *mode_dir)
+    model.eval()
+    # The preprocessor's input and output and the encoder's output of each step, and the window's offset it ran with.
+    seen = []
+    hooks = [
+        model.preprocessor.register_forward_hook(lambda m, a, k, o: seen.append({
+            "size": int(k["input_signal"].shape[1]), "valid": int(k["length"][0]),
+            "mels": o[0][0, :, :int(o[1][0])].T.clone()}), with_kwargs=True),
+        model.encoder.register_forward_hook(lambda m, a, k, o: seen[-1].update(
+            offset=streaming.window_of(m).offset, encoded=o[0][0, :, :int(o[1][0])].T.clone()), with_kwargs=True),
+    ]
+    try:
+        for name in names:
+            samples = np.load(os.path.join(args.out_dir, args.model, name, "audio.npy"))
+            audio = torch.from_numpy(samples)[None]
+            seen.clear()
+            steps, hyps, state = [], None, None
+            # _stream_batch() for one clip without a vocabulary, keeping the hypotheses' tokens and frames.
+            with use_mode(model, mode), focus(), torch.inference_mode(), decode_scope(model, "cpu"):
+                computer = streaming._decoding_computer(model)
+                for encoded, to_decode, end, running, last in streaming._encoder_chunks(model, audio, torch.tensor([audio.shape[1]]), ctx):
+                    chunk_hyps, state = streaming._decode_step(computer, encoded, to_decode, state, None)
+                    hyps = chunk_hyps if hyps is None else hyps.merge_(chunk_hyps)
+                    step = seen[len(steps)]
+                    steps.append([end - step["size"], step["size"], step["valid"], step["offset"], int(to_decode[0])])
+                text = streaming._texts(model, hyps, 1)[0]
+            assert len(seen) == len(steps)
+            speaker = torch.from_numpy(voiceprint) if args.speaker else None
+            official = streaming.transcribe_streaming(model, [samples], chunk=ctx.chunk, right=ctx.right, mode=mode, speaker=speaker)[0]
+            assert text == official, f"the steps give {text!r}, transcribe_streaming() gives {official!r}"
+            n = int(hyps.current_lengths[0])
+            ids = hyps.transcript[0, :n]
+            assert model.decoding.decode_tokens_to_str_with_strip_punctuation(ids.tolist()) == text
+            full = [i for i, s in enumerate(steps) if s[3] == ctx.left]
+            chosen = [full[0] if full else len(steps) // 2, len(steps) - 1]
+            saved = {
+                "audio": samples, "steps": np.array(steps), "ids": ids, "token_frames": hyps.timestamps[0, :n],
+                "buffer_steps": np.array(chosen),
+                "buffer_frames": np.array([seen[i]["mels"].shape[0] for i in chosen]),
+                "buffer_mels": torch.cat([seen[i]["mels"] for i in chosen]),
+                "buffer_encoded": torch.cat([seen[i]["encoded"] for i in chosen]),
+            }
+            if args.speaker:
+                saved["voiceprint"] = voiceprint
+            out = os.path.join(folder, os.path.basename(os.path.normpath(name)))
+            os.makedirs(out, exist_ok=True)
+            for key, value in saved.items():
+                array = value.detach().numpy() if isinstance(value, torch.Tensor) else np.asarray(value)
+                np.save(os.path.join(out, f"{key}.npy"), np.ascontiguousarray(array).astype(np.int32 if array.dtype.kind in "iu" else np.float32))
+            meta = {
+                "nemo": NEMO, "model": pin, "samples": int(samples.shape[0]), "seconds": samples.shape[0] / sample_rate,
+                "window": {"left": ctx.left, "chunk": ctx.chunk, "right": ctx.right}, "chunk_size_ms": ctx.chunk * frame_ms,
+                "right_context_ms": ctx.right * frame_ms, "mode": mode, "steps": len(steps), "text": text,
+            }
+            if args.speaker:
+                meta["speaker"] = speaker_case
+            with open(os.path.join(out, "text.txt"), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            json.dump(meta, open(os.path.join(out, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            print(json.dumps({"dump": out, "steps": len(steps), "tokens": n, "text": text}, ensure_ascii=False))
+    finally:
+        for h in hooks:
+            h.remove()
+
+
 # The times come from transcribe() as it runs without the recording wrappers, and after the stages of every file, since
 # transcribe(timestamps=True) changes the model's decoding for good.
 with focus():
-    outs = [] if args.times or args.greedy or args.texts or args.words else [dump_stages(path) for path in args.audio]
+    outs = [] if args.times or args.greedy or args.texts or args.words or args.stream else [dump_stages(path) for path in args.audio]
 if not ctc:
     model.decoder.predict, model.joint.project_encoder, model.joint.project_prednet, model.joint.joint_after_projection = (
         predict, project_encoder, project_prednet, joint_after_projection)
-if args.texts:
+if args.stream:
+    root = os.path.join(args.out_dir, args.model)
+    names = args.audio or sorted(d for d in os.listdir(root) if os.path.isfile(os.path.join(root, d, "audio.npy")))
+    dump_stream(names, *(int(n) for n in args.stream.split(",")))
+elif args.texts:
     dump_texts()
 elif args.times or args.greedy or args.words:
     root = os.path.join(args.out_dir, args.model)

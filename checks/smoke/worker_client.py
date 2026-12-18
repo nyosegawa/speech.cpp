@@ -205,7 +205,8 @@ def dump_requests(speech, model, dump, options=()):
     """The requests of a dump of a recognition model's reference, each as (name, members, text, languages): for one of
     reference/fastconformer/dump.py, the request without options, the dump's text and no language, since FastConformer
     writes none, or, for a dump in a transcript mode other than the model's default, which its meta.json names, the
-    request with that transcript_mode alone, then, for a model that takes the option decoding (read with speech info
+    request with that transcript_mode alone, or, for a dump of dump.py --stream, the request with the chunk_size_ms and
+    right_context_ms its meta.json names and its transcript mode where that is not the model's default, then, for a model that takes the option decoding (read with speech info
     --json), a request with each decoding other than the default and the text in the dump's folder of its name, and for one that takes the option
     keywords, a request with each vocabulary of the dump's words/ (dump.py --words) as its keywords, its keywords_alpha
     where the vocabulary gives one, since the option has no default of its own, its keywords_guard where it is false,
@@ -293,6 +294,12 @@ def dump_requests(speech, model, dump, options=()):
         takes = {o["name"]: o for o in json.loads(r.stdout)["options"]}
         # A dump of dump.py --speaker follows the speaker of its voiceprint, a voice of the same name added with --add-voice.
         voice = {"voice": clip["speaker"]} if "speaker" in clip else {}
+        if "chunk_size_ms" in clip:
+            members = {"chunk_size_ms": clip["chunk_size_ms"], "right_context_ms": clip["right_context_ms"], **voice}
+            if clip["mode"] != takes["transcript_mode"]["default"]:
+                members["transcript_mode"] = clip["mode"]
+            name = f"stream-{clip['chunk_size_ms']}ms-{clip['right_context_ms']}ms"
+            return library_texts(speech, model, dump, options, [(name, members, text(dump), [])])
         if clip.get("mode") and clip["mode"] != takes["transcript_mode"]["default"]:
             return library_texts(speech, model, dump, options, [(clip["mode"], {"transcript_mode": clip["mode"], **voice}, text(dump), [])])
         others = [c for c in takes["decoding"]["choices"] if c != takes["decoding"]["default"]] if "decoding" in takes else []

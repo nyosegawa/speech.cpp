@@ -87,6 +87,7 @@ speech_status status_of(Fault fault) {
     switch (fault) {
         case Fault::InvalidArgument: return SPEECH_ERROR_INVALID_ARGUMENT;
         case Fault::OutOfRange: return SPEECH_ERROR_OUT_OF_RANGE;
+        case Fault::Unsupported: return SPEECH_ERROR_UNSUPPORTED;
         case Fault::File: return SPEECH_ERROR_MODEL_FILE;
         case Fault::Device: return SPEECH_ERROR_DEVICE;
         case Fault::OutOfMemory: return SPEECH_ERROR_OUT_OF_MEMORY;
@@ -181,6 +182,7 @@ const OptionName vocabulary[] = {
     {"cfg_min_t_tag", SPEECH_TYPE_FLOAT},
     {"original_text", SPEECH_TYPE_STRING},
     {"codec_decoder", SPEECH_TYPE_STRING},
+    {"right_context_ms", SPEECH_TYPE_INT},
 };
 constexpr size_t kOptions = sizeof vocabulary / sizeof vocabulary[0];
 

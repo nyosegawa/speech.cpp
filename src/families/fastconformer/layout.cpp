@@ -190,6 +190,21 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
         m.u32(p + "streaming.pre_encode_frames");
         m.u32(p + "streaming.drop_frames");
     }
+    // The window of a model trained to stream as well, which runs Haas-ASR's buffered stream on its offline encoder.
+    const std::vector<int32_t> unified_chunks = m.i32_array(p + "unified.chunks");
+    if (!unified_chunks.empty()) {
+        require(attention == "rel_pos", m, "fastconformer.unified.chunks is given for an encoder whose attention is not rel_pos");
+        require(std::all_of(unified_chunks.begin(), unified_chunks.end(), [](int32_t c) { return c > 0; }), m,
+                "fastconformer.unified.chunks holds a chunk that is not above 0");
+        require(std::find(unified_chunks.begin(), unified_chunks.end(), (int32_t) m.u32(p + "unified.chunk")) != unified_chunks.end(), m,
+                "fastconformer.unified.chunk is not one of fastconformer.unified.chunks");
+        const std::vector<int32_t> rights = m.i32_array(p + "unified.rights");
+        const uint32_t right = m.u32(p + "unified.right");
+        require(!rights.empty() && *std::min_element(rights.begin(), rights.end()) >= 0 &&
+                    (int64_t) right >= *std::min_element(rights.begin(), rights.end()) && (int64_t) right <= *std::max_element(rights.begin(), rights.end()),
+                m, "fastconformer.unified.rights is empty or negative, or fastconformer.unified.right is outside its range");
+        m.u32(p + "unified.left");
+    }
     const bool causal = m.boolean(p + "encoder.causal_subsampling");
     // The encoder computes a symmetric convolution over a whole utterance and a causal one, whose frames before a chunk
     // its cache holds, chunk by chunk; the chunks' frames assume a causal subsampling.
@@ -202,7 +217,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     require(!chunked || causal, m, "a streaming encoder's fastconformer.encoder.causal_subsampling is false");
     // A stream hears its audio as it comes, with nothing before it.
     const uint32_t edge = m.u32(p + "audio.edge_silence_samples");
-    require(!chunked || edge == 0, m, "a streaming model's fastconformer.audio.edge_silence_samples is not 0");
+    require((!chunked && unified_chunks.empty()) || edge == 0, m, "a streaming model's fastconformer.audio.edge_silence_samples is not 0");
     const bool conv_layer_norm = m.one_of(p + "encoder.conv_norm", {"batch_norm", "layer_norm"}) == "layer_norm";
     const uint32_t factor = m.u32(p + "encoder.subsampling_factor");
     int halvings = 0;
@@ -411,11 +426,15 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
  * for every Haas model: a file of an earlier layout that offers it holds those of Haas-ASR before 1.5, a depth scaling
  * of 1 and an alpha of 2 whatever the number of words, and takes 1.5's in their place, a depth scaling of 0.5 and the
  * alpha of default_alpha() in haas_asr/vocabulary.py, 2 up to 20 words, falling to 1.25 at 500, in hundredths. It also
- * adds the transcript modes and the speaker network, which no model before it has.
+ * adds the transcript modes, the speaker network and the window of a model trained to stream as well, which no model
+ * before it has.
  */
 void upgrade(ModelFile & m) {
-    if (m.layout_version() < 8) m.upgrade_str_array("fastconformer.decoder.modes", {});
-    if (m.layout_version() < 8) m.upgrade_str("fastconformer.speaker.network", "none");
+    if (m.layout_version() < 8) {
+        m.upgrade_str_array("fastconformer.decoder.modes", {});
+        m.upgrade_str("fastconformer.speaker.network", "none");
+        m.upgrade_i32_array("fastconformer.unified.chunks", {});
+    }
     if (m.layout_version() >= 4 && m.layout_version() < 8 && m.one_of("fastconformer.vocabulary.kind", {"none", "haas-asr"}) == "haas-asr") {
         m.upgrade_f32("fastconformer.vocabulary.depth_scaling", 0.5f);
         m.upgrade_f32("fastconformer.vocabulary.alpha", 2.0f);

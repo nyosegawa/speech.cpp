@@ -98,7 +98,7 @@ def expect_error(id, code, option, what):
     print(f"{what}: {code} ({option}) as expected: {m['error']['message'][:100]}")
 
 
-audio, want_text, want_langs, focus_text, requests_of = {}, {}, {}, {}, {}
+audio, want_text, want_langs, requests_of = {}, {}, {}, {}
 for d in dumps:
     # A dump of dump.py --speaker is named by its speaker too, as one clip may be dumped following several.
     with open(os.path.join(d, "meta.json"), encoding="utf-8") as f:
@@ -109,9 +109,7 @@ for d in dumps:
     for request, members, want, want_languages in requests[d]:
         # A language the model only checks is sent too, which must change nothing.
         # The text of a request without options, which a dump that follows a speaker has none of.
-        if request == "auto" and "voice" in members:
-            focus_text[name] = want
-        elif request == "auto":
+        if request == "auto" and "voice" not in members:
             want_text[name], want_langs[name] = want, want_languages
         if request == "auto":
             if not options["language"]["steers"]:
@@ -248,15 +246,17 @@ expect_error("l", "unsupported", "type", "a synthesize")
 w.request({"type": "count_tokens", "id": "l2", "text": "明日の東京は晴れです。"})
 expect_error("l2", "unsupported", None, "count_tokens")
 if info["voice_files"]:
-    # A model with focus mode adds a voice again under another name, which a recognition follows as it follows the first.
+    # A model with focus mode adds a voice again under another name, which the first request of a dump that follows the
+    # first voice follows to the same text.
     followed = [n for n in audio if requests_of[n][0][1].get("voice") == added[0][0]] if added else []
     if not followed:
         raise SystemExit("a model with focus mode needs --add-voice NAME=FILE and a dump of dump.py --speaker whose speaker is NAME")
     w.request({"type": "add_voice", "id": "l3", "name": "again", "path": added[0][1]})
     w.terminal("l3", "end")
     options["voice"]["choices"].append("again")
-    send_audio("l3-again", audio[followed[0]], voice="again")
-    assert w.terminal("l3-again", "end")["text"] == focus_text[followed[0]], followed[0]
+    _, members, want, _ = requests_of[followed[0]][0]
+    send_audio("l3-again", audio[followed[0]], **{**members, "voice": "again"})
+    assert w.terminal("l3-again", "end")["text"] == want, followed[0]
     print(f"add_voice: {added[0][1]} added again as the voice again, which {followed[0]} follows to the same text")
     send_audio("l3-none", short_pcm, voice="no-such-voice")
     expect_error("l3-none", "out_of_range", "voice", "a voice the model does not have")

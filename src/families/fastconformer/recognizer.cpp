@@ -120,6 +120,36 @@ std::vector<float> Recognizer::encode(const std::vector<float> & features, int64
     return out;
 }
 
+std::vector<float> Recognizer::encode_buffered(const std::vector<float> & samples, const Window & window, const std::vector<float> & voiceprint,
+                                               const DecodingProgress & progress) {
+    const size_t frame = (size_t) frontend_.hop_length() * (size_t) encoder_.subsampling_factor();
+    const std::vector<BufferStep> steps = buffer_steps(samples.size(), window, frame);
+    std::vector<float> out, rows;
+    for (size_t i = 0; i < steps.size(); i++) {
+        if (progress && !progress((double) i / (double) steps.size())) return {};
+        const BufferStep & step = steps[i];
+        const std::vector<float> audio(samples.begin() + (ptrdiff_t) step.start, samples.begin() + (ptrdiff_t) (step.start + step.valid));
+        const int64_t frames = frontend_.frames(audio.size());
+        // calc_length() of no frames is none, where the C++ formula's division rounds toward zero.
+        const int64_t t = frames > 0 ? encoder_.subsampled_frames(frames) : 0;
+        // NeMo's last step decodes what its encoder gives after the left context, which may be nothing.
+        const int64_t decoded = step.last ? t - step.offset : window.chunk;
+        if (decoded <= 0) continue;
+        if (step.offset + decoded > t) throw std::logic_error("a buffered step decodes frames its buffer does not give");
+        Graph g;
+        const PlacedWindow placed{window, step.offset};
+        ggml_tensor * encoded = encoder_.build(g, frontend_.features(audio), frames, nullptr, voiceprint, &placed);
+        encoded = ggml_view_2d(g.ctx(), encoded, encoded->ne[0], decoded, encoded->nb[1], (size_t) step.offset * encoded->nb[1]);
+        ggml_tensor * projected = project(g.ctx(), encoded);
+        g.output(projected);
+        g.compute(backend_, allocr_);
+        Graph::read(projected, rows);
+        out.insert(out.end(), rows.begin(), rows.end());
+    }
+    if (progress && !progress(1.0)) return {};
+    return out;
+}
+
 std::vector<float> with_edge_silence(const std::vector<float> & samples, size_t edge) {
     if (samples.empty() || edge == 0) return samples;
     std::vector<float> out(edge + samples.size() + edge, 0.0f);

@@ -13,8 +13,9 @@ bytes, the settings of the decoding transcribe() runs (greedy TDT's durations an
 alignment-length synchronous beam search, or greedy RNN-T's limit) and, for RNN-T's beam search, the limit of the greedy
 decoding NeMo also runs on it, for Haas the settings of Haas-ASR's custom vocabulary with what SentencePiece encodes a
 word with, for Haas-ja-v1.5 the speaker network that turns an enrollment into the voiceprint it follows, its SHA-256
-and the FiLM of focus mode that follows the voiceprint, for a
-cache-aware streaming checkpoint the chunks it streams in and its language prompt, every other constant
+and the FiLM of focus mode that follows the voiceprint, for a cache-aware streaming checkpoint the chunks it streams in
+and its language prompt, for a model trained to stream as well (Haas-ja-v1.5) the window of Haas-ASR's buffered stream,
+every other constant
 the C++ reads and the model's identity in the GGUF specification's general keys. A hybrid checkpoint's CTC head is left
 out, since NeMo decodes with its transducer.
 
@@ -361,6 +362,30 @@ if streaming:
     w.add_uint32("fastconformer.streaming.default_chunk_frames", DEFAULT_CHUNK_FRAMES[args.model])
     w.add_uint32("fastconformer.streaming.pre_encode_frames", pre_encode_frames)
     w.add_uint32("fastconformer.streaming.drop_frames", drop_frames)
+# The window of a model trained both offline and streaming, which Haas-ASR streams by NeMo's buffered algorithm
+# (haas_asr/streaming.py), in encoder frames: the config's `unified` left context and default chunk and right context,
+# the chunks a stream takes, those of Haas-ASR's CHUNKS within the range of the chunks the model was trained on, and the
+# right contexts it was trained on, any between whose least and most a stream takes, as streaming.window() allows them.
+# Its encoder is the offline one, its attention over the whole utterance and its convolutions symmetric, which the
+# window restricts. Every other checkpoint has no chunks and none of the rest.
+unified = cfg.get("unified")
+unified_chunks = []
+if unified is not None:
+    from haas_asr import streaming as haas_streaming
+
+    assert not streaming and attention == "rel_pos" and not pin.get("edge_silence_seconds")
+    assert unified.get("chunks") and unified.get("rights")
+    trained = [int(c) for c in unified.chunks]
+    unified_chunks = [c for c in haas_streaming.CHUNKS if min(trained) <= c <= max(trained)]
+    rights = [int(r) for r in unified.rights]
+    assert int(unified.chunk) in unified_chunks and min(rights) <= int(unified.right) <= max(rights) and int(unified.left) >= 0
+    assert haas_streaming.window(model) == haas_streaming.StreamingContext(int(unified.left), int(unified.chunk), int(unified.right))
+add_array("fastconformer.unified.chunks", unified_chunks, GGUFValueType.INT32)
+if unified_chunks:
+    w.add_uint32("fastconformer.unified.left", int(unified.left))
+    w.add_uint32("fastconformer.unified.chunk", int(unified.chunk))
+    w.add_uint32("fastconformer.unified.right", int(unified.right))
+    add_array("fastconformer.unified.rights", rights, GGUFValueType.INT32)
 # The language prompt: the locales of the file's languages, each with the index of the one-hot input it gives, the
 # index that has the model find the language itself, and the prompt a request without a language takes.
 locales = LOCALES.get(args.model, [])

@@ -62,7 +62,7 @@ extern "C" {
  * version and a minor version of m or more. Version 4.0 is first released with speech.cpp 0.10.0, and a declaration
  * added since says the version that added it.
  */
-#define SPEECH_API_VERSION_MINOR 7
+#define SPEECH_API_VERSION_MINOR 8
 
 /** The SPEECH_API_VERSION_MAJOR the library was built with, for a caller that loads it at run time. */
 SPEECH_API int speech_api_version_major(void);
@@ -84,7 +84,10 @@ typedef enum speech_status {
     SPEECH_CANCELLED = 1,
     /** The caller's mistake: a NULL pointer, an empty text, a value of the wrong type, a call out of order. */
     SPEECH_ERROR_INVALID_ARGUMENT = -1,
-    /** The model cannot do what was asked: an option it does not take, given a value other than the neutral one. */
+    /**
+     * The model cannot do what was asked: an option it does not take, given a value other than the neutral one, or two
+     * options it takes but not together.
+     */
     SPEECH_ERROR_UNSUPPORTED = -2,
     /**
      * The model takes the option, but not this value: outside its range, not one of its choices, or too long; or a
@@ -495,7 +498,8 @@ typedef enum speech_option {
      * whitespace alone are skipped, a value of such lines alone is refused when the request runs, and "" (the neutral
      * value) gives none. The decoding boosts the keywords' spellings,
      * and the text has each keyword found in it in its written form, which no decoding's tokens make, so timestamps
-     * with keywords is refused when the request runs. A model whose file offers it takes it (Haas-ja-v1.0).
+     * with keywords is refused when the request runs, as are keywords with chunk_size_ms. A model whose file offers it
+     * takes it (Haas-ja-v1.0).
      */
     SPEECH_OPT_KEYWORDS = 60,
     /**
@@ -563,7 +567,10 @@ typedef enum speech_option {
     /**
      * "chunk_size_ms", an integer: the milliseconds of audio a streaming recognition model computes at a time, each of its
      * frames seeing those after it within the chunk, one of the chunks its model card lists; a larger chunk is more
-     * accurate and waits longer for its words. Added in 4.4.
+     * accurate and waits longer for its words. A model trained both to recognize whole audio and to stream
+     * (Haas-ja-v1.5) has no default: it recognizes the whole audio at once, and a request that sets the option streams
+     * the audio instead, a chunk at a time with right_context_ms after it, and gives the text a live stream of the same
+     * audio ends with. Added in 4.4.
      */
     SPEECH_OPT_CHUNK_SIZE_MS = 76,
     /**
@@ -617,7 +624,15 @@ typedef enum speech_option {
      * codec's own or the name of a smaller decoder distilled from it that the model file holds, which decodes faster at
      * the same rate with a little less fidelity. Added in 4.7.
      */
-    SPEECH_OPT_CODEC_DECODER = 85
+    SPEECH_OPT_CODEC_DECODER = 85,
+    /**
+     * "right_context_ms", an integer: the milliseconds of audio after each chunk of a stream that chunk_size_ms asks for,
+     * which the stream waits for before it decodes the chunk and every frame of the chunk sees, a multiple of the
+     * model's frame within the range it was trained on; a stream's words come chunk_size_ms plus right_context_ms after
+     * they are spoken, and a longer right context is more accurate. Setting it without chunk_size_ms is refused when the
+     * request runs. Added in 4.8.
+     */
+    SPEECH_OPT_RIGHT_CONTEXT_MS = 86
 } speech_option;
 
 /** The type of an option's values, which names the setter that takes them. */
@@ -907,8 +922,8 @@ SPEECH_API int speech_model_info_option_steers(const speech_model_info * info, s
 /**
  * Whether `option` has a default that the model uses when a request does not set it (1). An option without one is
  * required (voice), drawn by the library when it is not set (seed), without effect until it is set (seconds,
- * max_seconds), or given by the rest of the request where it is not set (spkcache_len by streaming_mode,
- * keywords_alpha by keywords).
+ * max_seconds, Haas-ja-v1.5's chunk_size_ms), or given by the rest of the request where it is not set (spkcache_len by
+ * streaming_mode, keywords_alpha by keywords).
  */
 SPEECH_API int speech_model_info_option_has_default(const speech_model_info * info, speech_option option);
 

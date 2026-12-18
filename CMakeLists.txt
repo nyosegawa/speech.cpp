@@ -190,6 +190,7 @@ speech_family(fastconformer
     src/families/fastconformer/guard.cpp
     src/families/fastconformer/speaker.cpp
     src/families/fastconformer/voice-file.cpp
+    src/families/fastconformer/buffered.cpp
 )
 
 # Kanaria speech recognition (Parakeet Inc.): the family.
@@ -605,9 +606,9 @@ foreach(stage frontend encoder ctc sentencepiece speaker)
 endforeach()
 # The transducer and the times, whose dumps' meta.json names their transcript mode, Haas-ASR's custom vocabulary, on the
 # cases of reference/fastconformer/vocabulary_cases.py, the recognition with it, on the dumps of dump.py --words, and the
-# cache-aware streaming encoder and its decoding, on the dumps of dump_streaming.py, which all read with the JSON reader
-# of `speech`.
-foreach(stage transducer times vocabulary words streaming)
+# cache-aware streaming encoder and its decoding, on the dumps of dump_streaming.py, and the buffered stream, on the dumps
+# of dump.py --stream, which all read with the JSON reader of `speech`.
+foreach(stage transducer times vocabulary words streaming buffered)
     add_executable(fastconformer-${stage}-check checks/fastconformer/fastconformer-${stage}-check.cpp tools/common/json-reader.cpp)
     target_include_directories(fastconformer-${stage}-check PRIVATE checks tools/common)
     target_link_libraries(fastconformer-${stage}-check PRIVATE fastconformer)

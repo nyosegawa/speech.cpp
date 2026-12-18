@@ -192,15 +192,15 @@ private:
 
 /**
  * Runs the work of a request and spends the request, unless the family's checks of the whole request refused it
- * before the work passed anything to the caller: a length that the options give together, or a text too long. Such a
- * request is left as it was, to be fixed and run again.
+ * before the work passed anything to the caller: a length that the options give together, a text too long, or options
+ * the model does not take together. Such a request is left as it was, to be fixed and run again.
  */
 template <typename Body>
 void spend(speech_request & request, const RequestRun & run, Body && body) {
     try {
         body();
     } catch (const Error & e) {
-        const bool refused = e.fault() == Fault::InvalidArgument || e.fault() == Fault::OutOfRange;
+        const bool refused = e.fault() == Fault::InvalidArgument || e.fault() == Fault::OutOfRange || e.fault() == Fault::Unsupported;
         request.ran = !refused || run.passed();
         throw;
     } catch (...) {

@@ -22,18 +22,33 @@ public:
 
     /**
      * The three stages report their progress in thirds, the decoding by the frames it has passed: the frontend takes
-     * milliseconds, the encoder runs as one graph, and the decoding steps frame by frame.
+     * milliseconds, the encoder runs as one graph, and the decoding steps frame by frame. A buffered stream computes
+     * the frontend and the encoder of each step together, and reports the steps it has passed in the first two thirds.
      */
     Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run) override {
         // Before the work passes anything to the caller, so that a request whose keywords are refused can be fixed and run.
         const std::optional<fastconformer::Vocabulary> vocabulary = vocabulary_of(values);
         const std::optional<fastconformer::Streaming> streaming = streaming_of(values);
         const std::vector<float> & voiceprint = values.has(SPEECH_OPT_VOICE) ? voices_.at(values.string(SPEECH_OPT_VOICE)) : kNoVoiceprint;
-        int64_t frames = 0;
-        const std::vector<float> features = recognizer_.features(samples, frames);
-        if (!run.progress(1.0 / 3)) return {};
-        const std::vector<float> projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames, voiceprint);
-        if (!run.progress(2.0 / 3)) return {};
+        const std::optional<fastconformer::Window> window = window_of(values);
+        if (window && vocabulary) {
+            throw Error(Fault::Unsupported,
+                        "the option keywords applies only to a recognition of the whole audio, not a stream with chunk_size_ms; leave out "
+                        "keywords or chunk_size_ms",
+                        speech_option_name(SPEECH_OPT_KEYWORDS));
+        }
+        std::vector<float> projected;
+        if (window) {
+            // A buffered stream computes the features of each step's buffer with its encoder, together two thirds.
+            projected = recognizer_.encode_buffered(samples, *window, voiceprint, [&](double done) { return run.progress(done * 2 / 3); });
+            if (run.stopped()) return {};
+        } else {
+            int64_t frames = 0;
+            const std::vector<float> features = recognizer_.features(samples, frames);
+            if (!run.progress(1.0 / 3)) return {};
+            projected = streaming ? recognizer_.encode(features, frames, *streaming) : recognizer_.encode(features, frames, voiceprint);
+            if (!run.progress(2.0 / 3)) return {};
+        }
         const std::string & name = values.has(SPEECH_OPT_DECODING) ? values.string(SPEECH_OPT_DECODING) : recognizer_.decodings().front();
         const int mode = recognizer_.modes().empty() ? 0 : recognizer_.mode(values.string(SPEECH_OPT_TRANSCRIPT_MODE));
         const fastconformer::DecodeOn on = recognizer_.transducer() && values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? fastconformer::DecodeOn::Cpu
@@ -108,6 +123,39 @@ private:
     }
 
     /**
+     * The window of a request that streams a model trained to stream as well, one that sets chunk_size_ms, in encoder
+     * frames: the chunk of chunk_size_ms, one of fastconformer.unified.chunks, the right context of right_context_ms,
+     * and the file's left context; or none for a request without chunk_size_ms, which takes no right_context_ms, and
+     * for another model. right_context_ms is a whole number of frames within the range the table holds.
+     */
+    std::optional<fastconformer::Window> window_of(const RequestValues & values) const {
+        if (!recognizer_.buffered()) return std::nullopt;
+        const ModelFile & m = recognizer_.model();
+        if (!values.has(SPEECH_OPT_CHUNK_SIZE_MS)) {
+            if (values.given(SPEECH_OPT_RIGHT_CONTEXT_MS)) {
+                throw Error(Fault::InvalidArgument, "the option right_context_ms applies only to a stream; leave it out or give chunk_size_ms",
+                            speech_option_name(SPEECH_OPT_RIGHT_CONTEXT_MS));
+            }
+            return std::nullopt;
+        }
+        const int64_t chunk = values.integer(SPEECH_OPT_CHUNK_SIZE_MS), right = values.integer(SPEECH_OPT_RIGHT_CONTEXT_MS), frame = recognizer_.frame_ms();
+        const std::vector<int32_t> chunks = m.i32_array("fastconformer.unified.chunks");
+        if (chunk % frame != 0 || std::find(chunks.begin(), chunks.end(), (int32_t) (chunk / frame)) == chunks.end()) {
+            std::string sizes;
+            for (int32_t c : chunks) sizes += (sizes.empty() ? "" : ", ") + std::to_string(c * frame);
+            throw Error(Fault::OutOfRange, "the model streams in chunks of " + sizes + " ms, not " + std::to_string(chunk) + " ms; give one of them",
+                        speech_option_name(SPEECH_OPT_CHUNK_SIZE_MS));
+        }
+        if (right % frame != 0) {
+            throw Error(Fault::OutOfRange,
+                        "the right context is a whole number of the model's " + std::to_string(frame) + " ms frames, not " + std::to_string(right) +
+                            " ms; give a multiple of " + std::to_string(frame),
+                        speech_option_name(SPEECH_OPT_RIGHT_CONTEXT_MS));
+        }
+        return fastconformer::Window{(int) m.u32("fastconformer.unified.left"), (int) (chunk / frame), (int) (right / frame)};
+    }
+
+    /**
      * The vocabulary of the request's keywords, or none for a request without keywords, which takes no keywords_alpha or
      * keywords_guard. A request with keywords takes no timestamps, since the keywords write the text after the decoding,
      * so that no decoding's tokens make it. Keywords of blank lines alone are refused rather than read as none, so that a
@@ -179,7 +227,9 @@ private:
  * mode, its default the first, which Haas-ASR's ModeTransducerModel takes when a call names none. A model with a
  * speaker network (Haas-ja-v1.5) takes voice files, the voiceprints of speakers made from their recordings, which bind
  * to its speaker network's SHA-256, and a request's voice, which it follows in focus mode; a request without one
- * follows no speaker, as Haas-ASR's transcribe() does without a voiceprint.
+ * follows no speaker, as Haas-ASR's transcribe() does without a voiceprint. A model trained to stream as well
+ * (Haas-ja-v1.5) takes chunk_size_ms, which streams the request where it is set, and right_context_ms, its default the
+ * file's.
  */
 FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file) {
     FamilyInfo info;
@@ -212,10 +262,17 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
                               file->path() + " has layout " + std::to_string(file->layout_version()) +
                                   ", which lacks the settings of Haas-ASR's custom vocabulary that keywords needs; " + file->remedy()});
     }
+    // The milliseconds of an encoder frame: the hop length times the subsampling factor, at the model's rate.
+    const int64_t frame = (int64_t) file->u32("fastconformer.frontend.hop_length") * file->u32("fastconformer.encoder.subsampling_factor") *
+                          1000 / file->u32("speech.sample_rate");
+    const std::vector<int32_t> unified = file->i32_array("fastconformer.unified.chunks");
+    if (!unified.empty()) {
+        // A model trained to stream as well recognizes the whole audio at once unless a request streams it with a chunk,
+        // so that the option has no default.
+        const auto [least, most] = std::minmax_element(unified.begin(), unified.end());
+        info.options.push_back({SPEECH_OPT_CHUNK_SIZE_MS, false, true, std::nullopt, (double) (*least * frame), (double) (*most * frame)});
+    }
     if (file->str("fastconformer.encoder.attention") == "rel_pos_chunked") {
-        // The milliseconds of an encoder frame: the hop length times the subsampling factor, at the model's rate.
-        const int64_t frame = (int64_t) file->u32("fastconformer.frontend.hop_length") * file->u32("fastconformer.encoder.subsampling_factor") *
-                              1000 / file->u32("speech.sample_rate");
         const std::vector<int32_t> chunks = file->i32_array("fastconformer.streaming.chunk_frames");
         const auto [least, most] = std::minmax_element(chunks.begin(), chunks.end());
         info.options.push_back({SPEECH_OPT_CHUNK_SIZE_MS, false, true, (int64_t) (file->u32("fastconformer.streaming.default_chunk_frames") * frame),
@@ -226,6 +283,12 @@ FamilyInfo describe_fastconformer(const std::shared_ptr<const ModelFile> & file)
         OptionSpec mode{SPEECH_OPT_TRANSCRIPT_MODE, false, true, modes.front()};
         mode.choices = modes;
         info.options.push_back(mode);
+    }
+    if (!unified.empty()) {
+        const std::vector<int32_t> rights = file->i32_array("fastconformer.unified.rights");
+        const auto [least, most] = std::minmax_element(rights.begin(), rights.end());
+        info.options.push_back({SPEECH_OPT_RIGHT_CONTEXT_MS, false, true, (int64_t) (file->u32("fastconformer.unified.right") * frame),
+                                (double) (*least * frame), (double) (*most * frame)});
     }
     return info;
 }

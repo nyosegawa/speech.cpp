@@ -10,6 +10,8 @@ enum class Fault {
     InvalidArgument,
     /** A value the model does not take, though it takes the input: outside its range, or too long. */
     OutOfRange,
+    /** What the model cannot do, though it takes each option asked: two options it does not take together. */
+    Unsupported,
     /** A model, voice or audio file whose content cannot be used. */
     File,
     /** A device that is not there, does not start, or fails while it computes. */

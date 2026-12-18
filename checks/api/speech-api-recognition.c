@@ -3,7 +3,8 @@
  * model without a warm-up, compares the information read without loading with the loaded model's, refuses each option's
  * values with the category and the option's name, recognizes the audio of each dump of reference/fastconformer/dump.py,
  * reference/qwen3-asr/dump.py or reference/nemotron-transcribe/dump.py, the first with the transcript mode its meta.json
- * names where that is not the model's default, the last with the prompt its request gives or with speakers for the
+ * names where that is not the model's default and, for a dump of dump.py --stream, with the chunk_size_ms and
+ * right_context_ms it names, the last with the prompt its request gives or with speakers for the
  * model card's prompt for speaker tags, its text then without the tags, and compares the text
  * with the dump's text byte for byte, the stop with the dump's, at the model's limit where qwen-asr's decoding of a
  * part reached max_new_tokens, and the languages with the one qwen-asr parsed, or those it merged from the parts of an
@@ -37,7 +38,8 @@
 /**
  * What a recognition asks besides its audio: timestamps, and a language, a prompt and a decoding where they are not
  * NULL, decode_on_cpu where it is 0 or 1 rather than -1, a draft where it is not NULL, speakers where it is 1,
- * chunk_size_ms where it is above 0, and a transcript mode and a voice where they are not NULL.
+ * chunk_size_ms where it is above 0, a transcript mode and a voice where they are not NULL, and right_context_ms where it
+ * is not NULL.
  */
 typedef struct {
     int timestamps;
@@ -50,6 +52,7 @@ typedef struct {
     int chunk_size_ms;
     const char * transcript_mode;
     const char * voice;
+    const int * right_context_ms;
 } Asked;
 
 /**
@@ -93,6 +96,7 @@ static speech_status recognize(speech_model * model, const float * samples, size
         (asked.chunk_size_ms > 0 && speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, asked.chunk_size_ms) != SPEECH_OK) ||
         (asked.transcript_mode && speech_request_set_string(r, SPEECH_OPT_TRANSCRIPT_MODE, asked.transcript_mode) != SPEECH_OK) ||
         (asked.voice && speech_request_set_string(r, SPEECH_OPT_VOICE, asked.voice) != SPEECH_OK) ||
+        (asked.right_context_ms && speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, *asked.right_context_ms) != SPEECH_OK) ||
         (progress && speech_request_set_progress(r, record_progress, progress) != SPEECH_OK)) {
         fail("a request's audio or option");
         speech_request_free(r);
@@ -386,6 +390,22 @@ static char * meta_member(const char * folder, const char * key) {
     return out;
 }
 
+/** Whether the meta.json in `folder` has the integer member `key`, which goes to `value`. */
+static int meta_integer(const char * folder, const char * key, int * value) {
+    char path[4096 + 16], pattern[128];
+    size_t size = 0;
+    snprintf(path, sizeof path, "%s/meta.json", folder);
+    snprintf(pattern, sizeof pattern, "\"%s\": ", key);
+    char * meta = read_whole(path, &size);
+    const char * at = meta ? strstr(meta, pattern) : NULL;
+    char * end = NULL;
+    const long read = at ? strtol(at + strlen(pattern), &end, 10) : 0;
+    const int found = at && end != at + strlen(pattern);
+    if (found) *value = (int) read;
+    free(meta);
+    return found;
+}
+
 /**
  * Whether `dump` is one of reference/qwen3-asr/dump.py of an input that qwen-asr split, which holds its split.npy and
  * the request without options alone: under auto/, the texts of the parts joined and their languages merged as
@@ -498,19 +518,23 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     if (speech_model_get_info(model, &info) != SPEECH_OK) return fail("speech_model_get_info");
     const int takes_prompt = speech_model_info_takes(info, SPEECH_OPT_PROMPT), takes_timestamps = speech_model_info_takes(info, SPEECH_OPT_TIMESTAMPS);
     // A request refused before its work is fixed and run again: one with a prompt whose tokens, beside the audio's and
-    // the most the model writes, are more than the decoder's positions, for a streaming model, which pads any audio to
-    // an encoder frame and recognizes it, one of a chunk within the option's range that the model does not stream in,
-    // or, for another model that takes no prompt, one of less audio than the model recognizes. A model that hears its
+    // the most the model writes, are more than the decoder's positions, for a model that takes a chunk, which pads any
+    // audio to an encoder frame and recognizes it, one of a chunk within the option's range that the model does not
+    // stream in, fixed with the default chunk or, for a model whose chunk has no default (Haas-ja-v1.5, which streams
+    // only when asked to), the least, or, for another model that takes no prompt, one of less audio than the model
+    // recognizes. A model that hears its
     // audio with silence on either side, as Kanaria and reazonspeech-v2 do, recognizes audio of any length, so that its
     // request of 100 samples runs and is then refused a second run.
     const int takes_chunk = speech_model_info_takes(info, SPEECH_OPT_CHUNK_SIZE_MS);
     int64_t chunk_ms = 0;
     double least = 0, most = 0;
     int exclusive = 0;
-    if (takes_chunk && (speech_model_info_option_default_int(info, SPEECH_OPT_CHUNK_SIZE_MS, &chunk_ms) != SPEECH_OK ||
+    if (takes_chunk && ((speech_model_info_option_has_default(info, SPEECH_OPT_CHUNK_SIZE_MS) &&
+                         speech_model_info_option_default_int(info, SPEECH_OPT_CHUNK_SIZE_MS, &chunk_ms) != SPEECH_OK) ||
                         speech_model_info_option_range(info, SPEECH_OPT_CHUNK_SIZE_MS, &least, &most, &exclusive) != SPEECH_OK)) {
         return fail("the default or range of chunk_size_ms");
     }
+    if (takes_chunk && !chunk_ms) chunk_ms = (int64_t) least;
     char * long_prompt = NULL;
     if (takes_prompt) {
         const size_t words = 70000;
@@ -548,6 +572,26 @@ static int check_refusals(speech_model * model, const char * model_path, const f
             return fail("a request with speakers and a prompt");
         }
         ok &= expect(speech_transcribe(r), SPEECH_ERROR_OUT_OF_RANGE, "prompt", "speakers with a prompt");
+        speech_request_free(r);
+    }
+    // A model that streams when a request sets chunk_size_ms refuses right_context_ms without it and a right context
+    // that is not a whole number of its frames before the work, and keywords with chunk_size_ms, which it cannot
+    // stream, so that the same request without keywords runs.
+    if (speech_model_info_takes(info, SPEECH_OPT_RIGHT_CONTEXT_MS)) {
+        if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, n, rate) != SPEECH_OK ||
+            speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, 0) != SPEECH_OK) {
+            return fail("a request with right_context_ms");
+        }
+        ok &= expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, "right_context_ms", "right_context_ms without chunk_size_ms") &&
+              expect(speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, chunk_ms), SPEECH_OK, NULL, "chunk_size_ms after the refusal") &&
+              expect(speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, 1), SPEECH_OK, NULL, "a right context within the range") &&
+              expect(speech_transcribe(r), SPEECH_ERROR_OUT_OF_RANGE, "right_context_ms", "a right context of no whole frame") &&
+              expect(speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, 0), SPEECH_OK, NULL, "a right context of none") &&
+              (!speech_model_info_takes(info, SPEECH_OPT_KEYWORDS) ||
+               (expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース"), SPEECH_OK, NULL, "keywords with chunk_size_ms") &&
+                expect(speech_transcribe(r), SPEECH_ERROR_UNSUPPORTED, "keywords", "keywords with chunk_size_ms") &&
+                expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, ""), SPEECH_OK, NULL, "no keywords after the refusal"))) &&
+              expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request streamed without keywords");
         speech_request_free(r);
     }
     // A model that takes keywords refuses keywords_alpha without them, timestamps with them, keywords of blank lines
@@ -688,6 +732,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         audio[d] = read_audio(dumps[d], &n);
         lengths[d] = n;
         Asked asked = plain;
+        int right_ms = 0;
         char * prompt = NULL, * mode = NULL, * forced = NULL, * style = NULL;
         // A dump of dump.py --speaker follows the speaker of its voiceprint, which a voice of the same name holds.
         char * speaker = meta_member(dumps[d], "speaker");
@@ -719,6 +764,10 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
                 return fail("the default of transcript_mode");
             }
             if (strcmp(style, default_style) != 0) asked.transcript_mode = style;
+            // A dump of dump.py --stream, streamed with the chunk and the right context it names.
+            if (meta_integer(dumps[d], "chunk_size_ms", &asked.chunk_size_ms) && meta_integer(dumps[d], "right_context_ms", &right_ms)) {
+                asked.right_context_ms = &right_ms;
+            }
             texts[d] = read_whole(path, &text_size);
         } else {
             texts[d] = read_whole(path, &text_size);
@@ -835,6 +884,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             Asked elsewhere = {timestamps, NULL, NULL, decoding, !decode_on_cpu};
             elsewhere.transcript_mode = asked.transcript_mode;
             elsewhere.voice = asked.voice;
+            elsewhere.chunk_size_ms = asked.chunk_size_ms;
+            elsewhere.right_context_ms = asked.right_context_ms;
             if (!want || recognize(model, audio[d], n, rate, elsewhere, NULL, &text, NULL, NULL) != SPEECH_OK) {
                 fprintf(stderr, "FAIL: %s: no %s, or the audio cannot be recognized with decode_on_cpu %s\n", dumps[d], file,
                         decode_on_cpu ? "false" : "true");

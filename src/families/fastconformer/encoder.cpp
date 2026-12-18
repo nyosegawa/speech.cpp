@@ -270,7 +270,7 @@ ggml_tensor * Encoder::attention(Graph & g, ggml_tensor * x, const AttentionInpu
     ggml_tensor * bd = mul_mat(ctx, p, qv);
     bd = ggml_view_3d(ctx, bd, t, t, heads_, (size_t) (2 * t - 2) * sizeof(float), bd->nb[2], (size_t) (t - 1) * sizeof(float));
     ggml_tensor * scores = ggml_add(ctx, ac, bd);
-    ggml_tensor * weights = ggml_soft_max_ext(ctx, scores, nullptr, 1.0f / std::sqrt((float) dk), 0.0f);
+    ggml_tensor * weights = ggml_soft_max_ext(ctx, scores, in.mask, 1.0f / std::sqrt((float) dk), 0.0f);
 
     // [d_k, heads, T] to [T, d_k, heads], so that the product contracts over the keys.
     ggml_tensor * vt = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3));
@@ -418,7 +418,8 @@ ggml_tensor * Encoder::chunk_attention(Graph & g, ggml_tensor * x, const Attenti
  * frames replace. The depthwise convolution takes [channels, T] as it is, an image one row high with the padding of its
  * width, rather than transposed for ggml_ssm_conv() and padded by two concatenations, which copy it three times.
  */
-ggml_tensor * Encoder::convolution(Graph & g, ggml_tensor * x, const std::string & name, ggml_tensor * cache) const {
+ggml_tensor * Encoder::convolution(Graph & g, ggml_tensor * x, const std::string & name, ggml_tensor * cache,
+                                   const std::vector<ggml_tensor *> & past) const {
     ggml_context * ctx = g.ctx();
     const int64_t t = x->ne[1];
     ggml_tensor * h = layer_norm(ctx, x, name + "_norm");
@@ -430,19 +431,42 @@ ggml_tensor * Encoder::convolution(Graph & g, ggml_tensor * x, const std::string
         g.copy(ggml_view_2d(ctx, h, d_model_, conv_before_, h->nb[1], (size_t) t * h->nb[1]), cache);
         pad = 0;
     }
+    ggml_tensor * glu = h;
     h = ggml_reshape_2d(ctx, depthwise(ctx, ggml_reshape_3d(ctx, h, d_model_, h->ne[1], 1), kernel, 1, pad, 0), d_model_, t);
+    // A window's hidden taps, subtracted from the whole convolution as _dcc_correction() subtracts them from the
+    // convolution's output before its batch norm, which the converter folds into the weights these taps are.
+    for (size_t o = 1; o < past.size(); o++) {
+        if (!past[o]) continue;
+        ggml_tensor * weight = m_.tensor(name + "_dw.weight");
+        ggml_tensor * tap = ggml_reshape_2d(ctx, ggml_cont(ctx, ggml_view_2d(ctx, weight, 1, d_model_, weight->nb[1], (conv_before_ + o) * weight->nb[0])),
+                                            d_model_, 1);
+        ggml_tensor * later = ggml_view_2d(ctx, glu, d_model_, t - (int64_t) o, glu->nb[1], o * glu->nb[1]);
+        h = ggml_sub(ctx, h, ggml_pad(ctx, ggml_mul(ctx, ggml_mul(ctx, later, tap), past[o]), 0, (int) o, 0, 0));
+    }
     if (!conv_layer_norm_ || use_bias_) h = ggml_add(ctx, h, m_.tensor(name + "_dw.bias"));
     if (conv_layer_norm_) h = layer_norm(ctx, h, name + "_dw_norm");
     h = ggml_silu(ctx, h);
     return ggml_add(ctx, x, linear(ctx, h, name + "_pw2", use_bias_));
 }
 
-ggml_tensor * Encoder::conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages, const std::vector<float> & voiceprint) const {
+ggml_tensor * Encoder::conformer(Graph & g, ggml_tensor * x, EncoderCaches * caches, EncoderStages * stages, const std::vector<float> & voiceprint,
+                                const PlacedWindow * window) const {
     ggml_context * ctx = g.ctx();
     const int64_t t = x->ne[1];
     if (xscale_ != 1.0f) x = ggml_scale(ctx, x, xscale_);
-    const AttentionInputs in = attention_inputs(g, caches ? caches->valid + t : t);
+    AttentionInputs in = attention_inputs(g, caches ? caches->valid + t : t);
     ggml_tensor * print = voiceprint.empty() ? nullptr : g.input(voiceprint, (int64_t) voiceprint.size());
+    std::vector<ggml_tensor *> past;
+    if (window) {
+        in.mask = g.input(attention_mask(t, *window), t, t);
+        // The taps after a frame are those of the symmetric convolution's kernel past its centre.
+        for (int o = 1; o < conv_kernel_ - conv_before_ && o < t; o++) {
+            const std::vector<float> hidden = taps_past_end(t, *window, o);
+            if (hidden.empty()) continue;
+            past.resize((size_t) o + 1, nullptr);
+            past[(size_t) o] = g.input(hidden, 1, t - o);
+        }
+    }
 
     // ConformerLayer.forward() (conformer_modules.py): a half-step feed-forward, attention, convolution, another
     // half-step feed-forward, each on a pre-norm residual, and a final norm.
@@ -451,7 +475,7 @@ ggml_tensor * Encoder::conformer(Graph & g, ggml_tensor * x, EncoderCaches * cac
         if (print && std::find(film_layers_.begin(), film_layers_.end(), l) != film_layers_.end()) x = film(ctx, x, print, l);
         x = feed_forward(ctx, x, p + "ff1");
         x = caches ? chunk_attention(g, x, in, *caches, l) : attention(g, x, in, p + "attn");
-        x = convolution(g, x, p + "conv", caches ? caches->convolution(l) : nullptr);
+        x = convolution(g, x, p + "conv", caches ? caches->convolution(l) : nullptr, past);
         x = feed_forward(ctx, x, p + "ff2");
         x = layer_norm(ctx, x, p + "out_norm");
         if (stages) stages->layers.push_back(x);
@@ -460,12 +484,13 @@ ggml_tensor * Encoder::conformer(Graph & g, ggml_tensor * x, EncoderCaches * cac
 }
 
 ggml_tensor * Encoder::build(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages,
-                             const std::vector<float> & voiceprint) const {
+                             const std::vector<float> & voiceprint, const PlacedWindow * window) const {
     if (chunked_) throw std::logic_error("a streaming encoder runs chunk by chunk with build_chunk()");
     if (!voiceprint.empty() && film_layers_.empty()) throw std::logic_error("a voiceprint was given to an encoder without focus mode");
+    if (window && local_) throw std::logic_error("a streaming window restricts attention over the whole utterance, not local attention");
     ggml_tensor * x = subsample(g, features, frames);
     if (stages) stages->subsampled = x;
-    return conformer(g, x, nullptr, stages, voiceprint);
+    return conformer(g, x, nullptr, stages, voiceprint, window);
 }
 
 ggml_tensor * Encoder::film(ggml_context * ctx, ggml_tensor * x, ggml_tensor * voiceprint, int layer) const {
@@ -489,7 +514,7 @@ ggml_tensor * Encoder::build_chunk(Graph & g, const std::vector<float> & feature
     ggml_tensor * x = subsample(g, input, frames);
     x = ggml_view_2d(ctx, x, d_model_, x->ne[1] - chunk.drop, x->nb[1], (size_t) chunk.drop * x->nb[1]);
     if (stages) stages->subsampled = x;
-    x = conformer(g, x, &caches, stages, {});
+    x = conformer(g, x, &caches, stages, {}, nullptr);
     caches.valid = std::min<int64_t>(context_, caches.valid + x->ne[1]);
     return x;
 }
