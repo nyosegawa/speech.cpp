@@ -45,6 +45,8 @@ std::string strip(const std::string & text) {
 
 }  // namespace
 
+std::string words_text(const Detokenizer & detokenizer, const std::vector<int32_t> & ids) { return strip(detokenizer.text(ids)); }
+
 std::vector<std::string> word_entries(const std::string & words) {
     std::vector<std::string> entries;
     size_t from = 0;
@@ -127,17 +129,15 @@ WordsText WordsModel::recognize(Recognizer & recognizer, const Vocabulary & voca
     const Detokenizer & detokenizer = recognizer.detokenizer();
     WordsText out;
     const Decoding plain = recognizer.decoding(projected, name, on, [&](double done) { return !progress || progress(done / 2); }, mode);
-    out.plain = strip(detokenizer.text(plain.ids));
+    out.plain = words_text(detokenizer, plain.ids);
     out.speech = has_speech(samples, speech_rms_, (size_t) speech_frame_);
-    std::string text = out.plain;
     if (out.speech) {
         const BoostingTree boosting = tree(vocabulary);
         const Decoding boosted = recognizer.decoding(projected, name, on, [&](double done) { return !progress || progress((1 + done) / 2); },
                                                      Boost{boosting, vocabulary.alpha()}, mode);
-        out.boosted = strip(detokenizer.text(boosted.ids));
-        if (out.boosted != out.plain) text = guard ? guarded(out.plain, out.boosted, vocabulary) : out.boosted;
+        out.boosted = words_text(detokenizer, boosted.ids);
     }
-    out.text = vocabulary.format(text);
+    out.text = chosen(out.plain, out.boosted, vocabulary, guard, out.speech);
     return out;
 }
 

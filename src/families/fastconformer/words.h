@@ -7,6 +7,7 @@
 
 #include "boosting.h"
 #include "decoder.h"
+#include "detokenizer.h"
 #include "model-file.h"
 #include "sentencepiece.h"
 #include "vocabulary.h"
@@ -18,6 +19,9 @@ enum class DecodeOn;
 
 /** The entries of words given one a line, as Vocabulary.parse() takes each: the lines, but for those of whitespace alone. */
 std::vector<std::string> word_entries(const std::string & words);
+
+/** The text of a decoding's tokens as Haas-ASR reads it with words: the detokenizer's, stripped as str.strip() strips it. */
+std::string words_text(const Detokenizer & detokenizer, const std::vector<int32_t> & ids);
 
 /** What Haas-ASR's recognition with words found (haas_asr.boosting.transcribe()). */
 struct WordsText {

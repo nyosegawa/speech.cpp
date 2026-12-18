@@ -1,6 +1,6 @@
 """Writes <out dir>/vocabulary-cases.json, the cases checks/fastconformer/fastconformer-vocabulary-check compares the
 port of Haas-ASR's custom vocabulary (src/families/fastconformer/vocabulary.cpp and guard.cpp) with: what Haas-ASR's own
-Vocabulary, default_alpha(), spellings(), guarded() and has_speech() give.
+Vocabulary, default_alpha(), spellings(), guarded(), has_speech() and StreamGuard give.
 
 usage: uv run --project haas python vocabulary_cases.py <out dir>
 
@@ -14,13 +14,15 @@ The file holds one JSON object:
   default_alpha  default_alpha()'s constants, as the converter writes them (pins.default_alpha_settings()), and
                  [words, default_alpha(words)] for every number of words up to 2000 in alphas
   vocabularies   entries as Vocabulary.parse() reads them and an alpha, or null for the default, the words, readings,
-                 spellings and alpha of the Vocabulary they make, and transcripts with what its find() and format()
-                 give of each
+                 spellings and alpha of the Vocabulary they make, and transcripts with what its find(), format() and
+                 unfinished() give of each, and word_run_start() at each of its positions
   refused        entries Vocabulary refuses with a ValueError
   spellings      a written form and readings, and spellings() of them
   guarded        a vocabulary (its index in vocabularies), texts decoded without and with it, the opcodes of
                  difflib.SequenceMatcher(None, plain, boosted, autojunk=False) and guarded() of them
   has_speech     samples (float32, little-endian, in hex), a loudness and a frame, and has_speech() of them
+  stream_guards  a vocabulary (its index in vocabularies), StreamGuard's guard, and for each update() and then finish()
+                 the texts decoded without and with it so far, whether there was speech, and the text settled after it
 
 The cases are those of Haas-ASR's tests/test_vocabulary.py, asserted to give the tests' values; vocabularies of
 Japanese names and terms, ASCII, full-width and spaced words, mixed scripts, Greek, U+0130 and combining marks, with
@@ -29,7 +31,9 @@ kana, width or case and with spaces; the separators ＝, 、 and ，; written fo
 both, found or not at the edges of katakana words, with ー after hiragana and after katakana; vocabularies of 1 to
 1000 words without an alpha; pairs of texts at and past each of the guard's limits, with clause punctuation inside and
 at the edges and between digits; pairs of random texts over small alphabets, for SequenceMatcher's ties and long equal
-runs; and signals whose loudest frame is just at or just under the loudness, of lengths around a frame's end.
+runs; signals whose loudest frame is just at or just under the loudness, of lengths around a frame's end; and streams
+whose two texts grow by random steps, now and then ending in a character still being decoded, guarded and not. The
+cases that came before StreamGuard are drawn first, so that they stay as they were.
 """
 
 import difflib
@@ -398,12 +402,76 @@ add_speech(np.array([np.nan] * 480 + [0.0] * 480, np.float32), rms, frame)
 add_speech(np.array([np.nan] * 480 + [0.5] * 480, np.float32), rms, frame)
 add_speech(np.array([np.inf] + [0.0] * 479, np.float32), rms, frame)
 
+# The stream's guard, added after every case above so that their random draws stay as they were. Each transcript gains
+# unfinished() and word_run_start() at each position; each stream is a vocabulary, the guard, the texts of the two
+# decodings after each step with whether there was speech and the text StreamGuard settles, and the same at the end.
+unfinished_index, unfinished = add_vocabulary(["Haas=ハース", "Hearst=ハースト", "AI"], [
+    "今日も", "今日は", "今日はハ", "今日はハース", "今日はハーストです", "ハスです", "my a", "my ai", "my ai.", "mai", "えーハース", "ハーー", "えーー", "ａｉ"],
+    random_texts=40)
+assert [unfinished.unfinished(t["text"]) for t in vocabularies[unfinished_index]["transcripts"][:10]] == [3, 3, 3, 3, 9, 4, 3, 3, 6, 3]
+stream_guards = []
+
+
+def add_stream(index, v, guard, steps, final):
+    """Runs StreamGuard over `steps`, (plain, boosted, speech) after each step, and finishes with `final`; their texts."""
+    g = boosting.StreamGuard(v, guard)
+    updates = [[plain, boosted, speech, g.update(plain, boosted, speech)] for plain, boosted, speech in steps]
+    end = [*final, g.finish(*final)]
+    stream_guards.append({"vocabulary": index, "guard": guard, "updates": updates, "finish": end})
+    return [u[3] for u in updates], end[3]
+
+
+haas_index, haas = add_vocabulary(["Haas=ハース"], random_texts=0)
+both = add_vocabulary(["AI", "freee=フリー"], random_texts=0)
+spaced = add_vocabulary(["Car=カ ー"], random_texts=0)
+tokyo = add_vocabulary(["東京=トウキョウ"], random_texts=0)
+# The cases of Haas-ASR's tests/test_vocabulary.py, with the values they assert.
+for (index, v), guard, steps, final, shown, text in (
+        ((haas_index, haas), True, [("今日は", "今日は"), ("今日はハ", "今日はハー"), ("今日はハス", "今日はハース"), ("今日はハスです", "今日はハースです")],
+         ("今日はハスです。", "今日はハースです。"), ["今日は", "今日は", "今日は", "今日はHaasです"], "今日はHaasです。"),
+        ((haas_index, haas), True, [("今日は", "今日は"), ("今日ははい", "今日はハーい"), ("今日ははいそう", "今日はハーいそう")],
+         ("今日ははいそう", "今日はハーいそう"), ["今日は", "今日は", "今日ははいそう"], "今日ははいそう"),
+        ((haas_index, haas), False, [], ("ははい", "ハーい"), [], "ハーい"),
+        (both, True, [("th", "th"), ("thai", "thai")], ("thai です", "thai です"), ["", ""], "thai です"),
+        (both, True, [("the ", "the "), ("the ai", "the ai")], ("the ai です", "the ai です"), ["the ", "the "], "the AI です"),
+        (both, True, [("フリー", "フリー"), ("フリーダム", "フリーダム")], ("フリーダムです", "フリーダムです"), ["", ""], "フリーダムです"),
+        (both, True, [("フリー", "フリー"), ("フリーです", "フリーです")], ("フリーです", "フリーです"), ["", "freeeです"], "freeeです"),
+        ((haas_index, haas), True, [("えーハスです", "えーハースです")], ("えーハスです。", "えーハースです。"), ["えーHaasです"], "えーHaasです。"),
+        (spaced, True, [("このカ ード", "このカ ード")], ("このカ ードです", "このカ ードです"), ["このCar"], "このCarドです"),
+        (tokyo, True, [("あでっうで", "あトウキョウで"), ("あでっうでです", "あトウキョウでです")], ("あでっうでです", "あトウキョウでです"), ["あ", "あ東京でです"],
+         "あ東京でです"),
+        ((haas_index, haas), True, [("ハースです", "ハーズです"), ("ハースですよね", "ハーズですよね")], ("ハースですよね", "ハーズですよね"),
+         ["", "Haasですよね"], "Haasですよね"),
+        ((haas_index, haas), True, [("今日\ufffd", "今日\ufffd")], ("今日は", "今日は"), ["今日"], "今日は")):
+    assert add_stream(index, v, guard, [(p, b, True) for p, b in steps], (*final, True)) == (shown, text), (steps, final)
+assert add_stream(haas_index, haas, True, [], ("ハス", "ハース", False)) == ([], "ハス")
+# Random streams: two texts over a small alphabet, the boosted often the plain edited, read as they grow after each step,
+# now and then with a character still being decoded at the end, with speech from some step on, and the stream's own
+# texts at the end; the guarded and unguarded.
+for _ in range(600):
+    alphabet, index, v = rng.choice(indexed)
+    plain = random_text(alphabet, rng.randint(0, 30))
+    boosted = random_text(alphabet, rng.randint(0, 30)) if rng.random() < 0.2 else edited(plain, alphabet, list(v.spellings), rng.randint(0, 4))
+    steps, p, b = [], 0, 0
+    heard = rng.random() < 0.5
+    for _ in range(rng.randint(0, 12)):
+        p, b = min(len(plain), p + rng.randint(0, 4)), min(len(boosted), b + rng.randint(0, 4))
+        half = "\ufffd" if rng.random() < 0.1 else ""
+        heard = heard or rng.random() < 0.2
+        steps.append((plain[:p] + half, boosted[:b] + half, heard))
+    add_stream(index, v, rng.random() < 0.8, steps, (plain, boosted, heard or rng.random() < 0.5))
+for c in vocabularies:
+    v = Vocabulary.parse(c["entries"], alpha=c["alpha"])
+    for t in c["transcripts"]:
+        t["unfinished"] = v.unfinished(t["text"])
+        t["runs"] = [vocabulary.word_run_start(t["text"], pos) for pos in range(len(t["text"]) + 1)]
+
 alphas = {**default_alpha_settings(), "alphas": [[words, default_alpha(words)] for words in range(2001)]}
 os.makedirs(sys.argv[1], exist_ok=True)
 path = os.path.join(sys.argv[1], "vocabulary-cases.json")
 cases = {"frame": boosting.SPEECH_FRAME, "rms": boosting.SPEECH_RMS, "default_alpha": alphas, "vocabularies": vocabularies,
-         "refused": refused, "spellings": spellings, "guarded": guarded, "has_speech": speech}
+         "refused": refused, "spellings": spellings, "guarded": guarded, "has_speech": speech, "stream_guards": stream_guards}
 with open(path, "w", encoding="utf-8") as f:
     json.dump(cases, f, ensure_ascii=False)
 print(len(alphas["alphas"]), "alphas,", len(vocabularies), "vocabularies with", sum(len(v["transcripts"]) for v in vocabularies), "transcripts,", len(refused),
-      "refused,", len(spellings), "spellings,", len(guarded), "guarded,", len(speech), "has_speech ->", path)
+      "refused,", len(spellings), "spellings,", len(guarded), "guarded,", len(speech), "has_speech,", len(stream_guards), "stream guards ->", path)

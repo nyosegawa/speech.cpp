@@ -67,6 +67,13 @@ uint32_t fold(uint32_t c) {
     return l.size() == 1 ? l[0] : c;
 }
 
+/** Each character of `text` folded. */
+Text folded_text(const Text & text) {
+    Text folded(text.size());
+    std::transform(text.begin(), text.end(), folded.begin(), fold);
+    return folded;
+}
+
 /**
  * Whether "a" <= c.lower() <= "z", as Python compares strings, code point by code point and a prefix first: U+0130,
  * whose lower case is "i" and U+0307, is a Latin letter, though it folds to itself.
@@ -284,9 +291,46 @@ size_t Vocabulary::match(const Text & text, const Text & folded, size_t i, const
     return j;
 }
 
+bool Vocabulary::open(const Text & text, const Text & folded, size_t i, const Form & form) {
+    if (latin(form.chars.front()) && i > 0 && latin(folded[i - 1])) return false;
+    if (katakana_letter(form.chars.front()) && i > 0 && katakana_base(folded, i - 1)) return false;
+    size_t j = i;
+    for (size_t k = 0; k < form.chars.size(); k++) {
+        if (form.gaps.count(k)) {
+            while (j < text.size() && python_space(text[j])) j++;
+        }
+        if (j >= text.size()) return true;
+        if (folded[j] != form.chars[k]) return false;
+        j++;
+    }
+    return j == text.size() && (latin(form.chars.back()) || katakana_base(folded, j - 1));
+}
+
+size_t Vocabulary::unfinished(const Text & text) const {
+    const Text folded = folded_text(text);
+    for (size_t i = 0; i < text.size(); i++) {
+        const auto forms = forms_.find(folded[i]);
+        if (forms == forms_.end()) continue;
+        for (const Form & f : forms->second) {
+            if (open(text, folded, i, f)) return i;
+        }
+    }
+    return text.size();
+}
+
+size_t word_run_start(const Text & text, size_t pos) {
+    if (pos == 0) return 0;
+    const Text folded = folded_text(text);
+    if (latin(folded[pos - 1]) && (pos == text.size() || latin(folded[pos]))) {
+        while (pos > 0 && latin(folded[pos - 1])) pos--;
+    } else if (katakana_base(folded, pos - 1) && (pos == text.size() || katakana_cont(folded[pos]))) {
+        while (pos > 0 && katakana_cont(folded[pos - 1]) && katakana_base(folded, pos - 1)) pos--;
+    }
+    return pos;
+}
+
 std::vector<FoundWord> Vocabulary::find(const Text & text) const {
-    Text folded(text.size());
-    std::transform(text.begin(), text.end(), folded.begin(), fold);
+    const Text folded = folded_text(text);
     std::vector<FoundWord> found;
     size_t i = 0;
     while (i < text.size()) {

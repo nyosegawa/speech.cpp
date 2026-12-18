@@ -74,6 +74,13 @@ public:
     /** `text` in UTF-8 with every word it holds in its written form. */
     std::string format(const std::string & text) const;
 
+    /**
+     * Where a word may have begun at the end of `text` that more text could still complete, or, for a word that ends in
+     * a Latin or katakana letter, undo by extending the run it ends: the earliest such position, or the length of `text`
+     * (unfinished()). A word found once `text` grows starts there or later.
+     */
+    size_t unfinished(const std::vector<uint32_t> & text) const;
+
 private:
     /** A spelling as matching compares it: its characters folded and without spaces. */
     struct Form {
@@ -93,12 +100,26 @@ private:
      */
     static size_t match(const std::vector<uint32_t> & text, const std::vector<uint32_t> & folded, size_t i, const Form & form);
 
+    /**
+     * Whether `form` read at text[i] runs to the end of `text`, so that more text decides it: cut off part of the way,
+     * or whole but ending in a Latin or katakana letter that a longer word could extend (_open()).
+     */
+    static bool open(const std::vector<uint32_t> & text, const std::vector<uint32_t> & folded, size_t i, const Form & form);
+
     std::vector<VocabularyWord> words_;
     std::vector<std::string> spellings_;
     float alpha_;
     /** The forms by their first character, the longest first. */
     std::unordered_map<uint32_t, std::vector<Form>> forms_;
 };
+
+/**
+ * `pos`, or the start of the Latin or katakana run a cut of `text` at `pos` would split: one between two characters of
+ * the same such script, or after one at the end of `text`, which more may follow (word_run_start()). A listed Latin or
+ * katakana word is found only at the bounds of its run, so each side of such a cut, read alone, could hold a word the
+ * whole text does not.
+ */
+size_t word_run_start(const std::vector<uint32_t> & text, size_t pos);
 
 /** The spellings the word `text` with the readings `readings` is boosted in (spellings() of vocabulary.py). */
 std::vector<std::string> spellings(const std::string & text, const std::vector<std::string> & readings);

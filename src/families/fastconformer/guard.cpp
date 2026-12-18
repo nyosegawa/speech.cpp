@@ -7,6 +7,7 @@
 #include <optional>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 #include <unordered_map>
 
 #include "utf8.h"
@@ -16,11 +17,6 @@ namespace fastconformer {
 namespace {
 
 using Text = std::vector<uint32_t>;
-
-/** A run a[a:a+size] equal to b[b:b+size]. */
-struct Match {
-    size_t a, b, size;
-};
 
 /**
  * difflib.SequenceMatcher (Lib/difflib.py) without junk and with autojunk=False, so that every element of `b` is in
@@ -33,7 +29,7 @@ public:
     }
 
     /** find_longest_match(alo, ahi, blo, bhi). */
-    Match longest_match(size_t alo, size_t ahi, size_t blo, size_t bhi) const {
+    MatchingBlock longest_match(size_t alo, size_t ahi, size_t blo, size_t bhi) const {
         size_t besti = alo, bestj = blo, bestsize = 0;
         // The dict j2len of the row before, with j2len[j + 1] the length of the run that ends with a[i - 1] and b[j], and
         // that of this row; an index absent from the dict is 0, and each row clears the indices it wrote when it is done.
@@ -70,25 +66,25 @@ public:
     }
 
     /** get_matching_blocks(), ended by (len(a), len(b), 0). */
-    std::vector<Match> matching_blocks() const {
+    std::vector<MatchingBlock> matching_blocks() const {
         const size_t la = a_.size(), lb = b_.size();
         std::vector<std::array<size_t, 4>> queue{{0, la, 0, lb}};
-        std::vector<Match> blocks;
+        std::vector<MatchingBlock> blocks;
         while (!queue.empty()) {
             const auto [alo, ahi, blo, bhi] = queue.back();
             queue.pop_back();
-            const Match x = longest_match(alo, ahi, blo, bhi);
+            const MatchingBlock x = longest_match(alo, ahi, blo, bhi);
             if (x.size == 0) continue;
             blocks.push_back(x);
             if (alo < x.a && blo < x.b) queue.push_back({alo, x.a, blo, x.b});
             if (x.a + x.size < ahi && x.b + x.size < bhi) queue.push_back({x.a + x.size, ahi, x.b + x.size, bhi});
         }
-        std::sort(blocks.begin(), blocks.end(), [](const Match & x, const Match & y) {
+        std::sort(blocks.begin(), blocks.end(), [](const MatchingBlock & x, const MatchingBlock & y) {
             return std::tie(x.a, x.b, x.size) < std::tie(y.a, y.b, y.size);
         });
         size_t i1 = 0, j1 = 0, k1 = 0;
-        std::vector<Match> non_adjacent;
-        for (const Match & m : blocks) {
+        std::vector<MatchingBlock> non_adjacent;
+        for (const MatchingBlock & m : blocks) {
             if (i1 + k1 == m.a && j1 + k1 == m.b) {
                 k1 += m.size;
                 continue;
@@ -198,11 +194,12 @@ float pairwise_sum(const float * a, size_t n) {
 
 }  // namespace
 
+std::vector<MatchingBlock> matching_blocks(const Text & a, const Text & b) { return SequenceMatcher(a, b).matching_blocks(); }
+
 std::vector<Opcode> opcodes(const Text & a, const Text & b) {
-    const SequenceMatcher matcher(a, b);
     std::vector<Opcode> answer;
     size_t i = 0, j = 0;
-    for (const Match & m : matcher.matching_blocks()) {
+    for (const MatchingBlock & m : matching_blocks(a, b)) {
         if (i < m.a && j < m.b) {
             answer.push_back({Opcode::Tag::Replace, i, m.a, j, m.b});
         } else if (i < m.a) {
@@ -293,6 +290,97 @@ std::string guarded(const std::string & plain, const std::string & boosted, cons
         ++next;
     }
     return encode_utf8(out);
+}
+
+std::string chosen(const std::string & plain, const std::string & boosted, const Vocabulary & vocabulary, bool guard, bool speech) {
+    if (boosted == plain || !speech) return vocabulary.format(plain);
+    return vocabulary.format(guard ? guarded(plain, boosted, vocabulary) : boosted);
+}
+
+namespace {
+
+/**
+ * The characters two decodings must share after a difference before StreamGuard cuts there, boosting.py's _AGREED:
+ * fewer can agree by chance and pair the wrong parts of them. A rule of Haas-ASR's guard, as kMaxWholeInsert is.
+ */
+constexpr size_t kAgreed = 3;
+
+/** Where the part of `text` that more decoding could still change begins: a word begun and not finished, or U+FFFD (_open_from()). */
+int64_t open_from(const Text & text, const Vocabulary & vocabulary) {
+    const auto half = std::find(text.begin(), text.end(), 0xFFFDu);
+    return (int64_t) std::min(vocabulary.unfinished(text), (size_t) (half - text.begin()));
+}
+
+/**
+ * How much of two decodings' unsettled texts StreamGuard settles now, as characters of `plain` and of `boosted`, or none
+ * (_settled()). The positions are signed as Python's are: moving a cut back for one decoding can carry it before the
+ * start of the run of the other, where it settles nothing.
+ */
+std::optional<std::pair<size_t, size_t>> settled(const Text & plain, const Text & boosted, const Vocabulary & vocabulary) {
+    const Text * texts[2] = {&plain, &boosted};
+    int64_t limits[2];
+    std::vector<FoundWord> spans[2];
+    for (int side = 0; side < 2; side++) {
+        limits[side] = open_from(*texts[side], vocabulary);
+        spans[side] = vocabulary.find(*texts[side]);
+    }
+    // `pos`, or earlier: not past the limit, nor inside a word found or a run of Latin or katakana letters.
+    const auto before = [&](int64_t pos, int side) {
+        pos = std::min(pos, limits[side]);
+        while (true) {
+            int64_t moved = pos <= 0 ? 0 : (int64_t) word_run_start(*texts[side], (size_t) pos);
+            for (const FoundWord & w : spans[side]) {
+                if ((int64_t) w.start < moved && moved < (int64_t) w.end) {
+                    moved = (int64_t) w.start;
+                    break;
+                }
+            }
+            if (moved == pos) return pos;
+            pos = moved;
+        }
+    };
+    const std::vector<MatchingBlock> blocks = matching_blocks(plain, boosted);
+    // The runs where the two agree, the latest first.
+    for (auto block = blocks.rbegin(); block != blocks.rend(); ++block) {
+        const int64_t i = (int64_t) block->a, j = (int64_t) block->b;
+        if ((i || j) && block->size < kAgreed) continue;
+        int64_t end = j + (int64_t) block->size;
+        // A cut moved back for one decoding is checked again for the other.
+        while (true) {
+            const int64_t moved = before(i + before(end, 1) - j, 0) - i + j;
+            if (moved == end) break;
+            end = moved;
+        }
+        if (end > j) return std::make_pair((size_t) (i + end - j), (size_t) end);
+    }
+    return std::nullopt;
+}
+
+/** text[from:], as Python slices it: empty where `from` is past its end. */
+Text rest(const Text & text, size_t from) {
+    return from >= text.size() ? Text() : Text(text.begin() + (std::ptrdiff_t) from, text.end());
+}
+
+Text prefix(const Text & text, size_t n) { return Text(text.begin(), text.begin() + (std::ptrdiff_t) n); }
+
+}  // namespace
+
+const std::string & StreamGuard::update(const std::string & plain, const std::string & boosted, bool speech) {
+    const Text p = rest(code_points(plain), plain_), b = rest(code_points(boosted), boosted_);
+    if (const auto cut = settled(p, b, vocabulary_)) {
+        text_ += chosen(encode_utf8(prefix(p, cut->first)), encode_utf8(prefix(b, cut->second)), vocabulary_, guard_, speech);
+        plain_ += cut->first;
+        boosted_ += cut->second;
+    }
+    return text_;
+}
+
+const std::string & StreamGuard::finish(const std::string & plain, const std::string & boosted, bool speech) {
+    const Text p = code_points(plain), b = code_points(boosted);
+    text_ += chosen(encode_utf8(rest(p, plain_)), encode_utf8(rest(b, boosted_)), vocabulary_, guard_, speech);
+    plain_ = p.size();
+    boosted_ = b.size();
+    return text_;
 }
 
 bool has_speech(const std::vector<float> & samples, float rms, size_t frame) {

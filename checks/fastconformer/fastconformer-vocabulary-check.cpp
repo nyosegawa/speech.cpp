@@ -1,10 +1,11 @@
 // Checks the port of Haas-ASR's custom vocabulary against Haas-ASR itself on the cases of
 // reference/fastconformer/vocabulary_cases.py: default_alpha() of each number of words from its constants, the words,
 // readings, spellings and alpha each vocabulary's entries make and the entries refused, spellings() of a word, the
-// words find() finds in each transcript and the text format() writes, difflib.SequenceMatcher's opcodes and guarded()
-// of texts decoded without and with a vocabulary, and has_speech() of signals at and just under the loudness they are
-// given. It prints how many cases of each kind give what Haas-ASR
-// gives, and the first that do not.
+// words find() finds in each transcript, the text format() writes, where unfinished() says a word may be starting and
+// where word_run_start() moves a cut at each position, difflib.SequenceMatcher's opcodes and guarded() of texts decoded
+// without and with a vocabulary, has_speech() of signals at and just under the loudness they are given, and the text
+// boosting.StreamGuard settles after each step of a stream and at its end. It prints how many cases of each kind give
+// what Haas-ASR gives, and the first that do not.
 //
 // usage: fastconformer-vocabulary-check <vocabulary-cases.json>
 
@@ -190,7 +191,7 @@ int main(int argc, char ** argv) {
     try {
         const JsonValue cases = parse_json(read_file(args[1]));
         Tally alphas{"alpha"}, words{"words"}, refused{"refused"}, spelled{"spellings"}, finds{"find"}, formats{"format"}, ops{"opcodes"},
-            guards{"guarded"}, speech{"has_speech"};
+            guards{"guarded"}, speech{"has_speech"}, unfinished{"unfinished"}, runs{"word runs"}, streams{"stream steps"};
 
         const JsonValue & d = member(cases, "default_alpha");
         const DefaultAlpha default_alpha{std::strtod(member(d, "alpha").text.c_str(), nullptr), (uint32_t) integer(member(d, "alpha_words")),
@@ -231,6 +232,15 @@ int main(int argc, char ** argv) {
                 const std::string got_text = v.format(text);
                 count(formats, got_text == want_text,
                       listed(entries) + " in " + json_string(text) + ": want " + json_string(want_text) + ", got " + json_string(got_text));
+                const size_t want_open = integer(member(t, "unfinished")), got_open = v.unfinished(code_points(text));
+                count(unfinished, got_open == want_open,
+                      listed(entries) + " in " + json_string(text) + ": want " + std::to_string(want_open) + ", got " + std::to_string(got_open));
+                const std::vector<JsonValue> & want_runs = member(t, "runs").items;
+                for (size_t pos = 0; pos < want_runs.size(); pos++) {
+                    const size_t got_run = word_run_start(code_points(text), pos), want_run = integer(want_runs[pos]);
+                    count(runs, got_run == want_run,
+                          json_string(text) + " at " + std::to_string(pos) + ": want " + std::to_string(want_run) + ", got " + std::to_string(got_run));
+                }
             }
         }
 
@@ -277,8 +287,29 @@ int main(int argc, char ** argv) {
                       (want ? "speech" : "none") + ", got " + (got ? "speech" : "none"));
         }
 
+        for (const JsonValue & c : member(cases, "stream_guards").items) {
+            const std::unique_ptr<Vocabulary> & v = vocabularies.at(integer(member(c, "vocabulary")));
+            if (!v) {
+                count(streams, false, "a stream of a vocabulary the port refused");
+                continue;
+            }
+            StreamGuard guard(*v, member(c, "guard").boolean);
+            std::vector<const JsonValue *> calls;
+            for (const JsonValue & u : member(c, "updates").items) calls.push_back(&u);
+            calls.push_back(&member(c, "finish"));
+            for (size_t k = 0; k < calls.size(); k++) {
+                const std::vector<JsonValue> & u = calls[k]->items;
+                const std::string & plain = u.at(0).text, & boosted = u.at(1).text, & want = u.at(3).text;
+                const bool heard = u.at(2).boolean, last = k + 1 == calls.size();
+                const std::string got = last ? guard.finish(plain, boosted, heard) : guard.update(plain, boosted, heard);
+                count(streams, got == want,
+                      std::string(last ? "finish" : "update") + " of " + json_string(plain) + " and " + json_string(boosted) + ": want " +
+                          json_string(want) + ", got " + json_string(got));
+            }
+        }
+
         size_t agree = 0, total = 0;
-        for (const Tally * t : {&alphas, &words, &refused, &spelled, &finds, &formats, &ops, &guards, &speech}) {
+        for (const Tally * t : {&alphas, &words, &refused, &spelled, &finds, &formats, &unfinished, &runs, &ops, &guards, &speech, &streams}) {
             std::printf("%-10s %zu of %zu as Haas-ASR gives them\n", t->kind, t->agree, t->total);
             agree += t->agree;
             total += t->total;
