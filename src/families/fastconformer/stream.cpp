@@ -42,13 +42,17 @@ public:
 
 private:
     void run(bool ended) {
+        // The buffers of the steps after one start no earlier than its own. The audio before the last step's buffer goes
+        // once the steps the audio allows have run, since dropping it at every step would move the rest of a whole
+        // recording each time.
+        size_t start = first_;
         while (const std::optional<BufferStep> step = steps_.next(received_, ended)) {
             if (!sink_.next(step->start + step->size)) return;
             compute(*step);
-            // The buffers of the steps after it start no earlier than its own.
-            audio_.erase(audio_.begin(), audio_.begin() + (ptrdiff_t) (step->start - first_));
-            first_ = step->start;
+            start = step->start;
         }
+        audio_.erase(audio_.begin(), audio_.begin() + (ptrdiff_t) (start - first_));
+        first_ = start;
     }
 
     void compute(const BufferStep & step) {
@@ -147,6 +151,7 @@ private:
     void run(bool ended) {
         const Encoder & encoder = r_.encoder();
         const int64_t mels = r_.frontend().mels();
+        int64_t keep = features_first_;
         while (const std::optional<ChunkInput> chunk = encoder.chunk_at(at_, computed_, streaming_.chunk_frames, ended)) {
             if (!sink_.next((size_t) ((chunk->start + chunk->fresh) * r_.frontend().hop_length()))) return;
             Graph g;
@@ -155,11 +160,13 @@ private:
             sink_.rows(rows_);
             at_ += chunk->fresh;
             // Every chunk after the first repeats as many frames before it, which the next one repeats as well.
-            const int64_t keep = chunk->cached > 0 ? std::max<int64_t>(at_ - chunk->cached, 0) : 0;
-            if (keep > features_first_) {
-                features_.erase(features_.begin(), features_.begin() + (keep - features_first_) * mels);
-                features_first_ = keep;
-            }
+            keep = std::max(keep, chunk->cached > 0 ? std::max<int64_t>(at_ - chunk->cached, 0) : int64_t(0));
+        }
+        // Dropped once the chunks the frames allow have run, since dropping them at every chunk would move the rest of a
+        // whole recording's features each time.
+        if (keep > features_first_) {
+            features_.erase(features_.begin(), features_.begin() + (keep - features_first_) * mels);
+            features_first_ = keep;
         }
     }
 
