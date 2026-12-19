@@ -8,6 +8,7 @@ and takes a custom vocabulary, and of DeNA's fine-tune of it for the replies of 
 |---|---|---|---|
 | `haas-ja-v1.0` | [third-intelligence/Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0) | ja, with punctuation | `Haas-616M-ja-v1.0-Q8_0.gguf`, 0.66 GB |
 | `haas-ja-v1.0-dialogue` | [dena-ai/Haas-ja-v1.0-dialogue](https://huggingface.co/dena-ai/Haas-ja-v1.0-dialogue) | ja, with punctuation | `Haas-616M-ja-dialogue-v1.0-Q8_0.gguf`, 0.66 GB |
+| `haas-ja-v1.5` | [third-intelligence/Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5) | ja, with punctuation | `Haas-629M-ja-v1.5-Q8_0.gguf`, 0.68 GB |
 
 ```sh
 speech asr haas-ja-v1.0 utterance.wav                              # the text on stdout
@@ -165,7 +166,8 @@ on the CPU with F16 weights, a token can fall one frame (80 ms) from NeMo's wher
 Japanese recognition is measured on [asr-ja-bench](https://huggingface.co/datasets/third-intelligence/asr-ja-bench)
 v1.1: the 18,318 utterances (23.4 hours) of five public test sets (JSUT, JVNV, TEDxJP-10K, FLEURS and SpeechBSD), each
 heard whole and scored with jacer 1.2.0 as Haas-ja-v1.0's card scores it, each set's CER weighted by its hours. Measured
-on the M5 as well, the Haas models give the same CER within 0.01 points.
+on the M5 as well, the files of Haas-ja-v1.0 and its fine-tune give the same CER within 0.01 points. Each set's CER of
+`haas-ja-v1.5` is within 0.05 points of the one Haas-ja-v1.5's card gives.
 
 The CER on asr-ja-bench of the file each name fetches, with the CER that accepts other spellings of the same words in
 parentheses:
@@ -174,6 +176,11 @@ parentheses:
 |---|---|
 | `haas-ja-v1.0` | 6.13% (3.85%) |
 | `haas-ja-v1.0-dialogue` | 6.71% (4.54%) |
+| `haas-ja-v1.5` | 5.19% (3.10%) |
+| `haas-ja-v1.5`, `intended` | 5.59% (3.50%) |
+| `haas-ja-v1.5`, streamed in 160 ms chunks with 640 ms of right context | 5.58% (3.47%) |
+
+`intended` leaves out the fillers that asr-ja-bench's references write, so its CER counts them as missed.
 
 DeNA's model card measures what the dialogue fine-tune was made for: backchannels, conversational sentences and noise.
 
@@ -198,6 +205,11 @@ RTFx the seconds of audio over the seconds they took, so that larger is faster:
 | `haas-ja-v1.0-dialogue` | Q6_K | 0.51 GB | 6.71% / 4.53% | 0.61 GiB | - | - |
 | `haas-ja-v1.0-dialogue` | Q5_K | 0.43 GB | 6.71% / 4.55% | 0.54 GiB | - | - |
 | `haas-ja-v1.0-dialogue` | Q4_K | 0.35 GB | 6.69% / 4.50% | 0.47 GiB | - | - |
+| `haas-ja-v1.5` | F16 | 1.26 GB | 5.19% / 3.10% | 1.32 GiB | - | - |
+| `haas-ja-v1.5` | Q8_0 | 0.68 GB | 5.19% / 3.10% | 0.79 GiB | - | - |
+| `haas-ja-v1.5` | Q6_K | 0.54 GB | 5.18% / 3.09% | 0.64 GiB | - | - |
+| `haas-ja-v1.5` | Q5_K | 0.46 GB | 5.18% / 3.10% | 0.57 GiB | - | - |
+| `haas-ja-v1.5` | Q4_K | 0.38 GB | 5.22% / 3.14% | 0.50 GiB | - | - |
 
 The dialogue model runs at the speed of the model it was fine-tuned from.
 

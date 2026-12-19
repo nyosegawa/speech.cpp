@@ -101,7 +101,7 @@ irm https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.ps1 | ie
 | 認識 | [Qwen3-ASR](docs/models/qwen3-asr.md) | `qwen3-asr-0.6b`, `qwen3-asr-1.7b` | 30 言語 | 言語を自分で判定し、名前や用語の prompt を受け取り、20 分までを一度に認識します |
 | 認識 | [ReazonSpeech](docs/models/reazonspeech.md) | `reazonspeech-v2` | ja | 句読点と時刻つきの日本語。数分の録音もまとめて認識します |
 | 認識 | [Parakeet](docs/models/parakeet.md) | `parakeet-tdt_ctc-0.6b-ja`, `parakeet-tdt-0.6b-v3`, `parakeet-tdt_ctc-0.6b-ja-dialogue` | ja、ヨーロッパの 25 言語 | 時刻つきの速い認識。ヨーロッパの言語は自分で判定します。DeNA による音声対話向けのファインチューンもあります |
-| 認識 | [Haas](docs/models/haas.md) | `haas-ja-v1.0`, `haas-ja-v1.0-dialogue` | ja | 句読点つきの速い日本語の認識とカスタム語彙。DeNA による音声対話向けのファインチューンもあります |
+| 認識 | [Haas](docs/models/haas.md) | `haas-ja-v1.0`, `haas-ja-v1.0-dialogue`, `haas-ja-v1.5` | ja | 句読点つきの速い日本語の認識とカスタム語彙。DeNA による音声対話向けのファインチューンもあります。v1.5 はストリーミング、フィラーを除くモード、一人の話者を追う機能を加えています |
 | 認識 | [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md) | `nemotron-3.5-asr-streaming-0.6b`, `nemotron-3.5-asr-streaming-0.6b-ja-dialogue` | 28 言語、ja | 80 ms から 1.12 秒のチャンクごとに計算します。DeNA による音声対話向けのファインチューンもあります |
 | 認識 | [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md) | `nemotron-3.5-transcribe` | 40 言語 | 話したとおりの文字起こし。1時間までを一度に認識し、話者と単語ごとの時刻もつけられます。19.0 GB |
 | 認識 | [Cohere Transcribe](docs/models/cohere-transcribe.md) | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 言語 | 句読点つきの文字起こし。話したとおりにも、フィラーを除いても書け、単語ごとの時刻もつけられます。2B のモデルと 450M のモデルがあります |
@@ -189,6 +189,7 @@ speech_synthesize(request, on_audio, NULL);   /* on_audio receives the samples a
 | `parakeet-tdt_ctc-0.6b-ja`, Q8_0 | 7.2% (3.9%) | 0.025 s / 0.047 s |
 | `parakeet-tdt-0.6b-v3`, F16 | FLEURS の英語で WER 8.8% | 0.050 s / 0.083 s |
 | `haas-ja-v1.0`, Q8_0 | 6.1% (3.9%) | 0.042 s / 0.097 s |
+| `haas-ja-v1.5`, Q8_0 | 5.2% (3.1%) | - / - |
 | `nemotron-3.5-transcribe`, IQ4_NL | 7.2% (5.0%) | 0.61 s / - |
 | `cohere-transcribe-2.0`, Q8_0 | 5.7% (3.5%) | 0.187 s / 0.325 s |
 | `cohere-transcribe-2.0-nano`, Q8_0 | 8.0% (5.0%) | 0.085 s / 0.159 s |
