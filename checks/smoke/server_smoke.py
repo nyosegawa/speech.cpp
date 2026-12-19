@@ -496,9 +496,16 @@ else:
     expect_error(transcribe([], [("file", "x.wav", b"RIFF\x00\x00\x00\x00WAVEjunk")]), 400, "invalid_value", "file", "a WAV that cannot be read")
     expect_error(transcribe([], [("file", "x.wav", wav_file(samples[:16], 44101))]), 400, "invalid_value", "file",
                  "a rate the library cannot resample from")
-    # FastConformer takes no less than two of its mel frames; Qwen3-ASR pads short audio with zeros.
-    if info["architecture"] == "fastconformer":
+    # FastConformer recognizing whole audio takes no less than two of its mel frames. A model that streams every request
+    # (a default chunk_size_ms, Nemotron 3.5 ASR Streaming) pads the audio with zeros to a whole encoder frame, as NeMo's
+    # streaming buffer does, and Qwen3-ASR pads short audio as well: one sample is then recognized.
+    streams_always = any(o["name"] == "chunk_size_ms" and "default" in o for o in info["options"])
+    if info["architecture"] == "fastconformer" and not streams_always:
         expect_error(transcribe([], [("file", "x.wav", wav_file(samples[:1], rate))]), 400, "unsupported_value", "file", "audio too short")
+    elif info["architecture"] == "fastconformer":
+        status, _, body = transcribe([], [("file", "x.wav", wav_file(samples[:1], rate))])
+        assert status == 200, (status, body)
+        print(f"one sample to a model that streams every request: 200, {json.loads(body)['text']!r}, as NeMo's streaming buffer pads it")
     expect_error(transcribe([("language", "zz")], [("file", "x.wav", wav)]), 400, "unsupported_value", "language", "an unknown language")
     if "prompt" in takes:
         expect_error(transcribe([("prompt", " word" * 70000)], [("file", "x.wav", wav)]), 400, "unsupported_value", "prompt",
