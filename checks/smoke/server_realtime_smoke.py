@@ -18,8 +18,9 @@ of 20 ms cut into the regions of the speech that speech vad finds on the CPU, pa
 them (region_cut.py), each with its speech_started and speech_stopped at the region's bounds, its commit and its
 completed with the text of the region's samples sent as a WAV file, all of them joined into the text of chunking_strategy
 with the same values; each region committed once silence_duration_ms has followed its speech; deltas of an utterance
-appended in real time before its commit, and each utterance of it completed with the text of its region as a file; a commit and a clear while speech is under way; minutes of silence held within the bound; server_vad's
-refusals, on a server without a detection model too; and a detection flag given to the server (--threshold) as turn
+appended in real time before its commit, and each utterance of it completed with the text of its region as a file, with
+the deltas of a request that streams a beginning of the text unless the longest region cut the utterance's region; a
+commit and a clear while speech is under way; minutes of silence held within the bound; server_vad's refusals, on a server without a detection model too; and a detection flag given to the server (--threshold) as turn
 detection's default, before OpenAI's, with a session's own member kept.
 
 usage: python3 checks/smoke/server_realtime_smoke.py <speech> <recognition.gguf> <detection.gguf> <dump folder>... [-- serve options...]
@@ -116,16 +117,16 @@ chunk = next((o for o in info["options"] if o["name"] == "chunk_size_ms"), None)
 streams = chunk is not None and ("default" in chunk or any(o.startswith("--chunk-size-ms") for o in options))
 
 
-def deltas_join(mine, text):
+def deltas_join(mine, text, cut=False):
     """Asserts that the deltas of an item's events join into its completed text, or where the text does not go on from
-    what they gave before its commit, stop there; for a request that streams, that they gave a beginning of it.
-    The deltas given before the commit."""
+    what they gave before its commit, stop there; for a request that streams, that they gave a beginning of it, unless
+    the longest region `cut` the item's region (region_cut.cut_by_longest()). The deltas given before the commit."""
     kinds = [e["type"] for e in mine]
     at = kinds.index("input_audio_buffer.committed") if "input_audio_buffer.committed" in kinds else len(mine)
     said = "".join(e["delta"] for e in mine[:at] if e["type"].endswith(".delta"))
     joined = "".join(e["delta"] for e in mine if e["type"].endswith(".delta"))
     assert joined == (text if text.startswith(said) else said), (said, joined, text)
-    assert not streams or text.startswith(said), (said, text)
+    assert not streams or cut or text.startswith(said), (said, text)
     return said
 
 
@@ -479,6 +480,7 @@ detection = region_cut.detection_flags(0.5, 300, 500, 10)
 speech_found = json.loads(subprocess.run([speech, "vad", vad, "--device", "cpu", "--threads", "1", "--format", "json", *detection, path],
                                          capture_output=True, check=True).stdout)["regions"]
 regions = [{"start": s, "end": e} for s, e in region_cut.padded([(r["start"], r["end"]) for r in speech_found], 300, 500, len(joined) / 48000)]
+cuts = region_cut.cut_by_longest([(r["start"], r["end"]) for r in speech_found], 500)
 shutil.rmtree(folder)
 assert len(regions) >= len(alls), regions
 vws = server.websocket("/v1/realtime")
@@ -500,7 +502,7 @@ def milliseconds(seconds):
 
 
 parts = []
-for k, (item, region) in enumerate(zip(items, regions)):
+for k, (item, region, by_longest) in enumerate(zip(items, regions, cuts)):
     mine = [e for e in events if e["item_id"] == item]
     marks = [e for e in mine if not e["type"].endswith(".delta")]
     kinds = [e["type"].rsplit(".", 1)[1] for e in marks]
@@ -511,7 +513,7 @@ for k, (item, region) in enumerate(zip(items, regions)):
     status, _, body = transcribe([("response_format", "verbose_json")], [("file", "x.wav", wav24(joined[2 * first:2 * last]))])
     verbose = json.loads(body)
     assert done["transcript"] == verbose["text"] and done["usage"]["seconds"] == (last - first) / 24000, (done, verbose["text"])
-    deltas_join(mine, done["transcript"])
+    deltas_join(mine, done["transcript"], by_longest)
     parts.append((first / 24000, {"text": done["transcript"], "stop": done["stop"], **({"languages": [x["code"] for x in done["languages"]]}
                                                                                        if "languages" in done else {})}))
 assert [e["previous_item_id"] for e in events if e["type"] == "input_audio_buffer.committed"] == [None] + items[:-1], events
@@ -534,11 +536,14 @@ ows.close()
 print(f"realtime server_vad: the {len(within)} utterances of the first dump committed with 580 ms of audio after its last speech")
 # Appended as fast as it is said, an utterance gets deltas after its speech started and before its commit, and each
 # utterance completes with the text of its region sent as a file. A session of its own cuts the audio as speech vad does.
+# The audio is the longest of the dumps' (not only the first two): one whose speech lasts longer than the longest region
+# of 10 s, as dump.py's 25.5 s clip 2630315561484880103 does, has regions that the longest region cuts, whose deltas a
+# stream may carry past the cut.
 pws = server.websocket("/v1/realtime")
 assert pws.event()["type"] == "session.created"
 pws.send(session({"model": name}, {"type": "server_vad"}))
 assert pws.event()["type"] == "session.updated"
-spoken = longest + silence
+spoken = max(alls, key=len) + silence
 paced(pws, spoken)
 events = settle(pws)
 pws.close()
@@ -550,17 +555,18 @@ found = json.loads(subprocess.run([speech, "vad", vad, "--device", "cpu", "--thr
                                   capture_output=True, check=True).stdout)["regions"]
 shutil.rmtree(folder)
 cut = region_cut.padded([(r["start"], r["end"]) for r in found], 300, 500, len(spoken) / 48000)
+by_longest = region_cut.cut_by_longest([(r["start"], r["end"]) for r in found], 500)
 items = list(dict.fromkeys(e["item_id"] for e in events))
 assert len(items) == len(cut), (items, cut)
 kinds = kinds_of(events, items[0])
 assert kinds[0] == "speech_started" and "delta" in kinds[:kinds.index("speech_stopped")] and kinds[-1] == "completed", kinds
-for item, (start, end) in zip(items, cut):
+for item, (start, end), longest_cut in zip(items, cut, by_longest):
     mine = [e for e in events if e["item_id"] == item]
     status, _, body = transcribe([], [("file", "x.wav", wav24(spoken[2 * round(start * 24000):2 * round(end * 24000)]))])
     assert status == 200 and mine[-1]["transcript"] == json.loads(body)["text"], (mine[-1], body)
-    deltas_join(mine, mine[-1]["transcript"])
+    deltas_join(mine, mine[-1]["transcript"], longest_cut)
 print(f"realtime server_vad: {kinds[:kinds.index('committed')].count('delta')} deltas of an utterance appended in real time before its commit, "
-      f"and {len(items)} utterances completed with the text of their regions sent as a file")
+      f"and {len(items)} utterances, {sum(by_longest)} of them cut by the longest region, completed with the text of their regions sent as a file")
 # A commit while speech is under way commits the buffer as the item its speech_started named, without speech_stopped,
 # and the detection begins again on the audio that follows; a clear drops the utterance under way. The longest region
 # cut at its middle is speech under way that has lasted long enough to be certain.

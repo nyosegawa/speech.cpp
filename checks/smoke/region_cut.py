@@ -26,3 +26,11 @@ def padded(speech, prefix_padding_ms, silence_duration_ms, length):
         out.append((max(start - before, previous), min(last, length)))
         previous = out[-1][1]
     return out
+
+
+def cut_by_longest(speech, silence_duration_ms):
+    """For each stretch of `speech`, as padded() takes them, whether the longest region cut it: the speech after it starts
+    within silence_duration_ms, which a region that silence ended cannot be followed by. The detection decides that cut
+    only once the region has lasted the longest region, at a pause that may lie seconds before, so live transcription has
+    heard past the cut by then, and its deltas may hold text the region's own does not."""
+    return [k + 1 < len(speech) and speech[k + 1][0] - speech[k][1] < silence_duration_ms / 1000 for k in range(len(speech))]

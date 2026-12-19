@@ -320,7 +320,9 @@ While an utterance goes on, the deltas follow it:
   stream has written since the last: words it never changes, each a chunk (and for Haas-ja-v1.5 its right context)
   after it is said. Every request of Nemotron 3.5 ASR Streaming streams, and so does one of Haas-ja-v1.5 where the
   server is given `--chunk-size-ms`. The `completed` `transcript` is the stream's own text, which is the recognition of
-  the whole utterance with the session's options.
+  the whole utterance with the session's options. The one exception is an utterance longer than the 10 s limit, cut at
+  its longest silence: that cut is known only once the speech reaches 10 s, after the stream has heard past it, so
+  the deltas may go on past the `completed` `transcript`, as readings' may.
 - Any other request recognizes the utterance again as audio comes, as often as the model keeps up, and the deltas carry
   the beginning that two of these readings in a row agree on. They may stop short of the text, or differ from it where
   a later reading changed. With Qwen3-ASR, each reading and the completed `transcript` are given the reading before as

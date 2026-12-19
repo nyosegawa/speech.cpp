@@ -37,9 +37,15 @@ where it sets `chunk_size_ms`, and otherwise recognizes the whole audio at once,
   closes whatever was said last.
 - **The completed event carries the recognition of the whole utterance with the request's options**, which may differ
   from the deltas. A stream's end is that recognition, so where the stream heard the utterance's samples and nothing
-  else, the commit gives the stream the samples it lacks and ends it, rather than computing the same recognition again. An utterance enhanced first, cut before audio its stream was given (by
-  `max_speech_duration_s`, by speech that starts again within twice the padding, or by a commit), or whose stream lost a
-  push, is recognized whole.
+  else, the commit gives the stream the samples it lacks and ends it, rather than computing the same recognition again.
+  An utterance enhanced first, cut before audio its stream was given (by `max_speech_duration_s` or by a commit), or
+  whose stream lost a push, is recognized whole.
+- **A stream is given the audio as it comes, though `max_speech_duration_s` may still cut the region before it.** The
+  detection cuts speech longer than the longest region only once the speech has lasted that long, at its longest pause,
+  which may lie seconds before. The deltas of a region cut so may then carry text past the cut, which its completed
+  transcript leaves to the next utterance, as readings' may. Every other region ends its padding after its speech,
+  since the speech after it starts at least the ending silence later, and the stream is given no audio past that end,
+  so its deltas are a beginning of its completed transcript.
 - **Readings and pushes run as often as the machine allows, with no setting**: once the previous reading has ended and
   at least 0.2 s of new audio has come, the next reading starts; a stream is given whatever audio has come each time the
   assembly's thread is free. A reading under way when its utterance ends is cancelled; a push is not, and computes only
@@ -68,6 +74,12 @@ where it sets `chunk_size_ms`, and otherwise recognizes the whole audio at once,
   and `--threads` say, so that a file and the same audio streamed are cut on one device into the same regions.
 
 The alternatives were turned down:
+
+- Giving a stream only the audio its region is sure to keep. Until a region ends, `max_speech_duration_s` may still cut
+  it at the longest pause so far, so after any pause of 98 ms or more the stream would wait for a longer pause or the
+  end of the speech, and the deltas of most utterances would come with their commit.
+- Cutting a region where its stream has heard to, rather than at its longest pause. The regions would differ from the
+  ones `speech asr --vad` cuts the same audio into.
 
 - Reading a request that streams again and again, as any other. Each reading computes the whole utterance again, where a
   stream computes each chunk once and settles text that never changes.
