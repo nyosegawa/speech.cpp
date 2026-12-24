@@ -157,7 +157,7 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
   - a warm-up that runs a short request while the model loads, so that a GPU compiles its kernels before the first
     request. It is off by default; `speech worker` and `speech serve` turn it on.
 - **Model information.** `speech_model_info_open()` reads what a model file says of its model from its metadata,
-  without its weights or a device: its identity, architecture and layout, task and sample rate, a dialogue model's frame
+  without its weights or a device: its identity, architecture and layout, task and sample rate, a dialogue or turn-taking model's frame
   (`speech_model_info_frame_samples()`), languages, voices, whether it takes voice files, the codec they must carry and
   whether a recording alone makes one, the longest text, the options it takes, its sizes, and every metadata entry.
   `speech_model_get_info()` gives the same for a loaded model, with the device, the threads in effect and the
@@ -206,6 +206,7 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
 - **Enhancements of audio that arrives.** `speech_enhancement_start()` starts an enhancement with a request's options,
   the rate of the audio to come and the callback that takes the enhanced audio; `speech_enhancement_push()` gives it
   samples and `speech_enhancement_end()` ends the audio ([below](#enhancements)).
+- **Turn taking.** `speech_turn_start()` starts a stream with two synchronized channels ([below](#turn-taking)).
 - **Conversations.** `speech_dialogue_start()` starts a conversation with a dialogue model, such as Haru, with a
   request's options, the rate of the audio the model hears and the callback that takes the model's frames;
   `speech_dialogue_push()` gives it what the model hears and `speech_dialogue_end()` ends it ([below](#conversations)).
@@ -374,6 +375,30 @@ speech_enhancement_free(enhancement);
   option `audio`. Audio too short for the model's STFT is refused at the end. A push or the end returns
   `SPEECH_CANCELLED` once the callback asks to stop, and the enhancement then takes no more audio.
 
+## Turn taking
+
+With a model of task `SPEECH_TASK_TURN_TAKING`, create an empty request and start a stream. Each push gives
+the same number of 16 kHz samples from the two speakers. Supply zeros while one speaker is silent.
+
+```c
+static int prediction(const speech_turn_frame * frame, void * data) {
+    printf("%.2f %.4f %.4f\n", frame->time_sec, frame->p_now[0], frame->p_now[1]);
+    return 0;
+}
+```
+
+```c
+speech_turn * turn = NULL;
+if (check(speech_turn_start(request, prediction, NULL, &turn))) {
+    if (check(speech_turn_push(turn, a, b, n_samples))) check(speech_turn_end(turn));
+    speech_turn_free(turn);
+}
+```
+
+Repeat the push for each piece of audio before ending. Each complete frame gives one
+[prediction](models/maai-vap.md#reading-a-prediction). The callback may return nonzero to stop the stream.
+Copy any values you need before it returns. Free the stream before the model.
+
 ## Conversations
 
 A conversation holds a dialogue model, such as Haru, which listens and speaks at once: the program gives what the model
@@ -454,7 +479,7 @@ it concerns (an option's name, `text`, `audio`, `device`, `threads`, `name`, `pa
   may be read from any thread. Separate models are independent.
 - **Versions.** `speech_version()` gives the release the library was built from (`"0.20.0"`). `SPEECH_API_VERSION_MAJOR`
   and `SPEECH_API_VERSION_MINOR`, and `speech_api_version_major()` and `speech_api_version_minor()` for a caller that
-  loads the library at run time, give the API's version, 4.8. The major rises when a declaration changes in a way an
+  loads the library at run time, give the API's version, 4.9. The major rises when a declaration changes in a way an
   existing caller notices, and the minor when a function, an option or an enum value is added; the header says the
   version that added each. A program built against M.m runs against a library of the same major version and a minor
   version of m or more. The shared library's SOVERSION is the major version (`libspeech.4.dylib`, `libspeech.so.4`).
@@ -557,10 +582,10 @@ loaded on Metal, with two of its nine voices and four of its options shown:
   converted from and the revision. `weight_type` is the type that holds most of the weights: `F32`, `F16`, `Q8_0`,
   `Q6_K`, `Q5_K`, `Q4_K` or `IQ4_NL`.
 - `architecture` is the family: `qwen3-tts`, `irodori-tts`, `drama3`, `fastconformer`, `qwen3-asr`,
-  `nemotron-transcribe`, `cohere-transcribe`, `silero-vad`, `sortformer`, `semamba` or `haru`. `layout` is the version of the family's file
-  layout. `task` is `synthesis`, `recognition`, `detection`, `diarization`, `enhancement` or `dialogue`; a detection,
+  `nemotron-transcribe`, `cohere-transcribe`, `silero-vad`, `sortformer`, `semamba`, `maai-vap` or `haru`. `layout` is the version of the family's file
+  layout. `task` is `synthesis`, `recognition`, `detection`, `diarization`, `enhancement`, `turn_taking` or `dialogue`; a detection,
   diarization or enhancement model's `languages` is empty, an enhancement model's `sample_rate` is 0, a diarization
-  model's `speakers` follows `max_text_tokens`'s place, the most speakers it tells apart, and a dialogue model's
+  model's `speakers` follows `max_text_tokens`'s place, the most speakers it tells apart, and a dialogue or turn-taking model's
   `frame_samples` follows it, the samples of a frame.
 - `incremental` is true for a model that passes audio while it still makes the rest (Qwen3-TTS, Drama 3), so that its first
   audio does not wait on the length of the text, and false for one that makes a request's whole speech before it decodes

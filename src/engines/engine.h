@@ -310,6 +310,14 @@ public:
     virtual bool push(const float * samples, size_t n) = 0;
 };
 
+/** The paired frames of a turn-taking stream, at the model's rate. */
+class TurnStream {
+public:
+    virtual ~TurnStream() = default;
+    /** Predicts from the next complete frame of both speakers. */
+    virtual speech_turn_frame predict(const float * a, const float * b) = 0;
+};
+
 /** Where a conversation passes each frame: its audio and its text; false to stop. */
 using DialogueSink = std::function<bool(const float * samples, size_t n, const std::string & text)>;
 
@@ -391,6 +399,9 @@ public:
      */
     virtual std::unique_ptr<DialogueStream> start_dialogue(const RequestValues & values, DialogueSink sink);
 
+    /** Starts a new pair of synchronized channels with empty history. */
+    virtual std::unique_ptr<TurnStream> start_turn() { throw std::logic_error("this engine does not predict turn taking"); }
+
     /**
      * Adds a voice from a voice file or a WAVE file under a name the C API has checked is new, and returns what the
      * model information says of it, or "" for nothing.
@@ -436,6 +447,9 @@ std::unique_ptr<Engine> load_sortformer(const std::string & path, ggml_backend_t
 
 FamilyInfo describe_semamba(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_semamba(const std::string & path, ggml_backend_t backend, int threads);
+
+FamilyInfo describe_maai_vap(const std::shared_ptr<const ModelFile> & file);
+std::unique_ptr<Engine> load_maai_vap(const std::string & path, ggml_backend_t backend, int threads);
 
 FamilyInfo describe_haru(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_haru(const std::string & path, ggml_backend_t backend, int threads);

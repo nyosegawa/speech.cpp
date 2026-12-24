@@ -11,7 +11,7 @@ GPU once with each attention. A check whose dumps or inputs are missing is skipp
 A check that exits with 2 refused its arguments, as a check refuses weights it cannot judge; that is reported apart and
 does not fail the run. Any other exit but 0 fails it. Each check's whole output goes to a log of its own in --logs.
 
-families: qwen3-tts, irodori-tts, drama3, haru, qwen3-asr, nemotron-transcribe, cohere-transcribe, fastconformer, kanaria, silero-vad, sortformer, semamba, common
+families: qwen3-tts, irodori-tts, drama3, haru, qwen3-asr, nemotron-transcribe, cohere-transcribe, fastconformer, kanaria, silero-vad, sortformer, semamba, maai-vap, common
 (the checks that take no model), all
 
 usage: python3 checks/run.py <family>... [--build DIR] [--devices cpu,gpu] [--types F32] [--models PATH...]
@@ -30,7 +30,7 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FAMILIES = ["qwen3-tts", "irodori-tts", "drama3", "haru", "qwen3-asr", "nemotron-transcribe", "cohere-transcribe", "fastconformer", "kanaria", "silero-vad", "sortformer", "semamba",
+FAMILIES = ["qwen3-tts", "irodori-tts", "drama3", "haru", "qwen3-asr", "nemotron-transcribe", "cohere-transcribe", "fastconformer", "kanaria", "silero-vad", "sortformer", "semamba", "maai-vap",
             "common"]
 # general.file_type's values of the weight types speech.cpp writes, and of those a converter alone writes, as
 # weight_types() and converted_weight_types() of src/common/storage.cpp list them; a script cannot read that table.
@@ -456,6 +456,12 @@ def fastconformer(model, devices, ctx):
     return runs
 
 
+def maai_vap(model, devices, ctx):
+    out = os.path.join(ctx.reference, "maai-vap", "out")
+    absent = named_dumps("maai-vap", model, out)
+    return [absent] if absent else [runs_on(device, "maai-vap-check", model, [out]) for device in devices]
+
+
 def silero_vad(model, devices, ctx):
     out = os.path.join(ctx.reference, "silero-vad", "out")
     absent = named_dumps("silero-vad", model, out)
@@ -528,7 +534,7 @@ def common(ctx):
 
 PLANS = {"qwen3-tts": qwen3_tts, "irodori-tts": irodori_tts, "drama3": drama3, "haru": haru, "qwen3-asr": qwen3_asr, "nemotron-transcribe": nemotron_transcribe,
          "cohere-transcribe": cohere_transcribe,
-         "fastconformer": fastconformer, "kanaria": kanaria, "silero-vad": silero_vad, "sortformer": sortformer, "semamba": semamba}
+         "fastconformer": fastconformer, "kanaria": kanaria, "silero-vad": silero_vad, "sortformer": sortformer, "semamba": semamba, "maai-vap": maai_vap}
 
 
 def executable(build, check):

@@ -30,6 +30,7 @@ The server holds at most one model of each task:
 | detection (`silero-vad`) | `chunking_strategy` in transcriptions and `server_vad` in Realtime sessions |
 | diarization (`nemotron-3-diarization`) | `diarized_json` in transcriptions and `diarization` in Realtime sessions |
 | enhancement (`re-use`) | `/v1/audio/enhancements`, and `noise_reduction` in transcriptions and Realtime sessions |
+| turn taking | `/v1/audio/turn_taking` |
 | dialogue (`haru-4b`) | `/v1/dialogue` |
 
 It loads the models given, listens once they are ready, and logs to stderr:
@@ -85,6 +86,7 @@ machines, the client's address.
 | `POST /v1/audio/transcriptions` | recognizes the speech in a WAV file, as [OpenAI's create transcription](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create) does ([below](#transcriptions)) |
 | `POST /v1/audio/enhancements` | speech.cpp's own: removes noise and other degradations from a WAV file ([below](#enhancements)) |
 | `GET /v1/realtime` | a WebSocket that transcribes audio as it is sent, as [OpenAI's Realtime transcription](https://developers.openai.com/api/reference/resources/realtime/client-events) does ([below](#realtime-transcription)) |
+| `POST /v1/audio/turn_taking` | forecasts activity from two recordings ([below](#turn-taking)) |
 | `GET /v1/dialogue` | speech.cpp's own: a WebSocket that holds a conversation with the dialogue model ([below](#conversations)) |
 
 - An endpoint of a task the server holds no model of answers a 404 whose message says so. One whose model the page is
@@ -469,6 +471,18 @@ and the text it began to say in it, also while the client speaks. OpenAI's clien
   client that goes away ends its own.
 - A conversation holds the memory of its `max_seconds` from its start (about 1.7 GB for the 60 minutes of `haru-4b`),
   which a lower `max_seconds` in the start message or as a flag (`--max-seconds 600`) reduces.
+
+## Turn taking
+
+```sh
+speech serve model.gguf
+# In another shell, send a synchronized pair of mono 16 kHz WAVE files.
+curl http://127.0.0.1:8080/v1/audio/turn_taking -F file_a=@a.wav -F file_b=@b.wav
+```
+
+The multipart fields `file_a` and `file_b` must have the same number of samples. The optional `model` names the
+loaded turn-taking model. The response has a `frames` array of [predictions](models/maai-vap.md#reading-a-prediction)
+in time order. Both files must contain audio. A recording shorter than one frame gives an empty array.
 
 ## Enhancements
 

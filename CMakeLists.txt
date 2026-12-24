@@ -110,7 +110,7 @@ endif()
 # The families the library runs, by their folders in src/families/, each with its engine, src/engines/<family>-engine.cpp.
 # A WebAssembly build takes the ones SPEECH_WASM_FAMILIES names, so that a page fetches the code of the models it runs
 # and no more; every other build takes them all, which speech and the checks need.
-set(SPEECH_ALL_FAMILIES qwen3-tts irodori-tts drama3 haru fastconformer kanaria qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba)
+set(SPEECH_ALL_FAMILIES qwen3-tts irodori-tts drama3 haru fastconformer kanaria qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba maai-vap)
 if (EMSCRIPTEN)
     set(SPEECH_WASM_FAMILIES silero-vad CACHE STRING "The families of the WebAssembly build, by their folders in src/families/, or all")
     if (SPEECH_WASM_FAMILIES STREQUAL "all")
@@ -243,6 +243,15 @@ speech_family(silero-vad
     src/families/silero-vad/detector.cpp
 )
 
+speech_family(maai-vap
+    src/families/maai-vap/layout.cpp
+    src/families/maai-vap/cpc.cpp
+    src/families/maai-vap/mimi.cpp
+    src/families/maai-vap/nemotron.cpp
+    src/families/maai-vap/voxtral.cpp
+    src/families/maai-vap/predictor.cpp
+)
+
 speech_family(sortformer
     src/families/sortformer/layout.cpp
     src/families/sortformer/segments.cpp
@@ -318,7 +327,7 @@ speech_family(haru
 # libspeech for bindings and other programs. On Windows the two would both write speech.lib, the static one as
 # the library and the shared one as its import library, hence speech-static. The table of families in
 # src/api/speech.cpp holds the line of each family the build takes, which SPEECH_FAMILY_<FAMILY> marks.
-set(SPEECH_SOURCES src/api/speech.cpp src/api/info.cpp src/api/request.cpp src/api/detection.cpp src/api/transcription.cpp src/api/diarization.cpp src/api/enhancement.cpp src/api/dialogue.cpp src/api/voice.cpp)
+set(SPEECH_SOURCES src/api/speech.cpp src/api/info.cpp src/api/request.cpp src/api/detection.cpp src/api/transcription.cpp src/api/diarization.cpp src/api/enhancement.cpp src/api/dialogue.cpp src/api/turn.cpp src/api/voice.cpp)
 set(SPEECH_FAMILY_LIBRARIES "")
 set(SPEECH_FAMILY_DEFINITIONS "")
 foreach(family ${SPEECH_FAMILIES})
@@ -449,6 +458,7 @@ add_executable(speech-cli
     tools/cli/diarize.cpp
     tools/cli/enhance.cpp
     tools/cli/talk.cpp
+    tools/cli/vap.cpp
     tools/cli/wave-output.cpp
     tools/cli/model.cpp
     tools/cli/models.cpp
@@ -477,11 +487,13 @@ add_executable(speech-cli
     tools/common/transcript.cpp
     tools/common/transcription.cpp
     tools/common/utterances.cpp
+    tools/common/turn-taking.cpp
     tools/worker/worker.cpp
     tools/worker/inbox.cpp
     tools/server/server.cpp
     tools/server/audio-speech.cpp
     tools/server/audio-enhancements.cpp
+    tools/server/audio-turn-taking.cpp
     tools/server/audio-stream.cpp
     tools/server/openai-api.cpp
     tools/server/served-models.cpp
@@ -585,7 +597,7 @@ target_link_libraries(quantize-check PRIVATE speechcommon)
 add_executable(speech-api-check checks/api/speech-api-check.c checks/api/speech-api-irodori.c checks/api/speech-api-drama3.c checks/api/speech-api-recognition.c
                checks/api/speech-api-transcription-stream.c
                checks/api/speech-api-detection.c checks/api/speech-api-detection-stream.c checks/api/speech-api-diarization.c
-               checks/api/speech-api-enhancement.c checks/api/speech-api-dialogue.c
+               checks/api/speech-api-enhancement.c checks/api/speech-api-dialogue.c checks/api/speech-api-turn.c
                checks/api/speech-api-common.c
                checks/api/speech-api-platform.c)
 target_link_libraries(speech-api-check PRIVATE speech)
@@ -673,6 +685,10 @@ target_link_libraries(haru-timing PRIVATE haru)
 add_executable(semamba-timing measure/semamba-timing.cpp)
 target_include_directories(semamba-timing PRIVATE checks)
 target_link_libraries(semamba-timing PRIVATE semamba)
+
+add_executable(maai-vap-check checks/maai-vap/maai-vap-check.cpp)
+target_include_directories(maai-vap-check PRIVATE checks)
+target_link_libraries(maai-vap-check PRIVATE maaivap)
 
 # Silero VAD's stages and regions against the dumps of reference/silero-vad/dump.py, read with the JSON reader of `speech`.
 add_executable(silero-vad-check checks/silero-vad/silero-vad-check.cpp tools/common/json-reader.cpp)

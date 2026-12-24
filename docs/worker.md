@@ -18,7 +18,7 @@ speech worker re-use
 A request option given as a flag is the default of every request that does not set it, in place of the model's own
 ([cli.md](cli.md#speech-serve-and-speech-worker)); a request's own member wins. `ready` and `info` list these defaults.
 
-The worker serves one synthesis, recognition, enhancement or dialogue model. It speaks
+The worker serves one synthesis, recognition, enhancement, dialogue or turn-taking model. It speaks
 [JSON Lines](https://jsonlines.org): one JSON object per line on stdin and on stdout, in UTF-8.
 
 - stdout carries the protocol and nothing else; every log goes to stderr. A caller treats a line on stdout that is not a
@@ -151,6 +151,23 @@ out {"type":"cancelled","id":"a"}
   `hang_up` to a model of another task, without `id`.
 - A member the type does not have is `invalid_argument` with that member as `option`. Option values are checked by the
   library when the request runs, so their errors are the C API's.
+
+## Turn taking
+
+Start `speech worker model.gguf` with a [MaAI VAP v3](models/maai-vap.md) file. Send `turn_taking` followed by
+numbered `chunk` messages and `hang_up`, all with the same id. Each `pcm` holds base64-encoded, interleaved
+signed 16-bit little-endian samples at 16 kHz, A then B. Each chunk must contain complete sample pairs.
+
+```
+in  {"type":"turn_taking","id":"t","sample_rate":16000}
+in  {"type":"chunk","id":"t","seq":0,"pcm":"<base64 of 1,280 sample pairs>"}
+out {"type":"prediction","id":"t","seq":0,"frame":{...}}
+in  {"type":"hang_up","id":"t"}
+out {"type":"end","id":"t","frames":1}
+```
+
+Each complete 80 ms gives one [prediction](models/maai-vap.md#reading-a-prediction), independent of chunk
+boundaries. The last partial frame gives none. `cancel` stops the stream.
 
 ## What each model does
 

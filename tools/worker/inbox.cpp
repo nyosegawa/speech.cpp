@@ -19,7 +19,7 @@
 
 namespace {
 
-const char * const kTypes = "synthesize, chunk, transcribe, enhance, dialogue, hang_up, add_voice, info, count_tokens or cancel";
+const char * const kTypes = "synthesize, chunk, transcribe, enhance, dialogue, turn_taking, hang_up, add_voice, info, count_tokens or cancel";
 
 /** The requests a model of `task` takes, for a message that refuses another. */
 std::string requests_of(speech_task task, bool continues_audio) {
@@ -28,6 +28,7 @@ std::string requests_of(speech_task task, bool continues_audio) {
         case SPEECH_TASK_RECOGNITION: return "chunk and transcribe";
         case SPEECH_TASK_ENHANCEMENT: return "chunk and enhance";
         case SPEECH_TASK_DIALOGUE: return "dialogue, chunk and hang_up";
+        case SPEECH_TASK_TURN_TAKING: return "turn_taking, chunk and hang_up";
         default: return "none";
     }
 }
@@ -154,7 +155,7 @@ void Inbox::finish(const Job & job, const std::string & line) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = pending_.find(job.id);
     // A conversation answered before its hang_up drops the chunks its caller sent before it saw the answer.
-    if (it != pending_.end() && it->second.dialogue && !it->second.hung_up) dropping_.insert(job.id);
+    if (it != pending_.end() && it->second.streaming && !it->second.hung_up) dropping_.insert(job.id);
     if (it != pending_.end()) pending_.erase(it);
     protocol_.line(line);
 }
@@ -189,7 +190,7 @@ void Inbox::fail_collecting(const std::string & id, const std::string & option, 
     dropping_.insert(id);
 }
 
-void Inbox::fail_dialogue(const std::string & id, const std::string & option, const std::string & message) {
+void Inbox::fail_stream(const std::string & id, const std::string & option, const std::string & message) {
     Pending & p = pending_.at(id);
     dropping_.insert(id);
     if (p.state == Pending::State::Running) {
@@ -290,6 +291,8 @@ void Inbox::take_line(const std::string & line) {
         end_chunks(Job::Kind::Enhance, id, message);
     } else if (t == "dialogue") {
         request(Job::Kind::Converse, t, id, message);
+    } else if (t == "turn_taking") {
+        request(Job::Kind::Predict, t, id, message);
     } else if (t == "hang_up") {
         hang_up(id);
     } else if (t == "synthesize") {
@@ -315,7 +318,7 @@ void Inbox::cancel(const std::string & id) {
         changed_.notify_all();
         return;
     }
-    if (p.state == Pending::State::Collecting || (p.dialogue && !p.hung_up)) dropping_.insert(id);
+    if (p.state == Pending::State::Collecting || (p.streaming && !p.hung_up)) dropping_.insert(id);
     pending_.erase(it);
     protocol_.line("{\"type\":\"cancelled\",\"id\":" + json_string(id) + "}");
 }
@@ -338,16 +341,17 @@ void Inbox::request(Job::Kind kind, const std::string & type, const std::string 
                         "; synthesize needs a synthesis model");
         return;
     }
-    if (kind == Job::Kind::Converse && task_ != SPEECH_TASK_DIALOGUE) {
+    if ((kind == Job::Kind::Converse && task_ != SPEECH_TASK_DIALOGUE) ||
+        (kind == Job::Kind::Predict && task_ != SPEECH_TASK_TURN_TAKING)) {
         reply_error(&id, speech_status_name(SPEECH_ERROR_UNSUPPORTED), "type",
                     model_name_ + " is a model of speech " + task_name(task_) + ", which takes " + requests_of(task_, continues_audio_) +
-                        "; dialogue needs a dialogue model");
+                        "; " + type + " needs a " + (kind == Job::Kind::Converse ? "dialogue" : "turn-taking") + " model");
         return;
     }
     Job job;
     job.kind = kind;
     job.id = id;
-    if (kind == Job::Kind::Converse) {
+    if (kind == Job::Kind::Converse || kind == Job::Kind::Predict) {
         std::string option, problem;
         int64_t rate = 0;
         if (!read_rate(message, job.options, rate, option, problem)) {
@@ -358,7 +362,7 @@ void Inbox::request(Job::Kind kind, const std::string & type, const std::string 
         // A new conversation under the id of one answered before its hang_up ends the dropping of that one's lines.
         dropping_.erase(id);
         Pending & p = open(id, Pending::State::Waiting);
-        p.dialogue = true;
+        p.streaming = true;
         job.serial = p.serial;
         queue(std::move(job));
         return;
@@ -412,8 +416,8 @@ void Inbox::request(Job::Kind kind, const std::string & type, const std::string 
 }
 
 void Inbox::chunk(const std::string & id, const JsonValue & message) {
-    if (task_ == SPEECH_TASK_DIALOGUE) {
-        dialogue_chunk(id, message);
+    if (task_ == SPEECH_TASK_DIALOGUE || task_ == SPEECH_TASK_TURN_TAKING) {
+        stream_chunk(id, message);
         return;
     }
     const JsonValue * seq_value = message.member("seq");
@@ -431,7 +435,7 @@ void Inbox::chunk(const std::string & id, const JsonValue & message) {
     if (!in_flight(id) && task_ != SPEECH_TASK_RECOGNITION && task_ != SPEECH_TASK_ENHANCEMENT && !(task_ == SPEECH_TASK_SYNTHESIS && continues_audio_)) {
         reply_error(&id, speech_status_name(SPEECH_ERROR_UNSUPPORTED), "type",
                     model_name_ + " is a model of speech " + task_name(task_) + ", which takes " + requests_of(task_, continues_audio_) +
-                        "; chunk needs a recognition, enhancement or dialogue model, or a synthesis model that continues audio");
+                        "; chunk needs a recognition, enhancement, dialogue or turn-taking model, or a synthesis model that continues audio");
         dropping_.insert(id);
         return;
     }
@@ -440,13 +444,13 @@ void Inbox::chunk(const std::string & id, const JsonValue & message) {
     if (!read_chunk(message, p, option, problem)) fail_collecting(id, option, problem);
 }
 
-void Inbox::dialogue_chunk(const std::string & id, const JsonValue & message) {
+void Inbox::stream_chunk(const std::string & id, const JsonValue & message) {
     if (dropping_.count(id)) return;
     const std::string invalid = speech_status_name(SPEECH_ERROR_INVALID_ARGUMENT);
     const auto it = pending_.find(id);
-    if (it == pending_.end() || !it->second.dialogue) {
+    if (it == pending_.end() || !it->second.streaming) {
         reply_error(nullptr, invalid, "id",
-                    "no conversation under the id " + json_string(id) + " is in flight; start one with a dialogue line before its chunks");
+                    "no conversation under the id " + json_string(id) + " is in flight; send " + task_name(task_) + " before its chunks");
         return;
     }
     if (it->second.hung_up) {
@@ -455,21 +459,21 @@ void Inbox::dialogue_chunk(const std::string & id, const JsonValue & message) {
     }
     std::string option, problem;
     if (!read_chunk(message, it->second, option, problem)) {
-        fail_dialogue(id, option, problem);
+        fail_stream(id, option, problem);
         return;
     }
     changed_.notify_all();
 }
 
 void Inbox::hang_up(const std::string & id) {
-    if (task_ != SPEECH_TASK_DIALOGUE) {
+    if (task_ != SPEECH_TASK_DIALOGUE && task_ != SPEECH_TASK_TURN_TAKING) {
         reply_error(nullptr, speech_status_name(SPEECH_ERROR_UNSUPPORTED), "type",
                     model_name_ + " is a model of speech " + task_name(task_) + ", which takes " + requests_of(task_, continues_audio_) +
-                        "; hang_up ends a conversation of a dialogue model");
+                        "; hang_up ends a dialogue or turn-taking stream");
         return;
     }
     const auto it = pending_.find(id);
-    if (it != pending_.end() && it->second.dialogue && !it->second.hung_up) {
+    if (it != pending_.end() && it->second.streaming && !it->second.hung_up) {
         it->second.hung_up = true;
         dropping_.erase(id);
         changed_.notify_all();
@@ -505,6 +509,10 @@ bool Inbox::read_chunk(const JsonValue & message, Pending & p, std::string & opt
     }
     if (bytes.size() % 2 != 0) {
         problem = "the chunk's \"pcm\" holds an odd number of bytes; it is 16-bit samples";
+        return false;
+    }
+    if (task_ == SPEECH_TASK_TURN_TAKING && bytes.size() % 4 != 0) {
+        problem = "the turn-taking chunk ends between speakers; send interleaved pairs of 16-bit samples in pcm";
         return false;
     }
     const size_t at = p.pcm.size();

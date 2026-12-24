@@ -20,6 +20,7 @@
 #include "kanaria/layout.h"
 #include "irodori-tts/layout.h"
 #include "log.h"
+#include "maai-vap/layout.h"
 #include "quantize.h"
 #include "nemotron-transcribe/layout.h"
 #include "qwen3-asr/layout.h"
@@ -73,6 +74,9 @@ const Family families[] = {
 #endif
 #ifdef SPEECH_FAMILY_SEMAMBA
     {SPEECH_TASK_ENHANCEMENT, semamba::layout, describe_semamba, load_semamba, nullptr},
+#endif
+#ifdef SPEECH_FAMILY_MAAI_VAP
+    {SPEECH_TASK_TURN_TAKING, maai_vap::layout, describe_maai_vap, load_maai_vap, nullptr},
 #endif
 #ifdef SPEECH_FAMILY_HARU
     {SPEECH_TASK_DIALOGUE, haru::model_layout, describe_haru, load_haru, make_haru_voice},

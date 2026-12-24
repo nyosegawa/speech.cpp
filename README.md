@@ -118,6 +118,7 @@ source](docs/install.md#build-from-source). For web pages, each release also has
 | Detection | [Silero VAD](docs/models/silero-vad.md) | `silero-vad` | any | where someone speaks; 1.2 MB |
 | Diarization | [Nemotron 3 Diarization](docs/models/nemotron-diarization.md) | `nemotron-3-diarization` | any | who speaks when, up to eight speakers, also as audio arrives |
 | Enhancement | [RE-USE](docs/models/re-use.md) | `re-use`, `re-use-laughter` | any | removes noise, reverberation and band limits; the second keeps laughter |
+| Turn taking | [MaAI VAP v3](docs/models/maai-vap.md) | local GGUF path | ja en | predicts each speaker’s activity every 80 ms from two synchronized channels |
 | Dialogue | [Haru](docs/models/haru.md) | `haru-4b`, `haru-122b-preview` | de en es fr ja ko pt ru zh | a spoken conversation, listening and speaking at once; research models; 10.56 GB, and 80.08 GB for the 122B model, whose experts the CPU computes where the GPU cannot hold them |
 
 A command takes a model by its name and fetches its file from Hugging Face the first time.
@@ -132,6 +133,7 @@ A command takes a model by its name and fetches its file from Hugging Face the f
 | `speech vad` | writes where someone speaks |
 | `speech diarize` | writes who speaks where |
 | `speech enhance` | removes noise and other degradations |
+| `speech vap` | predicts who speaks next from two synchronized recordings |
 | `speech talk` | holds a conversation through the microphone with a dialogue model |
 | `speech voice` | makes a voice file from reference recordings |
 | `speech info`, `speech devices` | print what a model file holds, and the devices a model can run on |
@@ -220,7 +222,7 @@ p50 latency of a short utterance.
 | [Install](docs/install.md) | installers, updating, uninstalling, requirements, release archives, building from source |
 | [Command line](docs/cli.md) | every subcommand and option |
 | [Models](docs/models.md) | the catalog, names and types, where models are kept, voices, languages, licenses |
-| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [ReazonSpeech](docs/models/reazonspeech.md), [Parakeet](docs/models/parakeet.md), [Haas](docs/models/haas.md), [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Cohere Transcribe](docs/models/cohere-transcribe.md), [KLab-ASR](docs/models/klab-asr.md), [Kanaria](docs/models/kanaria.md), [Silero VAD](docs/models/silero-vad.md), [Nemotron 3 Diarization](docs/models/nemotron-diarization.md), [RE-USE](docs/models/re-use.md), [Haru](docs/models/haru.md) | each model: what it does, its options, accuracy, weight types and speed |
+| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [ReazonSpeech](docs/models/reazonspeech.md), [Parakeet](docs/models/parakeet.md), [Haas](docs/models/haas.md), [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Cohere Transcribe](docs/models/cohere-transcribe.md), [KLab-ASR](docs/models/klab-asr.md), [Kanaria](docs/models/kanaria.md), [Silero VAD](docs/models/silero-vad.md), [Nemotron 3 Diarization](docs/models/nemotron-diarization.md), [RE-USE](docs/models/re-use.md), [MaAI VAP v3](docs/models/maai-vap.md), [Haru](docs/models/haru.md) | each model: what it does, its options, accuracy, weight types and speed |
 | [Server and page](docs/server.md) | `speech serve`, OpenAI's audio API and the page |
 | [Worker protocol](docs/worker.md) | `speech worker` for programs |
 | [C API](docs/c-api.md) | `speech.h` |

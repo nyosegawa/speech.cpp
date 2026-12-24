@@ -140,8 +140,9 @@ int check_quantize_refusals(const char * model_path) {
     speech_model_info * info = NULL;
     if (speech_model_info_open(model_path, &info) != SPEECH_OK) return fail("speech_model_info_open");
     const int f32 = !strcmp(speech_model_info_weight_type(info), "F32");
-    // The layouts of Silero VAD and of SEMamba keep every tensor in F32, of which no file of another type is made.
-    const int detection = speech_model_info_task(info) == SPEECH_TASK_DETECTION || speech_model_info_task(info) == SPEECH_TASK_ENHANCEMENT;
+    // VAP keeps the prediction weights in F32 and takes F16 only for its Voxtral backbone.
+    const speech_task task = speech_model_info_task(info);
+    const int no_q8 = task == SPEECH_TASK_DETECTION || task == SPEECH_TASK_ENHANCEMENT || task == SPEECH_TASK_TURN_TAKING;
     // Nemotron 3.5 Transcribe alone takes IQ4_NL, and no K-quant.
     const char * untaken = !strcmp(speech_model_info_architecture(info), "nemotron-transcribe") ? "q4_k" : "iq4_nl";
     speech_model_info_free(info);
@@ -156,8 +157,8 @@ int check_quantize_refusals(const char * model_path) {
     ok &= expect(speech_quantize("no-such-folder/no-such-model.gguf", "q8_0", out), SPEECH_ERROR_IO, "model_path",
                  "quantizing a model file that is not there");
     ok &= expect(speech_quantize(model_path, "Q4_K", model_path), SPEECH_ERROR_INVALID_ARGUMENT, "out_path", "quantizing a model file over itself");
-    if (detection) {
-        ok &= expect(speech_quantize(model_path, "q8_0", out), SPEECH_ERROR_INVALID_ARGUMENT, "type", "quantizing a model whose layout keeps F32");
+    if (no_q8 && f32) {
+        ok &= expect(speech_quantize(model_path, "q8_0", out), SPEECH_ERROR_INVALID_ARGUMENT, "type", "quantizing to Q8_0 where the layout does not offer it");
     } else if (f32) {
         ok &= expect(speech_quantize(model_path, "q8_0", out), SPEECH_ERROR_IO, "out_path", "quantizing F32 weights into a folder that is not there");
         ok &= expect(speech_quantize(model_path, untaken, out), SPEECH_ERROR_INVALID_ARGUMENT, "type", "quantizing to a type the family does not take");

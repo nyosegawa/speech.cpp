@@ -12,12 +12,8 @@
 #include "library.h"
 #include "request-options.h"
 
-// The models the server holds: at most one for speech synthesis, one for speech recognition, one for the detection of
-// speech, which cuts the audio of a transcription into the regions where someone speaks, one for the diarization of
-// speakers, which gives each region or utterance its speakers, one for the enhancement of speech and one for dialogue, which
-// holds conversations, so that a page can
-// speak and transcribe with one server while no more than one model of a task takes memory. A model given on the command line is loaded before the server
-// listens; the page replaces the one of a task by a model of the catalog.
+// A server holds one model of each task. It loads the ones on the command line before listening and the page
+// can replace a model with one from the catalog once its requests have finished.
 
 namespace server {
 
@@ -115,6 +111,7 @@ private:
             case SPEECH_TASK_DIARIZATION: return diarization_;
             case SPEECH_TASK_ENHANCEMENT: return enhancement_;
             case SPEECH_TASK_DIALOGUE: return dialogue_;
+            case SPEECH_TASK_TURN_TAKING: return turn_taking_;
         }
         throw std::logic_error("a task speech.h does not have");
     }
@@ -122,7 +119,7 @@ private:
 
     Loading loading_;
     mutable std::mutex mutex_;
-    Place synthesis_, recognition_, detection_, diarization_, enhancement_, dialogue_;
+    Place synthesis_, recognition_, detection_, diarization_, enhancement_, dialogue_, turn_taking_;
 };
 
 }  // namespace server

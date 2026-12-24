@@ -9,6 +9,7 @@ This page lists the subcommands of `speech` and their options. `speech <subcomma
 | [`speech vad`](#speech-vad) | writes where someone speaks in WAVE files |
 | [`speech diarize`](#speech-diarize) | writes who speaks where in WAVE files |
 | [`speech enhance`](#speech-enhance) | removes noise and other degradations from WAVE files, or from audio on stdin |
+| [`speech vap`](#speech-vap) | predicts both speakers’ activity from synchronized recordings |
 | [`speech talk`](#speech-talk) | holds a conversation with a model that listens and speaks at once, through the microphone or on a WAVE file |
 | [`speech voice`](#speech-voice) | makes a voice file for Irodori-TTS, Drama 3 or Haas-ja-v1.5 from reference recordings |
 | [`speech info`](#speech-info) | prints what a model file says of its model, without loading it |
@@ -335,6 +336,16 @@ speech enhance MODEL -o FILE|DIR|- [options] AUDIO.wav...|-
   `re-use`). A rate above the file's lets the model fill in the band the file lacks.
 - stderr reports the load time and, for each file, its seconds of audio, the time they took and the RTFx.
 
+## speech vap
+
+```
+speech vap MODEL A.wav B.wav [--device NAME] [--threads N]
+```
+
+Give one mono 16 kHz WAVE file per speaker, aligned and equal in length. The command writes one JSON line for
+each complete 80 ms frame. The first entry of each pair belongs to A. See [MaAI VAP v3](models/maai-vap.md)
+for the fields and how to read them.
+
 ## speech talk
 
 ```
@@ -504,8 +515,8 @@ speech quantize MODEL OUT --type f16|q8_0|q6_k|q5_k|q4_k|iq4_nl
 
 - Writes MODEL, a model file of F32 weights, in another weight type, on the CPU. Some tensors stay in a wider type, as
   each family needs. A file in another type than F32 is refused.
-- Nemotron 3.5 Transcribe takes `f16`, `q8_0` and `iq4_nl`, and every other model every type but `iq4_nl`. The files of
-  Silero VAD and RE-USE (`silero-vad`, `re-use`, `re-use-laughter`) are F32 alone and are refused.
+- Nemotron 3.5 Transcribe takes `f16`, `q8_0` and `iq4_nl`, and MaAI VAP v3 large takes `f16`. Silero VAD, RE-USE and the
+  other MaAI VAP sizes use F32 alone. The remaining families take every type except `iq4_nl`.
 - OUT is the file to write, or a folder, in which the file takes its usual name, such as `Qwen3-ASR-0.6B-Q4_K.gguf`.
 - `q6_k`, `q5_k` and `q4_k` make smaller files that compute less exactly. Each model's page gives the accuracy of its
   types under Weight types ([models.md](models.md)).
