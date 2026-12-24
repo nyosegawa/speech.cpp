@@ -1,0 +1,167 @@
+{
+  "kyutai/mimi/config.json": [
+    "89091b3e466eb6a9d11e537bf26b144f194978f7",
+    1117,
+    "aca6f44b04f7bc2e7466b71597d2d51e463ed1cf3cd7025d8848595580546c36"
+  ],
+  "kyutai/mimi/model.safetensors": [
+    "89091b3e466eb6a9d11e537bf26b144f194978f7",
+    384649828,
+    "bac7e85083dcded655d24eaadde7e6eea34c0da1b35fa2d284e641bd2b942a5e"
+  ],
+  "maai-kyoto/continuous-mimi-onnx/continuous_mimi_alllayers_b2_fp32.json": [
+    "80e86ae53296ca927886d192d93ab9383a64163b",
+    3592,
+    "f5306e83650f8114a0ad67059d573812d5f374bd015dd5fa45185351a4a4b5e2"
+  ],
+  "maai-kyoto/continuous-mimi-onnx/continuous_mimi_alllayers_b2_fp32.onnx": [
+    "80e86ae53296ca927886d192d93ab9383a64163b",
+    155816569,
+    "e03c5ae8e26becd5a8232692d12ddc5dd4b16f605d32c01848c4786cf3bf8478"
+  ],
+  "maai-kyoto/nemotron-streaming-onnx/nemotron-3.5-asr-streaming-0.6b/ring_nb8.onnx": [
+    "b2094198d99a2ad5c76182e8e16cebe8ed6f5dca",
+    446719,
+    "48c019eadb1e70fd1421a34c5b79cc88bea89066afdb8f89550c9fb833c8eec5"
+  ],
+  "maai-kyoto/nemotron-streaming-onnx/nemotron-3.5-asr-streaming-0.6b/ring_nb8.onnx.data": [
+    "b2094198d99a2ad5c76182e8e16cebe8ed6f5dca",
+    664604672,
+    "a2b9eb998d4fd10841d7b5609114a3a8a36c420855e7a44ff7f104181f7cbfdc"
+  ],
+  "maai-kyoto/nemotron-streaming-onnx/nemotron-3.5-asr-streaming-0.6b/ring_state.pt": [
+    "b2094198d99a2ad5c76182e8e16cebe8ed6f5dca",
+    17510583,
+    "2e26981a7906d240baff389190fd1ffe878a820edc2c3bdd7ce918976053a129"
+  ],
+  "maai-kyoto/nemotron-streaming-onnx/nemotron-speech-streaming-en-0.6b/ring_nb8.onnx": [
+    "b2094198d99a2ad5c76182e8e16cebe8ed6f5dca",
+    446721,
+    "a4c1ff32c7f106fe6aef18685a62070e0394203d4c54f831639360cce5e7acfb"
+  ],
+  "maai-kyoto/nemotron-streaming-onnx/nemotron-speech-streaming-en-0.6b/ring_nb8.onnx.data": [
+    "b2094198d99a2ad5c76182e8e16cebe8ed6f5dca",
+    665980928,
+    "376ebffd5672ba6048f1ae4be41615601efbea8ef561d19053a8db3a682e97dd"
+  ],
+  "maai-kyoto/nemotron-streaming-onnx/nemotron-speech-streaming-en-0.6b/ring_state.pt": [
+    "b2094198d99a2ad5c76182e8e16cebe8ed6f5dca",
+    21639479,
+    "5388bd484f1f2e8334ca19b81990ca7773c10daf11dfe65f399ee79256b7ad28"
+  ],
+  "maai-kyoto/vap_en/vap_v3_large_en.pt": [
+    "969733480ee7dd01e03668f9c9e688446d414b5c",
+    427271737,
+    "71549369d0061750793b43171e9d52172a0451834e30973c31feb2c8b3862547"
+  ],
+  "maai-kyoto/vap_en/vap_v3_medium_en.pt": [
+    "969733480ee7dd01e03668f9c9e688446d414b5c",
+    84541011,
+    "ff8ff0e047276e6fba93e1a936c3481af30cbd897fdb38ea79f2dcc8c6862a97"
+  ],
+  "maai-kyoto/vap_en/vap_v3_mediump_en.pt": [
+    "969733480ee7dd01e03668f9c9e688446d414b5c",
+    191415787,
+    "ae8403bf747a30f1c7130ab2e6b0968801288726c8bf8a5a4811954ad3b0ddba"
+  ],
+  "maai-kyoto/vap_en/vap_v3_mediump_mc_en.pt": [
+    "969733480ee7dd01e03668f9c9e688446d414b5c",
+    191416159,
+    "b134b7520e73347b257f1d6bb62fe41411d3cadd5799d315b37a3be869f7e66c"
+  ],
+  "maai-kyoto/vap_jp/vap_v3_large_jp.pt": [
+    "3734319ab5520addc94175c0ff3a0b5d0d7849a3",
+    427271737,
+    "5509d2d9848503e10ca0994cfe0e38358a36858ad4783af6146dae2e24c1f4dc"
+  ],
+  "maai-kyoto/vap_jp/vap_v3_medium_jp.pt": [
+    "3734319ab5520addc94175c0ff3a0b5d0d7849a3",
+    84541011,
+    "5fa682e8b9c589a848b8405de6314bd77081b6af92dc361dce8c2010363c087f"
+  ],
+  "maai-kyoto/vap_jp/vap_v3_medium_mc_jp.pt": [
+    "3734319ab5520addc94175c0ff3a0b5d0d7849a3",
+    84541371,
+    "18c10caf5be0c4387cc9fddb559b709aff9ee2f2d96986bad465765db2a6552e"
+  ],
+  "maai-kyoto/vap_jp/vap_v3_mediump_jp.pt": [
+    "3734319ab5520addc94175c0ff3a0b5d0d7849a3",
+    191415787,
+    "f72c140500659962b822c73c9b99fa736660c15aa53e38fb90dd99c15eb53a8f"
+  ],
+  "maai-kyoto/vap_jp/vap_v3_mediump_mc_jp.pt": [
+    "3734319ab5520addc94175c0ff3a0b5d0d7849a3",
+    191416159,
+    "c8e41a155c369d594a0f4f0c3d9ab976c06dfb949a05d3a667977e94b5e38924"
+  ],
+  "maai-kyoto/vap_jp/vap_v3_small_jp.pt": [
+    "3734319ab5520addc94175c0ff3a0b5d0d7849a3",
+    16841985,
+    "a10075318569b72c2d5f7e6c2e8411728daac95e455387d01836a476debeab94"
+  ],
+  "maai-kyoto/vap_jp/vap_v3_small_mc_jp.pt": [
+    "3734319ab5520addc94175c0ff3a0b5d0d7849a3",
+    16842261,
+    "46550f40f66f8c3d07a06f012d1ffa25c88cd387d2a113b2b2bbb5b8aa22119d"
+  ],
+  "maai-kyoto/vap_jp_kyoto/vap_v3_large_jp_kyoto.pt": [
+    "0a81610bd83cb6d286bd6a66ae7a46f3e48daca3",
+    427274215,
+    "0b0cc90815530319b8a7d2dcb2ee5aef2c5e0c1f60c1830ffce89273499c303a"
+  ],
+  "maai-kyoto/vap_jp_kyoto/vap_v3_medium_jp_kyoto.pt": [
+    "0a81610bd83cb6d286bd6a66ae7a46f3e48daca3",
+    84541795,
+    "730583867593ad022c880f5b5730874dd0285ad6d9349f158a2e8ba7f9c38044"
+  ],
+  "maai-kyoto/vap_jp_kyoto/vap_v3_medium_mc_jp_kyoto.pt": [
+    "0a81610bd83cb6d286bd6a66ae7a46f3e48daca3",
+    84542155,
+    "3cab1a30d42542d1ebfa61c04db44ff2eaca8812e857691018552d6cb84b0aaa"
+  ],
+  "maai-kyoto/vap_jp_kyoto/vap_v3_mediump_jp_kyoto.pt": [
+    "0a81610bd83cb6d286bd6a66ae7a46f3e48daca3",
+    191417235,
+    "5ed8417cf04403aa182689c9f295fd1a91f38bf5da088e5b26d000c42cb95308"
+  ],
+  "maai-kyoto/vap_jp_kyoto/vap_v3_mediump_mc_jp_kyoto.pt": [
+    "0a81610bd83cb6d286bd6a66ae7a46f3e48daca3",
+    191417607,
+    "46fb6dcd3c4ef006c7ab3826e9e8a671179d14537ec82d7b23448468e5f096ac"
+  ],
+  "maai-kyoto/vap_jp_kyoto/vap_v3_small_jp_kyoto.pt": [
+    "0a81610bd83cb6d286bd6a66ae7a46f3e48daca3",
+    16842537,
+    "2756c97a050b9a87fc8cd62d3e5371075490459518bcdcb34c10139d94fd8a15"
+  ],
+  "maai-kyoto/vap_jp_kyoto/vap_v3_small_mc_jp_kyoto.pt": [
+    "0a81610bd83cb6d286bd6a66ae7a46f3e48daca3",
+    16842941,
+    "157ff8bf8c852715b484b2b3a66cb9d59d25b6650564b2891cb31962db4c0561"
+  ],
+  "mistralai/Voxtral-Mini-4B-Realtime-2602/config.json": [
+    "8160ae27f7475eb76809dc4ac296817a05fc60e8",
+    1572,
+    "96582f5809ad179531d47f9f89d76c696058fbdeff608d6611dcb7e076ea7e93"
+  ],
+  "mistralai/Voxtral-Mini-4B-Realtime-2602/generation_config.json": [
+    "8160ae27f7475eb76809dc4ac296817a05fc60e8",
+    191,
+    "1fabdbadf2e0ea9e2c36e2a8460a53caa694c1324136e4158032b0a32ff6beec"
+  ],
+  "mistralai/Voxtral-Mini-4B-Realtime-2602/model.safetensors": [
+    "8160ae27f7475eb76809dc4ac296817a05fc60e8",
+    8859446848,
+    "e745e4902df6a4c48f29f2f8dc1f6d0fb4cc73c7156bc45923451a5bcdfcd1d6"
+  ],
+  "nvidia/nemotron-3.5-asr-streaming-0.6b/model.safetensors": [
+    "ea30d66debe3740a08b573244286791d423d6b3e",
+    2552062944,
+    "9eebdd6590289cb3030f310858f3df93256600a800a3e8200c5993d5f967e174"
+  ],
+  "nvidia/nemotron-speech-streaming-en-0.6b/model.safetensors": [
+    "ebe59e5a817142986528bbbee5dba8db7b38ed50",
+    2472413604,
+    "bddd8a7300826efd19cf7e01f1c7db8402bed6786fc4c7739632894f69c71473"
+  ]
+}

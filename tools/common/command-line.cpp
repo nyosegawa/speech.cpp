@@ -220,6 +220,7 @@ const char * task_prefix(speech_task task) {
         case SPEECH_TASK_DIARIZATION: return "diarize";
         case SPEECH_TASK_ENHANCEMENT: return "enhance";
         case SPEECH_TASK_DIALOGUE: return "talk";
+        case SPEECH_TASK_TURN_TAKING: return "vap";
     }
     return "";
 }

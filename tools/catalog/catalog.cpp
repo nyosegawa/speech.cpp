@@ -78,6 +78,7 @@ bool fits(const CatalogModel & m, ModelKind kind) {
         case ModelKind::Detection: return m.task == "detection";
         case ModelKind::Diarization: return m.task == "diarization";
         case ModelKind::Enhancement: return m.task == "enhancement";
+        case ModelKind::TurnTaking: return m.task == "turn_taking";
         case ModelKind::Dialogue: return m.task == "dialogue";
         case ModelKind::VoiceFiles: return m.voice_files;
         default: return true;
@@ -93,7 +94,7 @@ std::string joined(const std::vector<std::string> & items, const char * separato
 /** The catalog's names, each task's together: "a, b (synthesis); c (recognition)", a task without models left out. */
 std::string names_by_task() {
     std::string out;
-    for (const char * task : {"synthesis", "recognition", "detection", "diarization", "enhancement", "dialogue"}) {
+    for (const char * task : {"synthesis", "recognition", "detection", "diarization", "enhancement", "dialogue", "turn_taking"}) {
         std::vector<std::string> names;
         for (const CatalogModel & m : catalog()) {
             if (m.task == task) names.push_back(m.name);
@@ -162,7 +163,7 @@ std::string no_model_message(const std::string & usage, ModelKind kind) {
     // voice` every model that takes voice files, whatever the language, those two with the languages each takes; the
     // others list the models to start with.
     const bool every = kind == ModelKind::VoiceFiles || kind == ModelKind::Detection || kind == ModelKind::Diarization || kind == ModelKind::Enhancement ||
-                       kind == ModelKind::Dialogue;
+                       kind == ModelKind::Dialogue || kind == ModelKind::TurnTaking;
     for (const CatalogModel & m : catalog()) {
         if (fits(m, kind) && (every || !m.start.empty())) listed.push_back(&m);
     }
@@ -171,6 +172,7 @@ std::string no_model_message(const std::string & usage, ModelKind kind) {
            : kind == ModelKind::Detection   ? "The models that detect speech:\n"
            : kind == ModelKind::Diarization ? "The models that diarize speakers:\n"
            : kind == ModelKind::Enhancement ? "The models that enhance speech:\n"
+           : kind == ModelKind::TurnTaking  ? "The models that predict turn taking:\n"
            : kind == ModelKind::Dialogue    ? "The models that hold conversations:\n"
                                             : "No model is chosen for you; the one to start with depends on the language:\n";
     size_t width = 0;
@@ -180,7 +182,7 @@ std::string no_model_message(const std::string & usage, ModelKind kind) {
         // A subcommand of either task names each task once, before its first model.
         const bool any = kind == ModelKind::Any, first = i == 0 || listed[i - 1]->task != m.task;
         const std::string label = any ? (first ? m.task : "") + std::string(13 - (first ? m.task.size() : 0), ' ') : "";
-        const std::vector<std::string> & languages = kind == ModelKind::VoiceFiles || kind == ModelKind::Dialogue ? m.languages : m.start;
+        const std::vector<std::string> & languages = kind == ModelKind::VoiceFiles || kind == ModelKind::Dialogue || kind == ModelKind::TurnTaking ? m.languages : m.start;
         out += "  " + label + m.name + std::string(width + 2 - m.name.size(), ' ') + joined(languages, " ") + "\n";
     }
     const size_t at = usage.find("MODEL");

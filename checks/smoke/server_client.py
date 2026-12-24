@@ -92,6 +92,10 @@ class Server:
 
     def transcribe(self, fields, files, headers=None):
         """POST /v1/audio/transcriptions with the form's fields, (name, value), files, (name, filename, content), and headers."""
+        return self.post_form("/v1/audio/transcriptions", fields, files, headers)
+
+    def post_form(self, path, fields, files, headers=None):
+        """Sends named form fields and files as multipart/form-data to an audio endpoint."""
         boundary = uuid.uuid4().hex
         body = b""
         for name, value in fields:
@@ -100,7 +104,7 @@ class Server:
             body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\n"
                      f"Content-Type: audio/wav\r\n\r\n").encode() + content + b"\r\n"
         body += f"--{boundary}--\r\n".encode()
-        return self.call("POST", "/v1/audio/transcriptions", body, {"Content-Type": f"multipart/form-data; boundary={boundary}", **(headers or {})})
+        return self.call("POST", path, body, {"Content-Type": f"multipart/form-data; boundary={boundary}", **(headers or {})})
 
     def stop(self):
         """Stops the server and returns what it wrote on stdout."""

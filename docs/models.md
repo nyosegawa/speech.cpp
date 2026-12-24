@@ -60,6 +60,9 @@ which one to start with:
 
 `speech vad`, `speech diarize`, `speech enhance` and `speech talk` without a model list every model of their task.
 
+[MaAI VAP v3](models/maai-vap.md) also runs from a local GGUF file. Choose a checkpoint for the
+language, size and noise conditions of the two speakers.
+
 ## Names
 
 Every subcommand that takes a model takes a file's path, which ends in `.gguf`, or `NAME[:TYPE]`:

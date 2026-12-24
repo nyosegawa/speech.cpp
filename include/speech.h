@@ -62,7 +62,7 @@ extern "C" {
  * version and a minor version of m or more. Version 4.0 is first released with speech.cpp 0.10.0, and a declaration
  * added since says the version that added it.
  */
-#define SPEECH_API_VERSION_MINOR 8
+#define SPEECH_API_VERSION_MINOR 9
 
 /** The SPEECH_API_VERSION_MAJOR the library was built with, for a caller that loads it at run time. */
 SPEECH_API int speech_api_version_major(void);
@@ -720,7 +720,9 @@ typedef enum speech_task {
      * A conversation in which the model listens and speaks at once, its audio and text given a frame at a time for the
      * audio it hears, through speech_dialogue_start(). Added in 4.2.
      */
-    SPEECH_TASK_DIALOGUE = 5
+    SPEECH_TASK_DIALOGUE = 5,
+    /** Two speakers' audio to predictions of their activity, through speech_turn_start(). Added in 4.9. */
+    SPEECH_TASK_TURN_TAKING = 6
 } speech_task;
 
 /*
@@ -896,8 +898,8 @@ SPEECH_API speech_status speech_model_info_text_tokens(const speech_model_info *
 SPEECH_API int speech_model_info_speakers(const speech_model_info * info);
 
 /**
- * The samples of a frame of a dialogue model at its sample rate, which each frame it gives holds and each frame of the
- * audio it hears takes; 0 for a model of another task. Added in 4.2.
+ * The samples per input channel in a dialogue frame (4.2) or a turn-taking frame (4.9) at the model's sample rate.
+ * Returns 0 for other tasks.
  */
 SPEECH_API int speech_model_info_frame_samples(const speech_model_info * info);
 
@@ -1594,6 +1596,46 @@ SPEECH_API speech_status speech_dialogue_push(speech_dialogue * dialogue, const 
  * as speech_dialogue_push() does. Added in 4.2.
  */
 SPEECH_API speech_status speech_dialogue_end(speech_dialogue * dialogue);
+
+/** A prediction at the end of a frame. Speaker 0 is channel a and speaker 1 is channel b. Added in 4.9. */
+typedef struct speech_turn_frame {
+    /** Seconds of input through this frame. */
+    double time_sec;
+    /** Relative activity over the first two and last two bins, normalized across the speakers. */
+    float p_now[2], p_future[2];
+    /** Independent probabilities of speech in this frame. */
+    float vad[2];
+    /** Each speaker's activity probabilities in the four future bins and the means over each pair. */
+    float p_bins[2][4], p_bins_now[2], p_bins_future[2];
+} speech_turn_frame;
+
+/** A turn-taking prediction stream, freed before its model. Added in 4.9. */
+typedef struct speech_turn speech_turn;
+
+/**
+ * Receives a frame valid during the callback on the thread that pushes the audio. Return nonzero to stop.
+ * Do not call into the library with the same model during the callback. Added in 4.9.
+ */
+typedef int (*speech_turn_callback)(const speech_turn_frame * frame, void * user_data);
+
+/**
+ * Starts a stream from a turn-taking model and a request with no audio or text. The request may then be freed.
+ * A model of another task gives SPEECH_ERROR_UNSUPPORTED. Added in 4.9.
+ */
+SPEECH_API speech_status speech_turn_start(const speech_request * request, speech_turn_callback on_frame, void * user_data, speech_turn ** turn);
+
+/**
+ * Gives the stream n_samples synchronized, finite samples per channel at 16 kHz, nominally in [-1,1]. Silence
+ * on either side must be supplied explicitly. Each complete 80 ms frame gives one prediction before the call
+ * returns. After an error or SPEECH_CANCELLED from the callback, free the stream. Added in 4.9.
+ */
+SPEECH_API speech_status speech_turn_push(speech_turn * turn, const float * a, const float * b, size_t n_samples);
+
+/** Ends the stream. A partial frame gives no prediction. Added in 4.9. */
+SPEECH_API speech_status speech_turn_end(speech_turn * turn);
+
+/** Frees the prediction stream, or does nothing for NULL. Added in 4.9. */
+SPEECH_API void speech_turn_free(speech_turn * turn);
 
 /** Why a request ended. */
 typedef enum speech_stop {

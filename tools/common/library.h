@@ -86,7 +86,7 @@ inline Request new_request(speech_model * model) {
     return Request(raw, speech_request_free);
 }
 
-/** "synthesis", "recognition", "detection", "diarization", "enhancement" or "dialogue". */
+/** "synthesis", "recognition", "detection", "diarization", "enhancement", "dialogue" or "turn_taking". */
 inline const char * task_name(speech_task task) {
     switch (task) {
         case SPEECH_TASK_SYNTHESIS: return "synthesis";
@@ -95,6 +95,7 @@ inline const char * task_name(speech_task task) {
         case SPEECH_TASK_DIARIZATION: return "diarization";
         case SPEECH_TASK_ENHANCEMENT: return "enhancement";
         case SPEECH_TASK_DIALOGUE: return "dialogue";
+        case SPEECH_TASK_TURN_TAKING: return "turn_taking";
     }
     throw std::logic_error("a task speech.h does not have");
 }

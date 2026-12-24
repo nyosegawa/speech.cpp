@@ -22,6 +22,7 @@
 
 #include "access.h"
 #include "audio-enhancements.h"
+#include "audio-turn-taking.h"
 #include "audio-speech.h"
 #include "page.h"
 #include "dialogue.h"
@@ -56,12 +57,13 @@ const char * use_of(speech_task task) {
         case SPEECH_TASK_DIARIZATION: return "diarized_json of /v1/audio/transcriptions and diarization of /v1/realtime";
         case SPEECH_TASK_ENHANCEMENT: return "/v1/audio/enhancements";
         case SPEECH_TASK_DIALOGUE: return "/v1/dialogue";
+        case SPEECH_TASK_TURN_TAKING: return "/v1/audio/turn_taking";
     }
     throw std::logic_error("a task speech.h does not have");
 }
 
 /** The tasks of the endpoints that take a model, the synthesis and recognition models first, which a 404 names besides the one it lacks. */
-constexpr speech_task kEndpointTasks[] = {SPEECH_TASK_SYNTHESIS, SPEECH_TASK_RECOGNITION, SPEECH_TASK_ENHANCEMENT};
+constexpr speech_task kEndpointTasks[] = {SPEECH_TASK_SYNTHESIS, SPEECH_TASK_RECOGNITION, SPEECH_TASK_ENHANCEMENT, SPEECH_TASK_TURN_TAKING};
 
 /** OpenAI's model object, with the release of speech.cpp and the model's information. */
 std::string model_json(const Served & served) {
@@ -118,6 +120,9 @@ public:
         http.Post("/v1/audio/transcriptions", [this](const httplib::Request & req, httplib::Response & res) {
             if (auto served = held(SPEECH_TASK_RECOGNITION, req, res)) transcription(std::move(served), req, res);
         });
+        http.Post("/v1/audio/turn_taking", [this](const httplib::Request & req, httplib::Response & res) {
+            if (auto served = held(SPEECH_TASK_TURN_TAKING, req, res)) answer_turn_taking(std::move(served), req, res);
+        });
         http.Post("/v1/audio/enhancements", [this](const httplib::Request & req, httplib::Response & res) {
             if (auto served = held(SPEECH_TASK_ENHANCEMENT, req, res)) answer_enhancement(std::move(served), req, res);
         });
@@ -151,7 +156,8 @@ private:
                      task_name(other) + " model, which " + use_of(other) + " is for";
         }
         message += holds;
-        send_error(res, {404, message + ". Give speech serve a " + task + " model" + (access_.loopback() ? ", or pick one on its page." : "."), "", ""});
+        send_error(res, {404, message + ". Give speech serve a " + task + " model" +
+                         (access_.loopback() && wanted != SPEECH_TASK_TURN_TAKING ? ", or pick one on its page." : "."), "", ""});
         return nullptr;
     }
 
@@ -484,12 +490,13 @@ Command serve_command() {
     c.usage = "serve [MODEL...] [options]";
     c.summary = "serve models over HTTP with OpenAI's audio API, and a page to try them";
     c.description =
-        "Loads each MODEL, one model of each task at most (synthesis, recognition, detection, diarization, enhancement\n"
-        "and dialogue), warmed up unless --no-warmup, adds the voices of --add-voice to the synthesis and the dialogue\n"
-        "model and to a recognition model with focus mode, whose transcriptions follow the speaker of their \"voice\",\n"
+        "Loads each MODEL, one model of each task at most (synthesis, recognition, detection, diarization, enhancement,\n"
+        "turn taking and dialogue), warmed up unless --no-warmup, adds the voices of --add-voice to the synthesis\n"
+        "and dialogue models and to a recognition model with focus mode, which follows the speaker of its \"voice\",\n"
         "and serves them over HTTP: POST /v1/audio/speech, POST /v1/audio/transcriptions, which with\n"
         "chunking_strategy recognizes the regions where the detection model finds speech and with response_format\n"
         "diarized_json gives each its speakers, POST /v1/audio/enhancements, speech.cpp's own, which enhances a WAV file,\n"
+        "POST /v1/audio/turn_taking, which predicts both speakers' activity from two aligned WAV files,\n"
         "GET /v1/models, GET /health, OpenAI's Realtime transcription over a WebSocket at /v1/realtime, which transcribes\n"
         "each buffer the client commits, or with server_vad each region of the detection model, and the text agreed so\n"
         "far while it is said, and with session.audio.input.diarization gives each utterance its speakers, and a\n"
@@ -513,7 +520,7 @@ Command serve_command() {
     c.request_options = true;
     c.task_options = true;
     c.model = ModelKind::Any;
-    c.max_args = 5;
+    c.max_args = 7;
     c.run = run_serve;
     c.release_notice = ReleaseNotice::AtStart;
     return c;

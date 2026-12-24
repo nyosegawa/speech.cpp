@@ -88,7 +88,7 @@ std::string info_json(const speech_model_info & info) {
     out += std::string(",\"voice_recordings\":") + (d.voice_recordings ? "true" : "false");
     if (synthesis) out += ",\"max_text_tokens\":" + std::to_string(d.max_text_tokens);
     if (f.family->task == SPEECH_TASK_DIARIZATION) out += ",\"speakers\":" + std::to_string(d.speakers);
-    if (f.family->task == SPEECH_TASK_DIALOGUE) out += ",\"frame_samples\":" + std::to_string(d.frame_samples);
+    if (d.frame_samples > 0) out += ",\"frame_samples\":" + std::to_string(d.frame_samples);
     out += ",\"options\":[";
     std::vector<std::string> voices;
     for (size_t i = 0; i < d.options.size(); i++) {

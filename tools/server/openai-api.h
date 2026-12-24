@@ -11,6 +11,7 @@
 #include "request-options.h"
 #include "speakers.h"
 #include "transcript.h"
+#include "wav.h"
 
 namespace httplib {
 struct Response;
@@ -94,6 +95,15 @@ struct TranscriptionRequest {
  */
 TranscriptionRequest read_transcription_request(bool multipart, const std::vector<FormPart> & parts, const std::string & model_name,
                                                 bool gives_times, bool tells_speakers, const std::vector<RequestOption> & defaults);
+
+/** Two aligned mono files, kept in speaker order. */
+struct TurnRequest {
+    Wav a;
+    Wav b;
+};
+
+/** Reads the two required files and the optional model name of POST /v1/audio/turn_taking. */
+TurnRequest read_turn_request(bool multipart, const std::vector<FormPart> & parts, const std::string & model_name);
 
 /** An enhancement request, speech.cpp's own POST /v1/audio/enhancements, as read from its form, with the file's audio decoded. */
 struct EnhancementRequest {

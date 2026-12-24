@@ -16,14 +16,15 @@
 #include "inbox.h"
 #include "json.h"
 #include "sentences.h"
+#include "turn-taking.h"
 
 // speech worker: serves one model over the worker protocol, JSON Lines on stdin and stdout, for another program
 // that starts it, ASIST among them. Its stdout carries the protocol and nothing else. It loads the model, warmed up
 // unless --no-warmup, adds the voices of --add-voice and says `ready` with the model's information, or `fatal` when it
 // cannot; then it runs the requests one at a time in the order they become complete, but for info and count_tokens,
 // which it answers as they arrive, each answered by exactly one terminal message, `end`, `error` or `cancelled`, and
-// exits with 0 once stdin closes and every request is answered. A conversation runs from its dialogue line to its
-// hang_up, hearing its chunks as they arrive and sending a chunk for each frame the model gives.
+// exits with 0 once stdin closes and every request is answered. A conversation takes chunks from dialogue or
+// turn_taking to hang_up and sends one chunk or prediction for each frame as it arrives.
 
 namespace {
 
@@ -187,12 +188,57 @@ int on_frame(const float * s, size_t n, const char * text, void * user_data) {
     return t.cancellation.cancelled() ? 1 : 0;
 }
 
-/**
- * Holds the job's conversation: starts it, which sends the model's first frame, and passes it the audio of its chunks as
- * they arrive, each whole frame of which sends the model's next, until its hang_up or the end of stdin ends it. The
- * worker keeps no time: a caller that plays the frames as they come sees whether they keep up.
- */
-void converse(Inbox & inbox, Protocol & protocol, speech_model * model, const Job & job) {
+int on_prediction(const speech_turn_frame * frame, void * user_data) {
+    Talking & t = *static_cast<Talking *>(user_data);
+    t.protocol.line("{\"type\":\"prediction\",\"id\":" + json_string(t.id) + ",\"seq\":" + std::to_string(t.frames++) +
+                    ",\"frame\":" + turn_frame_json(*frame) + "}");
+    return t.cancellation.cancelled() ? 1 : 0;
+}
+
+/** Delivers each chunk as it arrives, up to the hang_up or the end of stdin. */
+template <typename Push>
+speech_status hear(Inbox & inbox, const Job & job, const Cancellation & cancellation, Push push) {
+    for (;;) {
+        const Heard heard = inbox.hear(job);
+        if (heard.refused) throw Failure(speech_status_name(SPEECH_ERROR_INVALID_ARGUMENT), heard.refused->first, heard.refused->second);
+        if (cancellation.cancelled()) return SPEECH_CANCELLED;
+        if (!heard.pcm.empty() && check(push(heard.pcm)) == SPEECH_CANCELLED) return SPEECH_CANCELLED;
+        if (heard.last) return SPEECH_OK;
+    }
+}
+
+speech_status dialogue(Inbox & inbox, const Job & job, speech_request * request, Talking & talking) {
+    speech_dialogue * raw = nullptr;
+    speech_status s = check(speech_dialogue_start(request, job.sample_rate, on_frame, &talking, &raw));
+    const std::unique_ptr<speech_dialogue, decltype(&speech_dialogue_free)> stream(raw, speech_dialogue_free);
+    if (s == SPEECH_CANCELLED) return s;
+    s = hear(inbox, job, talking.cancellation, [&](const std::vector<int16_t> & pcm) {
+        const std::vector<float> samples = samples_of(pcm);
+        return speech_dialogue_push(stream.get(), samples.data(), samples.size());
+    });
+    return s == SPEECH_OK ? check(speech_dialogue_end(stream.get())) : s;
+}
+
+speech_status predict(Inbox & inbox, const Job & job, speech_request * request, Talking & talking, int rate) {
+    if (job.sample_rate != rate) {
+        throw Failure(speech_status_name(SPEECH_ERROR_INVALID_ARGUMENT), "sample_rate",
+                      "turn_taking takes interleaved stereo PCM at " + std::to_string(rate) + " Hz; give both speakers at that rate");
+    }
+    speech_turn * raw = nullptr;
+    check(speech_turn_start(request, on_prediction, &talking, &raw));
+    const std::unique_ptr<speech_turn, decltype(&speech_turn_free)> stream(raw, speech_turn_free);
+    const speech_status s = hear(inbox, job, talking.cancellation, [&](const std::vector<int16_t> & pcm) {
+        std::vector<float> a(pcm.size() / 2), b(pcm.size() / 2);
+        for (size_t i = 0; i < a.size(); ++i) {
+            a[i] = (float) pcm[2 * i] / 32768.0f;
+            b[i] = (float) pcm[2 * i + 1] / 32768.0f;
+        }
+        return speech_turn_push(stream.get(), a.data(), b.data(), a.size());
+    });
+    return s == SPEECH_OK ? check(speech_turn_end(stream.get())) : s;
+}
+
+void converse(Inbox & inbox, Protocol & protocol, speech_model * model, const speech_model_info * info, const Job & job) {
     Cancellation cancellation;
     if (!inbox.start(job, &cancellation)) return;
     Talking talking{protocol, job.id, cancellation};
@@ -200,26 +246,15 @@ void converse(Inbox & inbox, Protocol & protocol, speech_model * model, const Jo
     try {
         const Request request = new_request(model);
         apply_options(request.get(), job.options);
-        speech_dialogue * raw = nullptr;
-        speech_status s = check(speech_dialogue_start(request.get(), job.sample_rate, on_frame, &talking, &raw));
-        const std::unique_ptr<speech_dialogue, decltype(&speech_dialogue_free)> dialogue(raw, speech_dialogue_free);
-        for (bool last = false; s == SPEECH_OK && !last;) {
-            const Heard heard = inbox.hear(job);
-            if (heard.refused) throw Failure(speech_status_name(SPEECH_ERROR_INVALID_ARGUMENT), heard.refused->first, heard.refused->second);
-            if (cancellation.cancelled()) {
-                s = SPEECH_CANCELLED;
-                break;
-            }
-            const std::vector<float> samples = samples_of(heard.pcm);
-            if (!samples.empty()) s = check(speech_dialogue_push(dialogue.get(), samples.data(), samples.size()));
-            last = heard.last;
-        }
-        if (s == SPEECH_OK) s = check(speech_dialogue_end(dialogue.get()));
+        const bool predicting = job.kind == Job::Kind::Predict;
+        const speech_status s = predicting ? predict(inbox, job, request.get(), talking, speech_model_info_sample_rate(info))
+                                           : dialogue(inbox, job, request.get(), talking);
         if (s == SPEECH_CANCELLED) {
             terminal = cancelled_line(job.id);
         } else {
-            terminal = "{\"type\":\"end\",\"id\":" + json_string(job.id) + ",\"frames\":" + std::to_string(talking.frames) + ",\"samples\":" +
-                       std::to_string(talking.samples) + "}";
+            terminal = "{\"type\":\"end\",\"id\":" + json_string(job.id) + ",\"frames\":" + std::to_string(talking.frames);
+            if (!predicting) terminal += ",\"samples\":" + std::to_string(talking.samples);
+            terminal += "}";
         }
     } catch (const std::exception & e) {
         terminal = error_line(job.id, e);
@@ -265,7 +300,6 @@ int run_worker(const CommandLine & line, FILE * out) {
     current = &protocol;
     const std::string path = model_file(line.args[0]);
     const Loading loading = line.loading(true);
-    // The protocol has the messages of synthesis, recognition, enhancement and dialogue alone.
     const speech_task task = speech_model_info_task(file_info(path).get());
     if (task == SPEECH_TASK_DETECTION) {
         throw Failure(speech_status_name(SPEECH_ERROR_UNSUPPORTED), "",
@@ -303,7 +337,8 @@ int run_worker(const CommandLine & line, FILE * out) {
             case Job::Kind::Synthesize: synthesize(inbox, protocol, model.get(), job); break;
             case Job::Kind::Transcribe: recognize(inbox, protocol, model.get(), m, job); break;
             case Job::Kind::Enhance: enhance(inbox, protocol, model.get(), job); break;
-            case Job::Kind::Converse: converse(inbox, protocol, model.get(), job); break;
+            case Job::Kind::Predict:
+            case Job::Kind::Converse: converse(inbox, protocol, model.get(), m, job); break;
             default: add_voice(inbox, model.get(), job); break;
         }
     }

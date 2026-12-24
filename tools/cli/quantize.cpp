@@ -58,7 +58,7 @@ Command quantize_command() {
         "each tensor in the type its family's layout gives it in a file of that type: a matrix the model multiplies by in\n"
         "TYPE, or in Q8_0 instead of a K-quant where its rows are not whole blocks of 256 values and in F16 instead of Q8_0\n"
         "or IQ4_NL where they are not whole blocks of 32, and the rest as every file of the model holds it. Nemotron 3.5\n"
-        "Transcribe takes f16, q8_0 and iq4_nl, and every other model every type but iq4_nl. OUT is the file to write, or a\n"
+        "Transcribe takes f16, q8_0 and iq4_nl. See the model page for supported types. OUT is the file to write, or a\n"
         "folder, in which the file takes the name GGUF's naming convention gives it, such as Qwen3-ASR-0.6B-Q8_0.gguf. A\n"
         "file of Q6_K, Q5_K or Q4_K needs speech.cpp 0.8.0 or later to read it, and one of IQ4_NL 0.9.1.";
     c.flags = {

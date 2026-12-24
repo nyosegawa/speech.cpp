@@ -171,18 +171,18 @@ SpeechRequest read_speech_request(const std::string & body, const std::string & 
 
 namespace {
 
-/** The WAV file of a form's "file"; anything else throws an ApiError naming the file. */
+/** Reads a WAV file from a form or throws an ApiError naming the field. */
 Wav form_wav(const FormPart & file) {
     const std::string & bytes = file.content;
     if (bytes.size() < 12 || bytes.compare(0, 4, "RIFF") != 0 || bytes.compare(8, 4, "WAVE") != 0) {
         throw ApiError{400, "The file " + json_string(file.filename) + " is not a WAV file. speech.cpp reads WAV alone (16-, 24- or 32-bit PCM or "
                        "32-bit float); convert the audio first, for example with ffmpeg -i in.mp3 out.wav.",
-                       "file", "unsupported_value"};
+                       file.name, "unsupported_value"};
     }
     try {
         return parse_wav(bytes, file.filename);
     } catch (const Error & e) {
-        throw ApiError{400, std::string("The file cannot be read: ") + e.what() + ".", "file", "invalid_value"};
+        throw ApiError{400, std::string("The file cannot be read: ") + e.what() + ".", file.name, "invalid_value"};
     }
 }
 
@@ -307,6 +307,27 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
     r.samples = wav.mono();
     r.sample_rate = wav.sample_rate;
     return r;
+}
+
+TurnRequest read_turn_request(bool multipart, const std::vector<FormPart> & parts, const std::string & model_name) {
+    if (!multipart) throw ApiError{400, "Send file_a and file_b in a multipart/form-data body.", "", ""};
+    std::map<std::string, const FormPart *> given;
+    for (const FormPart & part : parts) {
+        const auto & key = part.name;
+        if (key != "file_a" && key != "file_b" && key != "model") throw unknown_member(key, "file_a, file_b and model");
+        if (!given.emplace(key, &part).second) throw ApiError{400, "Give " + key + " only once.", key, "invalid_value"};
+        if (key == "model") {
+            if (part.file) throw ApiError{400, "Give model as a text field.", key, "invalid_type"};
+            if (part.content != model_name) throw not_served(part.content, model_name);
+        }
+    }
+    auto channel = [&](const std::string & key) {
+        auto it = given.find(key);
+        if (it == given.end()) throw ApiError{400, "Give a WAV file in " + key + ".", key, "missing_required_parameter"};
+        if (!it->second->file) throw ApiError{400, "Send " + key + " as a file with a filename.", key, "invalid_type"};
+        return form_wav(*it->second);
+    };
+    return {channel("file_a"), channel("file_b")};
 }
 
 EnhancementRequest read_enhancement_request(bool multipart, const std::vector<FormPart> & parts, const std::string & model_name) {

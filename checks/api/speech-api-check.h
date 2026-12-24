@@ -102,6 +102,9 @@ float * read_samples(const char * path, size_t * n);
  */
 int check_dialogue(int argc, char ** argv);
 
+/** Checks a turn-taking model given MODEL [--device NAME]. */
+int check_turn(int argc, char ** argv);
+
 /** The checks of a recognition model: `argv` is <model.gguf> <dump folder>... [--device NAME]. Returns the exit status. */
 
 /**
