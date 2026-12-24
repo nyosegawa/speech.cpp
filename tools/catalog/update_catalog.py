@@ -10,10 +10,12 @@ repository has no file of, files of one model that disagree on its task or langu
 the model does not take or that two models of a task claim, and a file whose JSON gives another size.
 
 To add a model, add its name, repository, type and start to catalog.json and run this.
+When a repository holds several models, give each its checkpoint, the name from speech info.
 
 usage: python3 tools/catalog/update_catalog.py
 """
 
+from functools import lru_cache
 import json
 import os
 import re
@@ -29,6 +31,7 @@ TASKS = ["synthesis", "recognition", "detection", "diarization", "enhancement", 
 WIDEST_FIRST = ["f32", "f16", "q8_0", "q6_k", "q5_k", "q4_k", "iq4_nl", "nvfp4", "iq2_s"]
 
 
+@lru_cache(maxsize=None)
 def fetch_json(url):
     with urllib.request.urlopen(url, timeout=60) as r:
         return json.load(r)
@@ -46,12 +49,14 @@ def pin(model):
         if "/" in name or not sibling.get("lfs"):
             raise SystemExit(f"{repository}: {name} is not a GGUF file at the top of the repository, stored in LFS")
         info = fetch_json(f"https://huggingface.co/{repository}/resolve/{revision}/{urllib.parse.quote(name)}.json")
+        if "checkpoint" in model and info["name"] != model["checkpoint"]:
+            continue
         if info["file_bytes"] != sibling["lfs"]["size"]:
             raise SystemExit(f"{repository}: {name}.json gives {info['file_bytes']} bytes, the file has {sibling['lfs']['size']}")
         files.append({"type": info["weight_type"].lower(), "file": name, "size": sibling["lfs"]["size"], "sha256": sibling["lfs"]["sha256"]})
         about.append((info["task"], info["languages"], info.get("voice_files", False)))
     if not files:
-        raise SystemExit(f"{repository} holds no GGUF file at {revision}")
+        raise SystemExit(f"{repository} holds no GGUF file for {model['name']} at {revision}")
     if len({a for a in map(json.dumps, about)}) != 1:
         raise SystemExit(f"{repository}: the files disagree on the task, the languages or voice files: {about}")
     types = [f["type"] for f in files]
@@ -69,8 +74,10 @@ def pin(model):
     if not set(model["start"]) <= set(languages):
         raise SystemExit(f"{model['name']} does not take {sorted(set(model['start']) - set(languages))}, which it is to start with")
     print(f"{model['name']}: {repository} at {revision}, {', '.join(f['file'] for f in files)}", file=sys.stderr)
-    return {**{k: model[k] for k in CHOSEN}, "revision": revision, "task": task, "languages": languages, "voice_files": voice_files,
-            "files": files}
+    chosen = {k: model[k] for k in CHOSEN}
+    if "checkpoint" in model:
+        chosen["checkpoint"] = model["checkpoint"]
+    return {**chosen, "revision": revision, "task": task, "languages": languages, "voice_files": voice_files, "files": files}
 
 
 def check(models):
@@ -78,9 +85,12 @@ def check(models):
     for name in names:
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
             raise SystemExit(f"{name!r}: a name is lower-case letters, digits, '.', '_' and '-', since ':' starts the type")
-    for values in (names, [m["repository"] for m in models]):
-        if len(set(values)) != len(values):
-            raise SystemExit(f"a name or repository appears twice: {values}")
+    if len(set(names)) != len(names):
+        raise SystemExit(f"a name appears twice: {names}")
+    for repository in {m["repository"] for m in models}:
+        keys = [m.get("checkpoint") for m in models if m["repository"] == repository]
+        if len(keys) > 1 and (not all(keys) or len(set(keys)) != len(keys)):
+            raise SystemExit(f"{repository}: give each model a distinct checkpoint name")
     for task in TASKS:
         claimed = {}
         for m in models:

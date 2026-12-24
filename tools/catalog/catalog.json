@@ -520,6 +520,76 @@
         {"type": "nvfp4", "file": "Haru-122B-A10B-Preview-NVFP4.gguf", "size": 80075010272, "sha256": "67de60ada4e39de0599417145eae3eeb90d76a6a05ad069f5ed2a4cceb936d30"},
         {"type": "iq2_s", "file": "Haru-122B-A10B-Preview-IQ2_S-IQ4_XS.gguf", "size": 54560690368, "sha256": "bdc72e7284682e65455035ab52691f01c32102fad5939569aacb43204eacb64f"}
       ]
+    },
+    {
+      "name": "vap-medium-jp-kyoto",
+      "repository": "sakasegawa/vap_jp_kyoto-GGUF",
+      "type": "f32",
+      "start": [],
+      "checkpoint": "vap_v3_medium_jp_kyoto",
+      "revision": "41fb7b468da7f0ed620099790bd1a5b60b08e4bb",
+      "task": "turn_taking",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "f32", "file": "MaAI-VAP-59M-medium-jp-kyoto-v3-F32.gguf", "size": 235793440, "sha256": "f9382389f451c8e2860251e0b056d8de7080c3fb051b4ceeffb534424cfc6909"}
+      ]
+    },
+    {
+      "name": "vap-medium-mc-jp-kyoto",
+      "repository": "sakasegawa/vap_jp_kyoto-GGUF",
+      "type": "f32",
+      "start": ["ja"],
+      "checkpoint": "vap_v3_medium_mc_jp_kyoto",
+      "revision": "41fb7b468da7f0ed620099790bd1a5b60b08e4bb",
+      "task": "turn_taking",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "f32", "file": "MaAI-VAP-59M-medium-mc-jp-kyoto-v3-F32.gguf", "size": 235793440, "sha256": "52869bb223503aed7a9f92c8eddc3b4b28e0b81a0506350c5d242e5b325d31da"}
+      ]
+    },
+    {
+      "name": "vap-mediump-jp-kyoto",
+      "repository": "sakasegawa/vap_jp_kyoto-GGUF",
+      "type": "f32",
+      "start": [],
+      "checkpoint": "vap_v3_mediump_jp_kyoto",
+      "revision": "41fb7b468da7f0ed620099790bd1a5b60b08e4bb",
+      "task": "turn_taking",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "f32", "file": "MaAI-VAP-674M-mediump-jp-kyoto-v3-F32.gguf", "size": 2696129888, "sha256": "ea51245e1845a2f48460dbd6eda13e2b2efda09ecb84f03833a603e06f33d114"}
+      ]
+    },
+    {
+      "name": "vap-mediump-mc-jp-kyoto",
+      "repository": "sakasegawa/vap_jp_kyoto-GGUF",
+      "type": "f32",
+      "start": [],
+      "checkpoint": "vap_v3_mediump_mc_jp_kyoto",
+      "revision": "41fb7b468da7f0ed620099790bd1a5b60b08e4bb",
+      "task": "turn_taking",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "f32", "file": "MaAI-VAP-674M-mediump-mc-jp-kyoto-v3-F32.gguf", "size": 2696129888, "sha256": "76bb92a1dba467003ed80e9f28a4c8304f1425eb62744a7cebfb7a07c3f74b00"}
+      ]
+    },
+    {
+      "name": "vap-large-jp-kyoto",
+      "repository": "sakasegawa/vap_jp_kyoto-GGUF",
+      "type": "f16",
+      "start": [],
+      "checkpoint": "vap_v3_large_jp_kyoto",
+      "revision": "41fb7b468da7f0ed620099790bd1a5b60b08e4bb",
+      "task": "turn_taking",
+      "languages": ["ja"],
+      "voice_files": false,
+      "files": [
+        {"type": "f16", "file": "MaAI-VAP-4.1B-large-jp-kyoto-v3-F16.gguf", "size": 8479847456, "sha256": "7fa837ad41bb6539612a83fa80e4e7f9ebda202d24d436d2f4e84cd633516ff5"}
+      ]
     }
   ]
 }

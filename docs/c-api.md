@@ -477,7 +477,7 @@ it concerns (an option's name, `text`, `audio`, `device`, `threads`, `name`, `pa
   `speech_request_cancel()` may be called from any thread; a transcription or a detection is used by one thread at a
   time. Information never changes once made and
   may be read from any thread. Separate models are independent.
-- **Versions.** `speech_version()` gives the release the library was built from (`"0.20.0"`). `SPEECH_API_VERSION_MAJOR`
+- **Versions.** `speech_version()` gives the release the library was built from (`"0.20.1"`). `SPEECH_API_VERSION_MAJOR`
   and `SPEECH_API_VERSION_MINOR`, and `speech_api_version_major()` and `speech_api_version_minor()` for a caller that
   loads the library at run time, give the API's version, 4.9. The major rises when a declaration changes in a way an
   existing caller notices, and the minor when a function, an option or an enum value is added; the header says the

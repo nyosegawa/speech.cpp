@@ -58,10 +58,14 @@ std::vector<CatalogModel> read_catalog() {
 
 /** The model whose name or repository is `name`, or nullptr. */
 const CatalogModel * model_named(const std::string & name) {
+    const CatalogModel * match = nullptr;
     for (const CatalogModel & m : catalog()) {
-        if (m.name == name || m.repository == name) return &m;
+        if (m.name == name) return &m;
+        if (m.repository != name) continue;
+        if (match) throw UsageError(name + " holds several models; give a model name from speech models");
+        match = &m;
     }
-    return nullptr;
+    return match;
 }
 
 /** NAME and TYPE of NAME[:TYPE], TYPE "" when there is none. A repository holds no ":", so the last one splits. */
@@ -94,7 +98,7 @@ std::string joined(const std::vector<std::string> & items, const char * separato
 /** The catalog's names, each task's together: "a, b (synthesis); c (recognition)", a task without models left out. */
 std::string names_by_task() {
     std::string out;
-    for (const char * task : {"synthesis", "recognition", "detection", "diarization", "enhancement", "dialogue", "turn_taking"}) {
+    for (const auto & task : catalog_tasks()) {
         std::vector<std::string> names;
         for (const CatalogModel & m : catalog()) {
             if (m.task == task) names.push_back(m.name);
@@ -109,6 +113,14 @@ std::string names_by_task() {
 const std::vector<CatalogModel> & catalog() {
     static const std::vector<CatalogModel> models = read_catalog();
     return models;
+}
+
+std::vector<std::string> catalog_tasks() {
+    std::vector<std::string> tasks;
+    for (const auto & model : catalog()) {
+        if (std::find(tasks.begin(), tasks.end(), model.task) == tasks.end()) tasks.push_back(model.task);
+    }
+    return tasks;
 }
 
 bool is_model_path(const std::string & argument) {

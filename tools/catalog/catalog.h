@@ -7,7 +7,7 @@
 // The catalog of the models a release fetches by name, read from tools/catalog/catalog.json as the build copies it into
 // the executable: each model's name, its Hugging Face repository pinned at a revision, its files with their sizes and
 // SHA-256, its task and languages, and the languages it is the model to start with. A model argument is a path to a
-// GGUF file, or NAME[:TYPE], NAME being a model's name or its repository.
+// GGUF file, or NAME[:TYPE], NAME being a model's name or a repository holding one model.
 
 /** A file of a model in its repository at the catalog's revision. */
 struct CatalogFile {
@@ -26,7 +26,7 @@ struct CatalogModel {
     std::string repository;
     /** The repository's commit that the files are pinned at. */
     std::string revision;
-    /** "synthesis", "recognition" or "detection", as the model information names it. */
+    /** The task as the model information names it. */
     std::string task;
     /** The languages the model takes, as its file's general.languages names them. */
     std::vector<std::string> languages;
@@ -50,6 +50,9 @@ enum class ModelKind { Any, Synthesis, Recognition, Detection, Diarization, Enha
 
 /** The catalog of this release, in the order of catalog.json. */
 const std::vector<CatalogModel> & catalog();
+
+/** The distinct tasks in the order they first occur in the catalog. */
+std::vector<std::string> catalog_tasks();
 
 /** Whether a model argument is a path to a model file, which ends in ".gguf" in any case, rather than a name. */
 bool is_model_path(const std::string & argument);

@@ -73,8 +73,9 @@ std::string drawn_listing(FILE * out, size_t width) {
     const size_t columns = (size_t) terminal::columns(out);
     std::string text = paint(Color::Bold, "Models of speech.cpp " + std::string(speech_version()), out) +
                        paint(Color::Gray, ", fetched into " + model_dir().u8string(), out) + "\n";
-    for (const char * task : {"synthesis", "recognition", "detection", "diarization", "enhancement", "dialogue"}) {
+    for (const auto & task : catalog_tasks()) {
         std::string title = task;
+        std::replace(title.begin(), title.end(), '_', ' ');
         title[0] = (char) std::toupper((unsigned char) title[0]);
         text += "\n" + paint(Color::Bold, title, out) + "\n";
         for (const CatalogModel & m : catalog()) {
@@ -96,7 +97,7 @@ std::string drawn_listing(FILE * out, size_t width) {
         }
     }
     text += "\n" + paint(Color::Bold, "Start with", out) + "\n";
-    for (const char * task : {"synthesis", "recognition"}) {
+    for (const auto & task : catalog_tasks()) {
         bool first = true;
         for (const CatalogModel & m : catalog()) {
             if (m.task != task || m.start.empty()) continue;
@@ -143,7 +144,7 @@ int run_models(const CommandLine & line, FILE * out) {
         }
     }
     text += "\nThe model to start with for each language:\n";
-    for (const char * task : {"synthesis", "recognition"}) {
+    for (const auto & task : catalog_tasks()) {
         bool first = true;
         for (const CatalogModel & m : catalog()) {
             if (m.task != task || m.start.empty()) continue;

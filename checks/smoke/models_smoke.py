@@ -21,6 +21,7 @@ one of the catalog's files, given as LOCAL.gguf and found by its size and SHA-25
 usage: python3 checks/smoke/models_smoke.py <speech> <work dir> <LOCAL.gguf>
 """
 
+import errno
 import hashlib
 import json
 import os
@@ -102,6 +103,37 @@ for m in listing["models"]:
 text = run("models").stdout.decode()
 assert all(m["name"] in text for m in listing["models"]) and folder in text, text
 print(f"speech models: the {len(committed)} models of catalog.json with every pin, none fetched, in {folder}")
+
+
+if hasattr(os, "openpty"):
+    # A terminal draws one section per task, while redirected output lists the files directly.
+    master, slave = os.openpty()
+    with subprocess.Popen([speech, "models"], stdout=slave, env={**env, "TERM": "xterm", "SPEECH_NO_UPDATE_CHECK": "1"}) as child:
+        os.close(slave)
+        chunks = []
+        try:
+            while chunk := os.read(master, 65536):
+                chunks.append(chunk)
+        except OSError as e:
+            if e.errno != errno.EIO:
+                raise
+        finally:
+            os.close(master)
+        assert child.wait() == 0
+    drawn = re.sub(r"\x1b\[[0-9;]*m", "", b"".join(chunks).decode())
+    rows = {tuple(line.split()[:2]) for line in drawn.splitlines()}
+    for m in committed:
+        for f in m["files"]:
+            name = m["name"] if f["type"] == m["type"] else f"{m['name']}:{f['type']}"
+            assert (name, f["type"]) in rows, f"file missing from terminal output: {name}"
+
+
+for repo in {m["repository"] for m in committed}:
+    siblings = [m for m in committed if m["repository"] == repo]
+    if len(siblings) > 1:
+        run("info", repo, code=2)
+        files = [f["file"] for m in siblings for f in m["files"]]
+        assert len(set(files)) == len(files), (repo, files)
 
 
 def starting(task):
