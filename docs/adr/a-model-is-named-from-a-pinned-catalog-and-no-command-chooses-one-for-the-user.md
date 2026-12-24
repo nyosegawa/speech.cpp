@@ -16,14 +16,17 @@ languages or Irodori-TTS's Japanese.
 - **A model argument is a path or a name, told apart by the argument alone.** A path ends in `.gguf`, in any case.
   Anything else is `NAME[:TYPE]`: NAME is a model's short name or the Hugging Face repository of its converted files,
   and TYPE the file's weight type in lower case, as llama.cpp's `-hf` takes a quantization. Without a type, a name means
-  the file of the type the catalog gives the model.
+  the file of the type the catalog gives the model. A repository can name a model only when it identifies one
+  checkpoint. Where several checkpoints share a repository and a weight type, require the short name. Selecting
+  the first file would let a change to the repository's order change the prediction.
 - **A name is the upstream model's own name in lower case, shortened by what tells nothing apart in the catalog**
   (`qwen3-tts-0.6b` for Qwen3-TTS-12Hz-0.6B-CustomVoice, `reazonspeech-v2` for reazonspeech-nemo-v2), and whole where
   the upstream names already tell the models apart (`parakeet-tdt-0.6b-v3`). A name holds no `:` or `/`.
 - **A released name keeps naming its model.** A later version of a model line gets a name of its own rather than taking
   over an old one, since a name that moved would change what a script gets.
 - **The catalog is one file built into `speech`**, `tools/catalog/catalog.json`. A person writes each model's name,
-  repository, the type its name alone means and the languages it is the model to start with; `update_catalog.py` writes
+  repository, checkpoint when needed, the type its name alone means and the languages it is the model to start with.
+  `update_catalog.py` writes
   the rest from Hugging Face, the repository's commit and each file's size and SHA-256 among it. A pull request that
   changes files on Hugging Face runs the script, and the diff shows what moved.
 - **No command chooses a model.** Every subcommand that takes a model requires it, but `speech serve --open`, whose page

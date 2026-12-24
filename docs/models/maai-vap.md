@@ -11,7 +11,7 @@ of samples. In a call with an assistant, put the microphone on channel A and wha
 Include silence on each side so that playback interruptions and pauses stay aligned.
 
 ```sh
-speech vap model.gguf microphone.wav playback.wav
+speech vap vap-medium-mc-jp-kyoto microphone.wav playback.wav
 ```
 
 The [command line](../cli.md#speech-vap) writes a JSON object for each complete 80 ms frame. The
@@ -51,6 +51,23 @@ that file. MC means trained with noise. The table lists the published checkpoint
 The first three sizes use F32 weights. Large also allows F16 for the Voxtral matrices. The medium+ and large
 models compute log-Mel features on the CPU. In addition to the weights, large reserves about
 4 GiB per conversation for the encoder history of both speakers.
+
+## Downloading Kyoto Japanese models
+
+The first use of a catalog name downloads one [converted GGUF](https://huggingface.co/sakasegawa/vap_jp_kyoto-GGUF).
+For example, start with `vap-medium-mc-jp-kyoto` for a conversation in a noisy room.
+
+| Size | Standard | Trained with noise |
+|---|---|---|
+| medium | `vap-medium-jp-kyoto` | `vap-medium-mc-jp-kyoto` |
+| medium+ | `vap-mediump-jp-kyoto` | `vap-mediump-mc-jp-kyoto` |
+| large | `vap-large-jp-kyoto` (F16) | — |
+
+The other checkpoints require local conversion. The download excludes small because the redistribution
+terms for the pretrained CPC weights are unclear. The large F16 file trades precision for memory.
+Against MaAI's F32 predictions on six 80 ms frames of the Japanese sample, the maximum absolute difference
+was 0.000744 on an M5 CPU, 0.000361 on Metal and 0.000478 on Vulkan via MoltenVK.
+Use local F32 conversion for the closest match on the CPU.
 
 ## Converting a checkpoint
 

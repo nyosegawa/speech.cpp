@@ -104,6 +104,14 @@ assert all(m["name"] in text for m in listing["models"]) and folder in text, tex
 print(f"speech models: the {len(committed)} models of catalog.json with every pin, none fetched, in {folder}")
 
 
+for repo in {m["repository"] for m in committed}:
+    siblings = [m for m in committed if m["repository"] == repo]
+    if len(siblings) > 1:
+        run("info", repo, code=2)
+        files = [f["file"] for m in siblings for f in m["files"]]
+        assert len(set(files)) == len(files), (repo, files)
+
+
 def starting(task):
     return {m["name"] for m in listing["models"] if m["task"] == task and m["start"]}
 

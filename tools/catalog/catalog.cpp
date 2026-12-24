@@ -58,10 +58,14 @@ std::vector<CatalogModel> read_catalog() {
 
 /** The model whose name or repository is `name`, or nullptr. */
 const CatalogModel * model_named(const std::string & name) {
+    const CatalogModel * match = nullptr;
     for (const CatalogModel & m : catalog()) {
-        if (m.name == name || m.repository == name) return &m;
+        if (m.name == name) return &m;
+        if (m.repository != name) continue;
+        if (match) throw UsageError(name + " holds several models; give a model name from speech models");
+        match = &m;
     }
-    return nullptr;
+    return match;
 }
 
 /** NAME and TYPE of NAME[:TYPE], TYPE "" when there is none. A repository holds no ":", so the last one splits. */

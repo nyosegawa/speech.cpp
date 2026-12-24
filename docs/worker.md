@@ -33,7 +33,7 @@ The worker serves one synthesis, recognition, enhancement, dialogue or turn-taki
 ## Start
 
 ```
-out {"type":"ready","protocol":4,"version":"0.20.0","defaults":{"steps":8},"model":{...model information...}}
+out {"type":"ready","protocol":4,"version":"0.20.1","defaults":{"steps":8},"model":{...model information...}}
 out {"type":"fatal","error":{"code":"model_file","option":null,"message":"..."}}
 ```
 

@@ -40,6 +40,11 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | diarization | any | `Nemotron-3-Diarization-99M-Q8_0.gguf`, 106 MB | F32 F16 Q8_0 | [Nemotron 3 Diarization](models/nemotron-diarization.md) |
 | [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
 | [`re-use-laughter`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-laughter-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-laughter-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
+| [`vap-medium-mc-jp-kyoto`](https://huggingface.co/sakasegawa/vap_jp_kyoto-GGUF) | turn taking | ja | `MaAI-VAP-59M-medium-mc-jp-kyoto-v3-F32.gguf`, 236 MB | F32 | [MaAI VAP v3](models/maai-vap.md) |
+| [`vap-medium-jp-kyoto`](https://huggingface.co/sakasegawa/vap_jp_kyoto-GGUF) | turn taking | ja | `MaAI-VAP-59M-medium-jp-kyoto-v3-F32.gguf`, 236 MB | F32 | [MaAI VAP v3](models/maai-vap.md) |
+| [`vap-mediump-mc-jp-kyoto`](https://huggingface.co/sakasegawa/vap_jp_kyoto-GGUF) | turn taking | ja | `MaAI-VAP-674M-mediump-mc-jp-kyoto-v3-F32.gguf`, 2.70 GB | F32 | [MaAI VAP v3](models/maai-vap.md) |
+| [`vap-mediump-jp-kyoto`](https://huggingface.co/sakasegawa/vap_jp_kyoto-GGUF) | turn taking | ja | `MaAI-VAP-674M-mediump-jp-kyoto-v3-F32.gguf`, 2.70 GB | F32 | [MaAI VAP v3](models/maai-vap.md) |
+| [`vap-large-jp-kyoto`](https://huggingface.co/sakasegawa/vap_jp_kyoto-GGUF) | turn taking | ja | `MaAI-VAP-4.1B-large-jp-kyoto-v3-F16.gguf`, 8.48 GB | F16 | [MaAI VAP v3](models/maai-vap.md) |
 | [`haru-4b`](https://huggingface.co/sakasegawa/Haru-4B-GGUF) | dialogue | de en es fr ja ko pt ru zh | `Haru-4B-F16.gguf`, 10.56 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Haru](models/haru.md) |
 | [`haru-122b-preview`](https://huggingface.co/sakasegawa/Haru-122B-A10B-Preview-GGUF) | dialogue | de en es fr ja ko pt ru zh | `Haru-122B-A10B-Preview-NVFP4.gguf`, 80.08 GB | NVFP4 IQ2_S | [Haru](models/haru.md) |
 
@@ -58,7 +63,7 @@ which one to start with:
 | recognition | `qwen3-asr-0.6b` | the 29 other languages of Qwen3-ASR |
 | recognition | `parakeet-tdt-0.6b-v3` | bg et hr lt lv mt sk sl uk, the European languages Qwen3-ASR does not recognize |
 
-`speech vad`, `speech diarize`, `speech enhance` and `speech talk` without a model list every model of their task.
+`speech vad`, `speech diarize`, `speech enhance`, `speech vap` and `speech talk` without a model list every model of their task.
 
 [MaAI VAP v3](models/maai-vap.md) also runs from a local GGUF file. Choose a checkpoint for the
 language, size and noise conditions of the two speakers.
@@ -67,7 +72,8 @@ language, size and noise conditions of the two speakers.
 
 Every subcommand that takes a model takes a file's path, which ends in `.gguf`, or `NAME[:TYPE]`:
 
-- NAME is a name of the catalog, or the Hugging Face repository of its files.
+- NAME is a name of the catalog, or a Hugging Face repository with just one model.
+  When several models share a repository, use the catalog name to choose one.
 - TYPE is one of the model's types in the table above, in lower case (`q4_k`). Without it, the name means the file the
   table names.
 
@@ -164,6 +170,9 @@ speech.cpp is under the MIT License. The weights are their authors', under these
 | `klab-asr-v1.0` | TUT-SLP-lab | Creative Commons Attribution-NonCommercial 4.0: non-commercial use only, with credit to TUT-SLP-lab |
 | `kanaria-v1.0` | Parakeet Inc., from Reazon Human Interaction Lab's ReazonSpeech k2 v2 and SB Intuitions' ModernBERT-Ja-70M | Apache License 2.0; ModernBERT-Ja-70M's part under the MIT License |
 | `silero-vad` | the Silero Team | MIT License |
+| `vap-medium-jp-kyoto`, `vap-medium-mc-jp-kyoto` | MaAI and Kyutai | MIT and CC BY 4.0 |
+| `vap-mediump-jp-kyoto`, `vap-mediump-mc-jp-kyoto` | MaAI, Kyutai and NVIDIA | MIT, CC BY 4.0 and OpenMDW 1.1 |
+| `vap-large-jp-kyoto` | MaAI and Mistral AI | MIT and Apache License 2.0 |
 | `haru-4b`, `haru-122b-preview` | higurashi-ai | Apache License 2.0 |
 
 Each repository's card has the license's text or link.
