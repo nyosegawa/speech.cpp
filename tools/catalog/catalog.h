@@ -26,7 +26,7 @@ struct CatalogModel {
     std::string repository;
     /** The repository's commit that the files are pinned at. */
     std::string revision;
-    /** "synthesis", "recognition" or "detection", as the model information names it. */
+    /** The task as the model information names it. */
     std::string task;
     /** The languages the model takes, as its file's general.languages names them. */
     std::vector<std::string> languages;
@@ -50,6 +50,9 @@ enum class ModelKind { Any, Synthesis, Recognition, Detection, Diarization, Enha
 
 /** The catalog of this release, in the order of catalog.json. */
 const std::vector<CatalogModel> & catalog();
+
+/** The distinct tasks in the order they first occur in the catalog. */
+std::vector<std::string> catalog_tasks();
 
 /** Whether a model argument is a path to a model file, which ends in ".gguf" in any case, rather than a name. */
 bool is_model_path(const std::string & argument);

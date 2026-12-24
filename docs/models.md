@@ -59,6 +59,7 @@ which one to start with:
 | Task | Model | Languages |
 |---|---|---|
 | synthesis | `qwen3-tts-0.6b` | de en es fr it ja ko pt ru zh |
+| turn taking | `vap-medium-mc-jp-kyoto` | ja: conversations with background noise |
 | recognition | `reazonspeech-v2` | ja: Japanese with punctuation, recordings of many minutes whole |
 | recognition | `qwen3-asr-0.6b` | the 29 other languages of Qwen3-ASR |
 | recognition | `parakeet-tdt-0.6b-v3` | bg et hr lt lv mt sk sl uk, the European languages Qwen3-ASR does not recognize |

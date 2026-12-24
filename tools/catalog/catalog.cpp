@@ -98,7 +98,7 @@ std::string joined(const std::vector<std::string> & items, const char * separato
 /** The catalog's names, each task's together: "a, b (synthesis); c (recognition)", a task without models left out. */
 std::string names_by_task() {
     std::string out;
-    for (const char * task : {"synthesis", "recognition", "detection", "diarization", "enhancement", "dialogue", "turn_taking"}) {
+    for (const auto & task : catalog_tasks()) {
         std::vector<std::string> names;
         for (const CatalogModel & m : catalog()) {
             if (m.task == task) names.push_back(m.name);
@@ -113,6 +113,14 @@ std::string names_by_task() {
 const std::vector<CatalogModel> & catalog() {
     static const std::vector<CatalogModel> models = read_catalog();
     return models;
+}
+
+std::vector<std::string> catalog_tasks() {
+    std::vector<std::string> tasks;
+    for (const auto & model : catalog()) {
+        if (std::find(tasks.begin(), tasks.end(), model.task) == tasks.end()) tasks.push_back(model.task);
+    }
+    return tasks;
 }
 
 bool is_model_path(const std::string & argument) {
