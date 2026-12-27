@@ -11,7 +11,7 @@ GPU once with each attention. A check whose dumps or inputs are missing is skipp
 A check that exits with 2 refused its arguments, as a check refuses weights it cannot judge; that is reported apart and
 does not fail the run. Any other exit but 0 fails it. Each check's whole output goes to a log of its own in --logs.
 
-families: qwen3-tts, irodori-tts, drama3, haru, qwen3-asr, nemotron-transcribe, cohere-transcribe, fastconformer, kanaria, silero-vad, sortformer, semamba, maai-vap, common
+families: zonos3-small, qwen3-tts, irodori-tts, drama3, haru, qwen3-asr, nemotron-transcribe, cohere-transcribe, fastconformer, kanaria, silero-vad, sortformer, semamba, maai-vap, common
 (the checks that take no model), all
 
 usage: python3 checks/run.py <family>... [--build DIR] [--devices cpu,gpu] [--types F32] [--models PATH...]
@@ -30,11 +30,11 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FAMILIES = ["qwen3-tts", "irodori-tts", "drama3", "haru", "qwen3-asr", "nemotron-transcribe", "cohere-transcribe", "fastconformer", "kanaria", "silero-vad", "sortformer", "semamba", "maai-vap",
+FAMILIES = ["zonos3-small", "qwen3-tts", "irodori-tts", "drama3", "haru", "qwen3-asr", "nemotron-transcribe", "cohere-transcribe", "fastconformer", "kanaria", "silero-vad", "sortformer", "semamba", "maai-vap",
             "common"]
 # general.file_type's values of the weight types speech.cpp writes, and of those a converter alone writes, as
 # weight_types() and converted_weight_types() of src/common/storage.cpp list them; a script cannot read that table.
-FILE_TYPES = {0: "F32", 1: "F16", 7: "Q8_0", 18: "Q6_K", 16: "Q5_K", 14: "Q4_K", 25: "IQ4_NL", 28: "IQ2_S", 39: "NVFP4"}
+FILE_TYPES = {0: "F32", 1: "F16", 2: "Q4_0", 7: "Q8_0", 18: "Q6_K", 16: "Q5_K", 14: "Q4_K", 25: "IQ4_NL", 28: "IQ2_S", 39: "NVFP4"}
 # The build of Haru-122B-A10B-Preview a file of each converted weight type is, which reference/haru/dump_moe.py records.
 HARU_BUILDS = {"NVFP4": "NVFP4", "IQ2_S": "IQ2_S-IQ4_XS"}
 REFUSED = 2
@@ -522,6 +522,20 @@ def semamba(model, devices, ctx):
     return runs
 
 
+def zonos3_small(ctx, devices):
+    # The stage dumps include the weights they exercise so each runs without the 61B backbone.
+    out = os.path.join(ctx.reference, "zonos3-small", "out")
+    runs = []
+    for stage in ("text", "input", "mixers", "sampling", "codec"):
+        folder = os.path.join(out, stage)
+        check = f"zonos3-small-{stage}-check"
+        if stage in ("text", "sampling"):
+            runs += reading([folder], [Run(check, [folder])])
+        else:
+            runs += reading([folder], [Run(check, [folder, d], d, d) for d in devices])
+    return runs
+
+
 def common(ctx):
     runs = [Run("fft-check", [], None, ""), Run("cpu-quota-check", [], None, "")]
     resample = os.path.join(ctx.reference, "resample", "out")
@@ -623,6 +637,9 @@ def main():
         ctx.first.setdefault(m.family, m)
     runs = []
     for family in families:
+        if family == "zonos3-small":
+            runs += zonos3_small(ctx, devices)
+            continue
         if family == "common":
             runs += common(ctx)
             continue

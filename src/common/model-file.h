@@ -71,6 +71,9 @@ public:
      * where it gives null: a model whose weights a GPU holds in part and the CPU's memory in the rest.
      */
     ModelFile(const std::string & path, const Layout & layout, const std::function<ggml_backend_t(const std::string & name)> & place);
+    struct MappedCpu {};
+    /** Maps the checked file as read-only CPU tensors. The file must stay unchanged while the model is open. */
+    ModelFile(const std::string & path, const Layout & layout, MappedCpu);
     /** Opens and checks the file as above and loads no tensor, for a reader of its metadata alone. */
     ModelFile(const std::string & path, const Layout & layout);
     /**
@@ -187,6 +190,8 @@ private:
      * Qwen3-ASR decoder, 308 lookups, took 0.36 ms with it and takes 0.12 ms here, of a step of 7.5 ms (2026-10-07).
      */
     std::unordered_map<std::string, ggml_tensor *> by_name_;
+    /** A mapping outlives the CPU buffer that views it. */
+    std::shared_ptr<void> mapping_;
     /** The buffers of the loaded tensors, one for each context of kept_. */
     std::vector<std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>> buffers_;
 };

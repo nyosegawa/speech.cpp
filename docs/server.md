@@ -170,7 +170,8 @@ A transcription request is a `multipart/form-data` form, as OpenAI's API takes i
 | `file` | the audio, required: a WAV file, 16-, 24- or 32-bit PCM or 32-bit float at any rate, its channels averaged and resampled to the model's rate. Any other file is refused with a 400 (`param` `file`); convert it first (`ffmpeg -i in.mp3 out.wav`) |
 | `model` | the recognition model's `id`, or left out |
 | `language` | a tag of one of the model's languages, or `auto` (the default) |
-| `prompt` | what the model is told of the audio before it hears it, for a model that takes it (Qwen3-ASR, Nemotron 3.5 Transcribe) |
+| `prompt` | what the model is told of the audio before it hears it, for a model that takes it (Qwen3-ASR, Nemotron 3.5 Transcribe, ZONOS3-Small) |
+| `instructions` | speech.cpp takes directions for how to write the transcript with [ZONOS3-Small](models/zonos3-small.md#options) |
 | `keywords[]` | for a model that takes them (Haas): a word or phrase it listens for and writes as given, one field each, with its readings after "=" (`Haas=ハース,ハウス`) and no line break ([models/haas.md](models/haas.md#a-custom-vocabulary)). `verbose_json` then has no segments, and a granularity is refused |
 | `keywords_alpha`, `keywords_guard` | speech.cpp's own: how strongly the keywords are boosted, and whether a change they make is guarded |
 | `response_format` | `json` (the default), which answers `{"text":"..."}`; `text`, the text alone as `text/plain`; `verbose_json` (below); or `diarized_json` ([below](#speakers)). `srt` and `vtt` are refused |
@@ -178,7 +179,7 @@ A transcription request is a `multipart/form-data` form, as OpenAI's API takes i
 | `decoding` | speech.cpp's own: `beam` (the default) or `greedy`, for a model that takes it (`reazonspeech-v2`) |
 | `transcript_mode` | speech.cpp's own: `verbatim` (the default), or `clean` (Cohere Transcribe) or `intended` (Haas-ja-v1.5), without fillers and repetitions, for a model that takes it |
 | `voice` | speech.cpp's own: a voice of `--add-voice`, whose speaker a model with focus mode (Haas-ja-v1.5) follows ([models/haas.md](models/haas.md#focus-mode)) |
-| `chunk_size_ms`, `right_context_ms` | speech.cpp's own: the chunk a streaming model computes at a time (Nemotron 3.5 ASR Streaming), or for Haas-ja-v1.5 the chunk and the audio after it of a stream over the file, whose text is the one a live stream ends with ([models/haas.md](models/haas.md#streaming)) |
+| `chunk_size_ms`, `right_context_ms` | speech.cpp's own: the chunk a streaming model computes at a time (Nemotron 3.5 ASR Streaming or ZONOS3-Small), or for Haas-ja-v1.5 the chunk and the audio after it of a stream over the file, whose text is the one a live stream ends with ([models/haas.md](models/haas.md#streaming)) |
 | `chunking_strategy` | `auto`, or OpenAI's `server_vad` object: recognize each region where the detection model finds that someone speaks ([below](#by-regions)) |
 | `noise_reduction` | speech.cpp's own, named after the Realtime session's member: `near_field` or `far_field`, both of which enhance the file whole with the enhancement model before `chunking_strategy` and the recognition. Left out, the file is recognized as it is. A server without an enhancement model refuses it (400, `param` `noise_reduction`) |
 

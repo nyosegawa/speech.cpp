@@ -98,6 +98,7 @@ irm https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.ps1 | ie
 | 合成 | [Qwen3-TTS](docs/models/qwen3-tts.md) | `qwen3-tts-0.6b`, `qwen3-tts-1.7b` | de en es fr it ja ko pt ru zh | 名前のある9人の話者、最初の 0.08 秒からの音声。1.7B モデルは話し方の指示に従います |
 | 合成 | [Irodori-TTS](docs/models/irodori-tts.md) | `irodori-tts-mf`, `irodori-tts`, `irodori-tts-large`, `irodori-tts-v5`, `irodori-tts-v5-mf`, `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` | ja | 録音の声や、言葉で説明した声で話す日本語。v5 のモデルはテキスト中のタグに従い、録音の続きも話す。`irodori-tts-v5-pdd4` は 4 ステップで `irodori-tts-v5` と同じ正確さで読む。`irodori-tts-v5-pdd2` は短いテキストを少しでも速く話したいときに使う |
 | 合成 | [Drama 3](docs/models/drama3.md) | `drama-3` | 83 言語 | 笑い声などの合図を含む、最大 16 人の話者の場面。20.8 GB。Built with Fish Audio |
+| 合成・認識 | [ZONOS3-Small](docs/models/zonos3-small.md) | 手元で変換したファイル | 128 言語 | CPU で動く実験版です。録音や声の説明を使って合成でき、認識では話し方の説明も出せます。 |
 | 認識 | [Qwen3-ASR](docs/models/qwen3-asr.md) | `qwen3-asr-0.6b`, `qwen3-asr-1.7b` | 30 言語 | 言語を自分で判定し、名前や用語の prompt を受け取り、20 分までを一度に認識します |
 | 認識 | [ReazonSpeech](docs/models/reazonspeech.md) | `reazonspeech-v2` | ja | 句読点と時刻つきの日本語。数分の録音もまとめて認識します |
 | 認識 | [Parakeet](docs/models/parakeet.md) | `parakeet-tdt_ctc-0.6b-ja`, `parakeet-tdt-0.6b-v3`, `parakeet-tdt_ctc-0.6b-ja-dialogue` | ja、ヨーロッパの 25 言語 | 時刻つきの速い認識。ヨーロッパの言語は自分で判定します。DeNA による音声対話向けのファインチューンもあります |
@@ -205,7 +206,7 @@ speech_synthesize(request, on_audio, NULL);   /* on_audio receives the samples a
 | [インストール](docs/install.md) | インストーラー、更新、アンインストール、動作の条件、リリースのアーカイブ、ソースからのビルド |
 | [コマンドライン](docs/cli.md) | すべてのサブコマンドとオプション |
 | [モデル](docs/models.md) | カタログ、名前と重みの種類、モデルの置き場所、声、言語、ライセンス |
-| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [ReazonSpeech](docs/models/reazonspeech.md), [Parakeet](docs/models/parakeet.md), [Haas](docs/models/haas.md), [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Cohere Transcribe](docs/models/cohere-transcribe.md), [KLab-ASR](docs/models/klab-asr.md), [Kanaria](docs/models/kanaria.md), [Silero VAD](docs/models/silero-vad.md), [Nemotron 3 Diarization](docs/models/nemotron-diarization.md), [RE-USE](docs/models/re-use.md), [MaAI VAP v3](docs/models/maai-vap.md), [Haru](docs/models/haru.md) | 各モデルの動作、オプション、精度、重みの種類、速度 |
+| [Qwen3-TTS](docs/models/qwen3-tts.md), [Irodori-TTS](docs/models/irodori-tts.md), [Drama 3](docs/models/drama3.md), [ZONOS3-Small](docs/models/zonos3-small.md), [Qwen3-ASR](docs/models/qwen3-asr.md), [ReazonSpeech](docs/models/reazonspeech.md), [Parakeet](docs/models/parakeet.md), [Haas](docs/models/haas.md), [Nemotron 3.5 ASR Streaming](docs/models/nemotron-asr-streaming.md), [Nemotron 3.5 Transcribe](docs/models/nemotron-transcribe.md), [Cohere Transcribe](docs/models/cohere-transcribe.md), [KLab-ASR](docs/models/klab-asr.md), [Kanaria](docs/models/kanaria.md), [Silero VAD](docs/models/silero-vad.md), [Nemotron 3 Diarization](docs/models/nemotron-diarization.md), [RE-USE](docs/models/re-use.md), [MaAI VAP v3](docs/models/maai-vap.md), [Haru](docs/models/haru.md) | 各モデルの動作、オプション、精度、重みの種類、速度 |
 | [サーバーとページ](docs/server.md) | `speech serve`、OpenAI の音声 API、ページ |
 | [ワーカーのプロトコル](docs/worker.md) | プログラム向けの `speech worker` |
 | [C API](docs/c-api.md) | `speech.h` |

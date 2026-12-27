@@ -194,6 +194,7 @@ static int lag_ms(const speech_model_info * info, const StreamAsked * asked) {
     if (!chunk && speech_model_info_option_has_default(info, SPEECH_OPT_CHUNK_SIZE_MS)) {
         speech_model_info_option_default_int(info, SPEECH_OPT_CHUNK_SIZE_MS, &chunk);
     }
+    if (!strcmp(speech_model_info_architecture(info), "zonos3-small-asr")) return (int) (chunk ? chunk : 2000) + 101;
     if (!chunk) chunk = 160;
     if (!asked->right_context_ms && speech_model_info_takes(info, SPEECH_OPT_RIGHT_CONTEXT_MS)) {
         speech_model_info_option_default_int(info, SPEECH_OPT_RIGHT_CONTEXT_MS, &right);
@@ -209,6 +210,7 @@ static int stream_chunk(const speech_model_info * info, const StreamAsked * aske
         speech_model_info_option_default_int(info, SPEECH_OPT_CHUNK_SIZE_MS, &chunk);
         return (int) chunk;
     }
+    if (!strcmp(speech_model_info_architecture(info), "zonos3-small-asr")) return 2000;
     const char * keys[] = {"fastconformer.unified.chunk", "fastconformer.frontend.hop_length", "fastconformer.encoder.subsampling_factor"};
     long values[3] = {0, 0, 0};
     for (size_t i = 0; i < speech_model_info_meta_count(info); i++) {

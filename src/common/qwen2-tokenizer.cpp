@@ -216,18 +216,20 @@ std::vector<int32_t> Qwen2Tokenizer::encode(const std::string & text) const {
 
 std::string Qwen2Tokenizer::decode(const std::vector<int32_t> & ids) const {
     std::string bytes;
-    for (int32_t id : ids) {
-        if (id < 0 || (size_t) id >= tokens_.size()) continue;
-        const std::string & token = tokens_[id];
-        const std::optional<std::vector<uint32_t>> chars = decode_utf8(token);
-        std::string mapped;
-        bool byte_level = chars.has_value();
-        for (size_t i = 0; byte_level && i < chars->size(); i++) {
-            const auto it = unicode_to_byte_.find((*chars)[i]);
-            if (it == unicode_to_byte_.end()) byte_level = false;
-            else mapped += (char) it->second;
-        }
-        bytes += byte_level ? mapped : token;
-    }
+    for (int32_t id : ids) bytes += token_bytes(id);
     return replace_invalid_utf8(bytes);
+}
+
+std::string Qwen2Tokenizer::token_bytes(int32_t id) const {
+    if (id < 0 || (size_t) id >= tokens_.size()) return {};
+    const std::string & token = tokens_[id];
+    const std::optional<std::vector<uint32_t>> chars = decode_utf8(token);
+    std::string mapped;
+    bool byte_level = chars.has_value();
+    for (size_t i = 0; byte_level && i < chars->size(); i++) {
+        const auto it = unicode_to_byte_.find((*chars)[i]);
+        if (it == unicode_to_byte_.end()) byte_level = false;
+        else mapped += (char) it->second;
+    }
+    return byte_level ? mapped : token;
 }

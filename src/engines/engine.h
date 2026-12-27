@@ -415,6 +415,12 @@ public:
     virtual bool computes_on_cpu() const { return false; }
 };
 
+FamilyInfo describe_zonos3_asr(const std::shared_ptr<const ModelFile> & file);
+FamilyInfo describe_zonos3_tts(const std::shared_ptr<const ModelFile> & file);
+std::unique_ptr<Engine> load_zonos3_asr(const std::string & path, ggml_backend_t backend, int threads);
+std::unique_ptr<Engine> load_zonos3_tts(const std::string & path, ggml_backend_t backend, int threads);
+void make_zonos3_voice(const std::string & model_path, const VoiceRecipe & recipe, const std::string & voice_path, ggml_backend_t backend);
+
 FamilyInfo describe_qwen3_tts(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_qwen3_tts(const std::string & path, ggml_backend_t backend, int threads);
 

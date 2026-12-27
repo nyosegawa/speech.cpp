@@ -417,13 +417,16 @@ Command voice_command() {
         "speaker 0's and a voice file keeps its speakers unless one is given. A voice file of Drama 3 as an input adds its\n"
         "recordings as they are, so that a voice of several speakers is put together from voices made before.\n"
         "\n"
+        "ZONOS3-Small takes one recording of 1 to 240 seconds per speaker, up to 240 seconds in all. The transcripts\n"
+        "are optional. Give the speakers in order from 0. Their [speaker:1], [speaker:2] tags in the text count from 1.\n"
+        "\n"
         "Haas-ja-v1.5 runs only its speaker network on each recording of one speaker alone, 0.5 to 60 s, as recorded, and\n"
         "keeps the voiceprint of them all, which speech asr --voice then follows in focus mode.";
     c.flags = {
         {"--lufs", "LUFS", false, "the loudness each recording is brought to, instead of the model's (-16)"},
         {"--keep-loudness", "", false, "keep each recording's loudness, scaling down a peak above 1"},
-        {"--transcript", "TEXT", true, "Drama 3: the words of a recording, one for each in their order"},
-        {"--speaker", "N", true, "Drama 3: the speaker of a recording or voice file, one for each in their order"},
+        {"--transcript", "TEXT", true, "Drama 3 or ZONOS3-Small: the words of a recording, one for each in their order"},
+        {"--speaker", "N", true, "Drama 3 or ZONOS3-Small: the speaker of a recording or voice file, one for each in their order"},
         device_flag("cpu (the default here), auto, gpu or a name `speech devices` lists"),
         threads_flag(),
         verbose_flag("also report the release and the device"),

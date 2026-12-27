@@ -3,6 +3,8 @@
 This page lists the models speech.cpp runs, how to name them, where their files are kept, their voices, languages and
 licenses.
 
+[ZONOS3-Small](models/zonos3-small.md) uses locally converted model files. Pass a file path with `--device cpu`.
+
 ## The catalog
 
 Each release carries a catalog of models. A command takes a model's name and fetches its file from Hugging Face the
@@ -117,6 +119,7 @@ A synthesis request needs a `voice`; a conversation takes one or none.
 | Qwen3-TTS | the model's nine speakers: `aiden`, `dylan`, `eric`, `ono_anna`, `ryan`, `serena`, `sohee`, `uncle_fu` and `vivian`. `speech info qwen3-tts-0.6b` lists each with its language, gender and description; `dylan` (Beijing) and `eric` (Sichuan) speak a Chinese dialect when the language is `zh` or left to the model |
 | Irodori-TTS | the voice of a reference recording you add, as a WAVE file or a voice file, or `none`, with which the model chooses a voice ([Voices](models/irodori-tts.md#voices)) |
 | Drama 3 | `none`, with which the model chooses a voice for each speaker, or the voices of a voice file made from recordings and their transcripts ([Voices](models/drama3.md#voices)); it takes a voice file, not a WAVE file |
+| ZONOS3-Small | `none`, a WAVE recording or a [voice file](models/zonos3-small.md#voices) with one recording per speaker |
 | Haru | the voice of a recording of one speaker you add, as a WAVE file or a voice file, or a voice of its own ([Voices](models/haru.md#voices)) |
 | Haas-ja-v1.5 | a recognition takes one or none: the voice of a recording of one speaker you add, as a WAVE file or a voice file, whose speaker it follows ([Focus mode](models/haas.md#focus-mode)) |
 
@@ -159,6 +162,7 @@ speech.cpp is under the MIT License. The weights are their authors', under these
 | `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` | DeNA, from Aratako's `irodori-tts-v5` | MIT License, with the ethical restrictions of their model cards |
 | the codec in the Irodori-TTS files, Semantic-DACVAE-Japanese-32dim | Aratako, from Meta's facebook/dacvae-watermarked | MIT License; Meta's model is under the Apache License 2.0 |
 | the distilled decoders in the files of `irodori-tts-v5-pdd4` and `irodori-tts-v5-pdd2` | DeNA, from the codec's decoder | MIT License |
+| ZONOS3-Small | Zyphra | Apache License 2.0 |
 | `drama-3` | Fish Audio | Fish Audio Community License 1.0: research and non-commercial use is free, commercial use is allowed below USD 500,000 of yearly revenue, and a speech or voice-cloning service for others needs a separate license. Built with Fish Audio |
 | `reazonspeech-v2` | reazon-research | Apache License 2.0 |
 | `parakeet-tdt_ctc-0.6b-ja`, `parakeet-tdt-0.6b-v3` | NVIDIA | CC-BY-4.0 |

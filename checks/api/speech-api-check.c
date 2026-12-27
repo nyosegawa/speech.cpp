@@ -149,7 +149,7 @@ static int check_voices(speech_model * model, const char * model_path, char ** n
 }
 
 /**
- * A model that decides the length of its speech as it goes, Qwen3-TTS or Drama 3: max_seconds stops the speech and a
+ * A model that decides the length of its speech as it goes: max_seconds stops the speech and a
  * refused value leaves it, and a text past the longest is refused and leaves its request to run again with a shorter
  * one.
  */
@@ -446,9 +446,10 @@ static int check_model(speech_model * model, const char * model_path, const char
     if (speech_model_get_info(model, &info) != SPEECH_OK) return fail("speech_model_get_info");
     const int irodori = !strcmp(speech_model_info_architecture(info), "irodori-tts");
     const int drama3 = !strcmp(speech_model_info_architecture(info), "drama3");
+    const int zonos = !strcmp(speech_model_info_architecture(info), "zonos3-small-tts");
     if (speech_model_info_task(info) != SPEECH_TASK_SYNTHESIS || speech_model_info_max_text_tokens(info) == 0 ||
         (irodori && (!speech_model_info_voice_codec(info) || n_voices == 0)) || (!irodori && speech_model_info_voice_count(info) == 0) ||
-        speech_model_info_voice_recordings(info) != irodori) {
+        speech_model_info_voice_recordings(info) != (irodori || zonos)) {
         fprintf(stderr, "FAIL: a synthesis model is not described as speech.h declares, or Irodori-TTS was given no voice\n");
         return 1;
     }
@@ -459,6 +460,11 @@ static int check_model(speech_model * model, const char * model_path, const char
     // Irodori-TTS speaks in the first voice added, since its own voice none has no reference.
     const char * voice = made ? "made" : irodori ? names[0] : speech_model_info_voice_name(info, 0);
 
+    if (zonos) {
+        const int failed = check_length_limits(model, info, n_voices ? names[0] : voice);
+        speech_model_info_free(info);
+        return failed;
+    }
     size_t tokens = 0;
     if (speech_model_info_text_tokens(info, SENTENCE, &tokens) != SPEECH_OK) return fail("speech_model_info_text_tokens");
     speech_request * r = new_request(model, SENTENCE, voice, 7);

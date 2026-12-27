@@ -13,6 +13,7 @@
 #include "api.h"
 #include "backend.h"
 #include "cohere-transcribe/layout.h"
+#include "zonos3-small/layout.h"
 #include "drama3/layout.h"
 #include "error.h"
 #include "fastconformer/layout.h"
@@ -42,6 +43,10 @@ namespace {
  * SPEECH_FAMILY_<FAMILY>: every family, but in WebAssembly those it is configured with.
  */
 const Family families[] = {
+#ifdef SPEECH_FAMILY_ZONOS3_SMALL
+    {SPEECH_TASK_RECOGNITION, zonos3::asr_layout, describe_zonos3_asr, load_zonos3_asr, nullptr},
+    {SPEECH_TASK_SYNTHESIS, zonos3::tts_layout, describe_zonos3_tts, load_zonos3_tts, make_zonos3_voice},
+#endif
 #ifdef SPEECH_FAMILY_QWEN3_TTS
     {SPEECH_TASK_SYNTHESIS, qwen3_tts_layout, describe_qwen3_tts, load_qwen3_tts, nullptr},
 #endif

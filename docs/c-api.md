@@ -178,7 +178,8 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
   (`speech_voice_params_set_transcript()`), voice files made before (`speech_voice_params_add_voice()`) and the speaker
   each reference or voice file is given (`speech_voice_params_set_speaker()`). A model that takes no voice files answers
   all three with `SPEECH_ERROR_UNSUPPORTED` ([models/irodori-tts.md](models/irodori-tts.md#voices),
-  [models/drama3.md](models/drama3.md#voices)).
+  [models/drama3.md](models/drama3.md#voices)). For [ZONOS3-Small](models/zonos3-small.md#voices), list the speakers
+  in order from 0. Its inline tags count from 1. Transcripts are optional.
 - **Requests.** `speech_request_new()` makes a request for one model. It takes a text (`speech_request_set_text()`) or
   audio (`speech_request_set_audio()`), and options through the setter of each option's type. A synthesis model that
   continues speech, one of the Irodori-TTS v5 models, takes both: the audio it continues, with that audio's text as the option
@@ -254,7 +255,7 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
 
 A transcription recognizes audio that arrives a piece at a time, with a model that streams: one that takes
 `chunk_size_ms` (`speech_model_info_takes()`), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md) and
-[Haas-ja-v1.5](models/haas.md#streaming). Any other model is `unsupported`.
+[Haas-ja-v1.5](models/haas.md#streaming) as well as [ZONOS3-Small](models/zonos3-small.md#streaming). Any other model is `unsupported`.
 
 - **The result is `speech_transcribe()`'s.** Once the audio has ended, `speech_transcription_result()` gives what
   `speech_transcribe()` gives for all of it with the same options and `chunk_size_ms` set to the chunk the transcription
@@ -262,6 +263,7 @@ A transcription recognizes audio that arrives a piece at a time, with a model th
   `timestamps`, byte for byte, however the audio was cut into pieces.
 - **The chunk.** The request's `chunk_size_ms`, or else the model's: Nemotron 3.5 ASR Streaming's default, and for
   Haas-ja-v1.5, whose requests have no default chunk, 160 ms, with `right_context_ms` (640 ms by default).
+  ZONOS3-Small uses 2,000 ms when a live transcription gives no chunk size.
 - **The text only grows.** `speech_transcription_text()` gives the text of the tokens decoded so far, which no later
   audio changes: each text is a prefix, byte for byte, of every later one and of the result's. It holds back only an
   end that the next token may still change, such as a space before a punctuation mark to come. A token's text comes
@@ -493,23 +495,23 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 
 | Option | Type | Neutral | Taken by |
 |---|---|---|---|
-| `voice` | string | none | [Qwen3-TTS](models/qwen3-tts.md#options), [Irodori-TTS](models/irodori-tts.md#options), [Drama 3](models/drama3.md#options); required; Haru and [Haas-ja-v1.5](models/haas.md#focus-mode), a voice added from a recording or a voice file |
+| `voice` | string | none | [Qwen3-TTS](models/qwen3-tts.md#options), [Irodori-TTS](models/irodori-tts.md#options), [Drama 3](models/drama3.md#options) and [ZONOS3-Small](models/zonos3-small.md#options) require a voice. Haru and [Haas-ja-v1.5](models/haas.md#focus-mode) take a voice added from a recording or a voice file |
 | `language` | string | `auto` | every model but Silero VAD, Nemotron 3 Diarization and RE-USE, which take `auto` alone |
-| `seed` | int | none | Qwen3-TTS, Irodori-TTS, Drama 3, Haru |
+| `seed` | int | none | Qwen3-TTS, Irodori-TTS, Drama 3, Haru, [ZONOS3-Small](models/zonos3-small.md#options) |
 | `speed`, `seconds`, `duration_scale`, `steps` | float, float, float, int | 1, none, 1, none | Irodori-TTS |
 | `voice_caption` | string | `""` | `irodori-tts-v5`, `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` |
 | `original_text` | string | `""` | `irodori-tts-v5`, `irodori-tts-v5-mf`, `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` |
 | `codec_decoder` | string | `original` | `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` ([Irodori-TTS](models/irodori-tts.md#decoders)) |
-| `max_seconds` | float | none | Qwen3-TTS, Drama 3 (each chunk of a long text), Haru (a conversation) |
+| `max_seconds` | float | none | Qwen3-TTS, Drama 3 (each chunk of a long text), Haru (a conversation), [ZONOS3-Small](models/zonos3-small.md#options) |
 | `timestamps` | bool | false | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options), [Cohere Transcribe](models/cohere-transcribe.md#options) |
-| `prompt` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options) |
+| `prompt` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options), [ZONOS3-Small](models/zonos3-small.md#options) |
 | `draft` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options) |
 | `decoding` | string | none | `reazonspeech-v2` ([ReazonSpeech](models/reazonspeech.md#options)) |
 | `decode_on_cpu` | bool | none | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options) |
 | `experts_on_cpu` | bool | true | [Drama 3](models/drama3.md#devices-and-memory), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#devices-and-memory), [Haru](models/haru.md#devices-and-memory) (`haru-122b-preview`) |
-| `do_sample`, `top_k`, `top_p`, `temperature`, `repetition_penalty` | bool, int, float, float, float | none | Qwen3-TTS; `top_k`, `top_p` and `temperature` also Drama 3 and Haru |
+| `do_sample`, `top_k`, `top_p`, `temperature`, `repetition_penalty` | bool, int, float, float, float | none | Qwen3-TTS; `top_k`, `top_p` and `temperature` also Drama 3 and Haru. ZONOS3-Small takes all except `do_sample` |
 | `code_predictor_do_sample`, `code_predictor_top_k`, `code_predictor_top_p`, `code_predictor_temperature` | bool, int, float, float | none | Qwen3-TTS |
-| `instructions` | string | `""` | `qwen3-tts-1.7b`, Irodori-TTS |
+| `instructions` | string | `""` | `qwen3-tts-1.7b`, Irodori-TTS, [ZONOS3-Small](models/zonos3-small.md#options) |
 | `cfg_scale_text`, `cfg_scale_speaker`, `cfg_guidance_mode`, `cfg_min_t`, `cfg_max_t`, `truncation_factor`, `rescale_k`, `rescale_sigma`, `speaker_uncond_mode`, `sway_coeff`, `speaker_kv_scale`, `speaker_kv_min_t`, `speaker_kv_max_layers`, `cfg_scale_instructions` | float, but `cfg_guidance_mode` and `speaker_uncond_mode` string and `speaker_kv_max_layers` int | none | `irodori-tts`, `irodori-tts-large`, `irodori-tts-v5` |
 | `cfg_scale_voice_caption`, `cfg_min_t_voice_caption`, `cfg_min_t_instructions`, `cfg_scale_tag`, `cfg_min_t_tag` | float | none | `irodori-tts-v5` |
 | `keep_tail`, `tail_window_size`, `tail_std_threshold`, `tail_mean_threshold` | bool, int, float, float | none | Irodori-TTS |
@@ -521,7 +523,7 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | `chunk_size_in_seconds`, `hop_length_portion`, `bwe` | float, float, int | none | [RE-USE](models/re-use.md#options) |
 | `persona`, `name`, `gender`, `backchannel`, `other_name`, `relationship`, `situation` | string | none | [Haru](models/haru.md#the-character-card): the fields of its character card, written in the request's language; `gender` and `backchannel` take the model's choices |
 | `guidance_scale`, `eop_bias`, `speak_first` | float, float, bool | none | [Haru](models/haru.md#options) |
-| `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#streaming), [Haas](models/haas.md#streaming) (Haas-ja-v1.5) |
+| `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#streaming), [Haas](models/haas.md#streaming) (Haas-ja-v1.5), [ZONOS3-Small](models/zonos3-small.md#options) |
 | `transcript_mode` | string | none | [Cohere Transcribe](models/cohere-transcribe.md#options), [Haas](models/haas.md#transcript-modes) |
 | `right_context_ms` | int | none | [Haas](models/haas.md#streaming) (Haas-ja-v1.5) |
 

@@ -59,6 +59,7 @@ endif()
 
 add_library(speechcommon STATIC
     src/common/model-file.cpp
+    src/common/mapped-weights.cpp
     src/common/storage.cpp
     src/common/quantize.cpp
     src/common/backend.cpp
@@ -83,6 +84,7 @@ add_library(speechcommon STATIC
     src/common/modernbert.cpp
     src/common/energy-split.cpp
     src/common/qwen3-decoder.cpp
+    src/common/delta-net.cpp
     src/common/qwen35-decoder.cpp
     src/common/qwen2-tokenizer.cpp
     src/common/added-vocabulary.cpp
@@ -110,7 +112,7 @@ endif()
 # The families the library runs, by their folders in src/families/, each with its engine, src/engines/<family>-engine.cpp.
 # A WebAssembly build takes the ones SPEECH_WASM_FAMILIES names, so that a page fetches the code of the models it runs
 # and no more; every other build takes them all, which speech and the checks need.
-set(SPEECH_ALL_FAMILIES qwen3-tts irodori-tts drama3 haru fastconformer kanaria qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba maai-vap)
+set(SPEECH_ALL_FAMILIES zonos3-small qwen3-tts irodori-tts drama3 haru fastconformer kanaria qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba maai-vap)
 if (EMSCRIPTEN)
     set(SPEECH_WASM_FAMILIES silero-vad CACHE STRING "The families of the WebAssembly build, by their folders in src/families/, or all")
     if (SPEECH_WASM_FAMILIES STREQUAL "all")
@@ -140,6 +142,19 @@ function(speech_family family)
     target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/families)
     target_link_libraries(${target} PUBLIC speechcommon)
 endfunction()
+
+speech_family(zonos3-small
+    src/families/zonos3-small/layout.cpp
+    src/families/zonos3-small/voice.cpp
+    src/families/zonos3-small/acoustic.cpp
+    src/families/zonos3-small/codec.cpp
+    src/families/zonos3-small/backbone.cpp
+    src/families/zonos3-small/input.cpp
+    src/families/zonos3-small/mixers.cpp
+    src/families/zonos3-small/recognition.cpp
+    src/families/zonos3-small/synthesis.cpp
+    src/families/zonos3-small/stream.cpp
+    src/families/zonos3-small/text.cpp)
 
 speech_family(qwen3-tts
     src/families/qwen3-tts/layout.cpp
@@ -556,6 +571,12 @@ target_link_libraries(qwen3-tts-sampler-check PRIVATE qwen3tts)
 add_executable(qwen3-tts-graph-sampler-check checks/qwen3-tts/qwen3-tts-graph-sampler-check.cpp tools/common/json-reader.cpp)
 target_include_directories(qwen3-tts-graph-sampler-check PRIVATE checks tools/common)
 target_link_libraries(qwen3-tts-graph-sampler-check PRIVATE qwen3tts)
+
+foreach(stage IN ITEMS input text mixers asr codec sampling)
+    add_executable(zonos3-small-${stage}-check checks/zonos3-small/${stage}-check.cpp)
+    target_include_directories(zonos3-small-${stage}-check PRIVATE checks)
+    target_link_libraries(zonos3-small-${stage}-check PRIVATE zonos3small)
+endforeach()
 
 # The tokenizer of a Qwen3-TTS or a Qwen3-ASR file, each its family's.
 add_executable(tokenizer-check checks/common/tokenizer-check.cpp)

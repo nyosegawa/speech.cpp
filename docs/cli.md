@@ -11,7 +11,7 @@ This page lists the subcommands of `speech` and their options. `speech <subcomma
 | [`speech enhance`](#speech-enhance) | removes noise and other degradations from WAVE files, or from audio on stdin |
 | [`speech vap`](#speech-vap) | predicts both speakers’ activity from synchronized recordings |
 | [`speech talk`](#speech-talk) | holds a conversation with a model that listens and speaks at once, through the microphone or on a WAVE file |
-| [`speech voice`](#speech-voice) | makes a voice file for Irodori-TTS, Drama 3 or Haas-ja-v1.5 from reference recordings |
+| [`speech voice`](#speech-voice) | makes a voice file for Irodori-TTS, Drama 3, ZONOS3-Small or Haas-ja-v1.5 from reference recordings |
 | [`speech info`](#speech-info) | prints what a model file says of its model, without loading it |
 | [`speech devices`](#speech-devices) | lists the devices a model can run on |
 | [`speech models`](#speech-models) | lists the models of the catalog, what is fetched, and which model to start with |
@@ -148,7 +148,7 @@ speech asr MODEL [options] AUDIO.wav...|-|--live
   --device NAME --threads N
   --add-voice NAME=FILE    add a voice from a voice file or a WAVE file, for a model with focus mode; repeatable
   -v                       also report the release, the sample rate and the model's languages, and each utterance
-  --language TAG --timestamps --prompt TEXT --decoding beam|greedy ... every request option
+  --language TAG --timestamps --prompt TEXT --instructions TEXT --decoding beam|greedy ... every request option
 ```
 
 - Recognizes each WAVE file in the order given: 16-, 24- or 32-bit PCM or 32-bit float at any rate, with its channels
@@ -163,6 +163,7 @@ speech asr MODEL [options] AUDIO.wav...|-|--live
   `"segments"` and `"tokens"` with `--timestamps`, `"segments"` with their `"speaker"` with `--speakers`, and `"untimed"`
   where the model cannot time its text.
 - `--speakers` is refused with `--vad`, whose regions would each number their speakers.
+- [ZONOS3-Small](models/zonos3-small.md) takes `--instructions` for how to write a transcript and `--prompt` for earlier words.
 - A model with focus mode (Haas-ja-v1.5) follows the speaker of `--voice NAME`, a voice of `--add-voice`
   ([models/haas.md](models/haas.md#focus-mode)).
 - stderr reports the load time and, for each file, its seconds of audio, the time to its text and the RTFx. It also
@@ -382,8 +383,8 @@ speech talk MODEL [options] --live|-o FILE|- AUDIO.wav
 speech voice MODEL ((REFERENCE.wav | VOICE.gguf)... | EMBEDDING.speaker.safetensors) OUT.gguf [options]
   --lufs LUFS              Irodori-TTS: bring each recording to this loudness instead of the model's (-16)
   --keep-loudness          Irodori-TTS: keep each recording's loudness, scaling down a peak above 1
-  --transcript TEXT        Drama 3: the words of a recording, one for each recording in their order
-  --speaker N              Drama 3: the speaker of a recording or voice file, one for each in their order
+  --transcript TEXT        Drama 3 or ZONOS3-Small: the words of a recording, one for each recording in their order
+  --speaker N              Drama 3 or ZONOS3-Small: the speaker of a recording or voice file, one for each in their order
   --device NAME            cpu (the default here), auto, gpu or a name speech devices lists
   --threads N -v
 ```
@@ -394,6 +395,8 @@ speech voice MODEL ((REFERENCE.wav | VOICE.gguf)... | EMBEDDING.speaker.safetens
   holds one voiceprint of them all, which only the speaker network makes
   ([models/haas.md](models/haas.md#focus-mode)).
 - The device is `cpu` by default, which encodes a voice closest to the official encoder.
+- [ZONOS3-Small](models/zonos3-small.md#voices) takes one recording per speaker in order, with optional transcripts.
+  When given, `--speaker` counts from 0. The inline tags in the text count from 1.
 - Drama 3 needs the words each recording speaks, one `--transcript` per recording. A recording is speaker 0 unless
   `--speaker` gives another, and a Drama 3 voice file given as an input keeps its speakers unless `--speaker` gives
   one. So a voice for a scene is put together from voices made before, without encoding them again:

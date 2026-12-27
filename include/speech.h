@@ -282,8 +282,9 @@ typedef enum speech_option {
     /**
      * "instructions", a string: how to speak the text, described in words ("怒った口調で", "Speak slowly and softly."), as
      * OpenAI's speech API names it, for a model trained to follow such a description, which may describe the voice too
-     * (Irodori-TTS v4's caption, where v5 takes voice_caption for the voice); "" (the neutral value) gives none. One too long for the model is refused when the request
-     * runs, naming the option.
+     * (Irodori-TTS v4's caption, where v5 takes voice_caption for the voice). In recognition, ZONOS3-Small takes
+     * directions for the transcript, such as a request to describe the delivery. The neutral value "" gives none.
+     * A request refuses instructions too long for the model, naming the option.
      */
     SPEECH_OPT_INSTRUCTIONS = 20,
     /**
@@ -573,7 +574,8 @@ typedef enum speech_option {
      * (Haas-ja-v1.5) has no default: it recognizes the whole audio at once, and a request that sets the option streams
      * the audio instead, a chunk at a time with right_context_ms after it, and gives the text a live stream of the same
      * audio ends with; a transcription of audio given a piece at a time (speech_transcription_start()) streams it in its
-     * checkpoint's 160 ms where the request sets none. Added in 4.4.
+     * checkpoint's 160 ms where the request sets none. ZONOS3-Small also streams on request, in chunks of 500 to
+     * 10000 ms (2000 ms for a live stream with no chunk size) without right_context_ms or prompt. Added in 4.4.
      */
     SPEECH_OPT_CHUNK_SIZE_MS = 76,
     /**
@@ -1096,7 +1098,7 @@ SPEECH_API speech_status speech_voice_make(const char * model_path, const char *
  * Voice parameters: what speech_voice_make_from() makes a voice file of: several reference recordings and the loudness
  * each is brought to, as Irodori-TTS's runtime's ref_wavs and ref_normalize_db, or a speaker-inversion embedding, as
  * its ref_embed; or, for Drama 3, recordings with their transcripts and voice files, each given to one of the speakers
- * a text names.
+ * a text names. ZONOS3-Small takes recordings in speaker order and their optional transcripts.
  */
 typedef struct speech_voice_params speech_voice_params;
 
@@ -1139,14 +1141,15 @@ SPEECH_API speech_status speech_voice_params_set_embedding(speech_voice_params *
 
 /**
  * Gives the reference recording added last its transcript, the words it speaks in UTF-8, which a model that writes a
- * reference's words into its prompt needs for every recording (Drama 3) and any other refuses.
+ * reference's words into its prompt requires (Drama 3) or accepts (ZONOS3-Small). Other models refuse it.
  */
 SPEECH_API speech_status speech_voice_params_set_transcript(speech_voice_params * params, const char * text);
 
 /**
  * Gives what was added last, a reference recording or a voice file of one speaker, the speaker `speaker`, from 0, under
  * which a text's speaker tag finds it (Drama 3: `<|speaker:N|>`). A recording is speaker 0's and a voice file keeps its
- * speakers unless one is given; a model of one speaker refuses it.
+ * speakers unless one is given. ZONOS3-Small takes one speaker per recording in order from 0 and its inline
+ * speaker tags count from 1. A model of one speaker refuses this option.
  */
 SPEECH_API speech_status speech_voice_params_set_speaker(speech_voice_params * params, int speaker);
 
@@ -1314,6 +1317,7 @@ typedef struct speech_transcription speech_transcription;
  * `request`, checked as speech_transcribe() checks them and copied; the request is left as it was. It streams in the
  * request's chunk_size_ms or else in the model's: Nemotron 3.5 ASR Streaming's default, and for Haas-ja-v1.5, whose
  * request has no default chunk, the chunk of its checkpoint's streaming window, 160 ms, with right_context_ms.
+ * ZONOS3-Small uses 2000 ms by default and retains just over 100 ms for its final chunk.
  * Haas-ja-v1.5 takes keywords, whose settled text waits while a keyword may be starting. A request that has audio is
  * SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as its audio would go unused, and so is a rate that
  * speech_request_set_audio() refuses. A recognition model that does not take chunk_size_ms, and a model of another

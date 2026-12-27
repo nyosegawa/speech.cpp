@@ -41,8 +41,8 @@ struct WeightType {
 const std::vector<WeightType> & weight_types();
 
 /**
- * The weight types of the files a converter writes and speech quantize does not: IQ2_S and NVFP4, whose weights come
- * from a model's quantization-aware training, which no quantization of float32 weights gives again.
+ * The weight types written only by converters. ZONOS3-Small supplies its Q4_0 experts already quantized.
+ * IQ2_S and NVFP4 weights come from quantization-aware training.
  */
 const std::vector<WeightType> & converted_weight_types();
 

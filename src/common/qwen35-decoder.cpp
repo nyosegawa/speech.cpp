@@ -5,6 +5,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include "delta-net.h"
 #include "error.h"
 #include "expert-placement.h"
 
@@ -15,45 +16,12 @@ namespace {
  * for a block of the longest prompt, 8,192 rows of 16 heads.
  */
 constexpr int64_t kBlockRows = 512;
-/** The epsilon of the official l2norm() of the Gated DeltaNet's queries and keys: x * rsqrt(sum(x^2) + 1e-6). */
-constexpr float kL2Eps = 1e-6f;
 
 std::string layer_name(int l) {
     return "blk." + std::to_string(l) + ".";
 }
 
 }  // namespace
-
-/**
- * The recurrent state of each Gated DeltaNet layer of the run, [key dim, value dim, value heads] with the key channel
- * fastest as ggml_gated_delta_net() keeps it, and the inputs of its convolution's last rows, [width - 1, channels].
- */
-struct Qwen35Decoder::States {
-    ggml_context * ctx = nullptr;
-    ggml_backend_buffer_t buffer = nullptr;
-    std::vector<ggml_tensor *> delta, conv;
-
-    States(ggml_backend_t backend, int layers, int key_dim, int value_dim, int value_heads, int width, int64_t channels) {
-        ggml_init_params params = {ggml_tensor_overhead() * (size_t) (2 * layers + 1), nullptr, true};
-        ctx = ggml_init(params);
-        if (!ctx) throw Error(Fault::OutOfMemory, "cannot create a ggml context");
-        for (int l = 0; l < layers; l++) {
-            delta.push_back(ggml_new_tensor_3d(ctx, GGML_TYPE_F32, key_dim, value_dim, value_heads));
-            conv.push_back(ggml_new_tensor_2d(ctx, GGML_TYPE_F32, width - 1, channels));
-        }
-        buffer = layers > 0 ? ggml_backend_alloc_ctx_tensors(ctx, backend) : nullptr;
-        if (layers > 0 && !buffer) {
-            ggml_free(ctx);
-            throw Error(Fault::OutOfMemory, "cannot allocate the Gated DeltaNet's states");
-        }
-    }
-    ~States() {
-        if (buffer) ggml_backend_buffer_free(buffer);
-        ggml_free(ctx);
-    }
-    States(const States &) = delete;
-    States & operator=(const States &) = delete;
-};
 
 Qwen35Decoder::Qwen35Decoder(const ModelFile & m, const std::string & prefix, ggml_backend_t backend, int first, int last, ggml_backend_t cpu)
     : backend_(backend), m_(m) {
@@ -85,8 +53,8 @@ Qwen35Decoder::Qwen35Decoder(const ModelFile & m, const std::string & prefix, gg
     slot_.assign((size_t) layers(), -1);
     for (int l = first_; l < last_; l++) slot_[(size_t) l] = attention(l) ? attention_layers++ : delta_layers++;
     const int64_t channels = 2 * (int64_t) key_heads_ * key_dim_ + (int64_t) value_heads_ * value_dim_;
-    states_ = std::make_unique<States>(backend_, delta_layers, key_dim_, value_dim_, value_heads_, conv_width_, channels);
-    kept_ = std::make_unique<States>(backend_, delta_layers, key_dim_, value_dim_, value_heads_, conv_width_, channels);
+    states_ = std::make_unique<DeltaNet>(backend_, delta_layers, key_dim_, value_dim_, value_heads_, conv_width_, channels);
+    kept_ = std::make_unique<DeltaNet>(backend_, delta_layers, key_dim_, value_dim_, value_heads_, conv_width_, channels);
     refuse_unsupported_experts();
     allocr_ = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend_));
     if (cpu) {
@@ -165,56 +133,7 @@ ggml_tensor * Qwen35Decoder::attention_mixer(Graph & g, int l, ggml_tensor * x, 
 }
 
 ggml_tensor * Qwen35Decoder::delta_mixer(Graph & g, int l, ggml_tensor * x) {
-    ggml_context * c = g.ctx();
-    const std::string p = layer_name(l);
-    const int64_t n = x->ne[1], keys = (int64_t) key_heads_ * key_dim_, channels = 2 * keys + (int64_t) value_heads_ * value_dim_;
-    ggml_tensor * conv_state = states_->conv[(size_t) slot_[(size_t) l]];
-    ggml_tensor * state = states_->delta[(size_t) slot_[(size_t) l]];
-
-    // The causal convolution runs over the rows before these, whose inputs the state keeps, and these.
-    ggml_tensor * qkv = mul_mat(c, m_.tensor(p + "ssm_in_qkv"), x);
-    // A single row is its own transpose, which a reshape gives without a copy.
-    ggml_tensor * columns = n == 1 ? ggml_reshape_2d(c, qkv, 1, channels) : ggml_cont(c, ggml_transpose(c, qkv));
-    ggml_tensor * rows = ggml_concat(c, conv_state, columns, 0);
-    g.copy(ggml_view_2d(c, rows, conv_width_ - 1, channels, rows->nb[1], (size_t) n * rows->nb[0]), conv_state);
-    ggml_tensor * mixed = ggml_silu(c, ggml_ssm_conv(c, ggml_reshape_3d(c, rows, conv_width_ - 1 + n, channels, 1), m_.tensor(p + "ssm_conv1d")));
-    mixed = ggml_reshape_2d(c, mixed, channels, n);
-    // The heads of one row lie together and are read as they are; the rows of a block interleave them with the rest of
-    // each row, which a copy gathers.
-    const auto contiguous = [&](ggml_tensor * t) { return ggml_is_contiguous(t) ? t : ggml_cont(c, t); };
-    const auto heads = [&](int64_t offset, int64_t dim, int64_t count) {
-        return contiguous(ggml_view_3d(c, mixed, dim, count, n, (size_t) dim * sizeof(float), mixed->nb[1], (size_t) offset * sizeof(float)));
-    };
-    // The official l2norm(), x * rsqrt(sum(x^2) + eps), is RMSNorm with eps / dim divided by sqrt(dim).
-    const auto l2 = [&](ggml_tensor * t) { return ggml_scale(c, ggml_rms_norm(c, t, kL2Eps / (float) key_dim_), 1.0f / std::sqrt((float) key_dim_)); };
-    ggml_tensor * q = l2(heads(0, key_dim_, key_heads_));
-    ggml_tensor * k = l2(heads(keys, key_dim_, key_heads_));
-    ggml_tensor * v = heads(2 * keys, value_dim_, value_heads_);
-    // Each key head serves value_heads / key_heads value heads in a row, as repeat_interleave() gives them, where
-    // ggml_gated_delta_net() would take key head i % key_heads for value head i.
-    const int64_t groups = value_heads_ / key_heads_;
-    if (groups > 1) {
-        const auto interleave = [&](ggml_tensor * t) {
-            return ggml_reshape_3d(c, ggml_repeat_4d(c, ggml_reshape_4d(c, t, key_dim_, 1, key_heads_, n), key_dim_, groups, key_heads_, n),
-                                   key_dim_, value_heads_, n);
-        };
-        q = interleave(q);
-        k = interleave(k);
-    }
-    ggml_tensor * beta = ggml_reshape_3d(c, ggml_sigmoid(c, mul_mat(c, m_.tensor(p + "ssm_in_b"), x)), 1, value_heads_, n);
-    ggml_tensor * a = ggml_softplus(c, ggml_add(c, mul_mat(c, m_.tensor(p + "ssm_in_a"), x), m_.tensor(p + "ssm_dt_bias")));
-    ggml_tensor * decay = ggml_mul(c, a, ggml_scale(c, ggml_exp(c, m_.tensor(p + "ssm_a_log")), -1.0f));
-    decay = ggml_reshape_3d(c, decay, 1, value_heads_, n);
-
-    // ggml_gated_delta_net() scales the queries by 1/sqrt(value dim), which is the key dim, as the official rule does.
-    ggml_tensor * out = ggml_gated_delta_net(c, q, k, v, decay, beta, state, 1);
-    const size_t outputs = (size_t) value_dim_ * value_heads_ * n;
-    ggml_tensor * core = ggml_view_3d(c, out, value_dim_, value_heads_, n, (size_t) value_dim_ * sizeof(float),
-                                      (size_t) value_dim_ * value_heads_ * sizeof(float), 0);
-    g.copy(ggml_view_3d(c, out, key_dim_, value_dim_, value_heads_, state->nb[1], state->nb[2], outputs * sizeof(float)), state);
-    ggml_tensor * z = ggml_reshape_3d(c, mul_mat(c, m_.tensor(p + "ssm_in_z"), x), value_dim_, value_heads_, n);
-    core = ggml_mul(c, ggml_mul(c, ggml_rms_norm(c, contiguous(core), eps_), m_.tensor(p + "ssm_norm")), ggml_silu(c, z));
-    return mul_mat(c, m_.tensor(p + "ssm_out"), ggml_reshape_2d(c, core, (int64_t) value_heads_ * value_dim_, n));
+    return states_->mix(g, m_, layer_name(l), slot_[(size_t) l], x, eps_);
 }
 
 ggml_tensor * Qwen35Decoder::experts(Graph & g, int l, ggml_tensor * x, ggml_tensor ** router) {

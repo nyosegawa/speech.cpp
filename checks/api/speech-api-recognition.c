@@ -689,6 +689,21 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
     }
     speech_model_info * info = NULL;
     if (speech_model_get_info(model, &info) != SPEECH_OK) return fail("speech_model_get_info");
+    // ZONOS3-Small ships a quantized backbone. Compare different packet sizes with the same weights.
+    if (!strcmp(speech_model_info_architecture(info), "zonos3-small-asr")) {
+        const int rate = speech_model_info_sample_rate(info);
+        speech_model_info_free(info);
+        const StreamAsked asked = {0};
+        for (int d = 0; d < n_dumps; ++d) {
+            size_t n = 0;
+            float * samples = read_audio(dumps[d], &n);
+            if (!samples) return 1;
+            const int failed = check_transcription_stream(model, samples, n, rate, dumps[d], asked);
+            free(samples);
+            if (failed) return 1;
+        }
+        return 0;
+    }
     // The texts are compared with the dumps byte for byte, which quantized weights do not reproduce: Qwen3-ASR 0.6B in
     // Q8_0 writes 3 of its 40 dumped requests otherwise, each at a step where the reference's two likeliest tokens lie
     // within the quantization's error (2026-10-06).

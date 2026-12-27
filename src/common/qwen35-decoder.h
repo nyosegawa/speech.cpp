@@ -7,6 +7,7 @@
 
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
+#include "delta-net.h"
 #include "graph.h"
 #include "keys-values.h"
 #include "model-file.h"
@@ -103,8 +104,6 @@ public:
     std::vector<float> conv_state(int l) const;
 
 private:
-    struct States;
-
     ggml_tensor * attention_mixer(Graph & g, int l, ggml_tensor * x, int64_t first, ggml_tensor * pos, ggml_tensor * mask);
     ggml_tensor * delta_mixer(Graph & g, int l, ggml_tensor * x);
     /** The experts and the shared expert on `x`, and the router's logits in `router`. */
@@ -133,12 +132,12 @@ private:
     bool selection_bias_ = false, expert_scales_ = false;
     float eps_ = 0, rope_theta_ = 0;
     std::unique_ptr<KeysValues> keys_values_;
-    std::unique_ptr<States> states_;
+    std::unique_ptr<DeltaNet> states_;
     /**
      * The copy keep_states() makes of states_, allocated with them so that the model holds its memory from its load on,
      * and the rows run when it was made.
      */
-    std::unique_ptr<States> kept_;
+    std::unique_ptr<DeltaNet> kept_;
     int64_t kept_rows_ = -1;
     /** The index of each layer among the attention layers or the Gated DeltaNet layers of the run. */
     std::vector<int> slot_;

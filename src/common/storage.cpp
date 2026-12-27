@@ -39,8 +39,8 @@ const std::vector<WeightType> & weight_types() {
 }
 
 const std::vector<WeightType> & converted_weight_types() {
-    // gguf-py's LlamaFileType: MOSTLY_IQ2_S and MOSTLY_NVFP4.
-    static const std::vector<WeightType> types = {{28, GGML_TYPE_IQ2_S, "0.12.0"}, {39, GGML_TYPE_NVFP4, "0.12.0"}};
+    // gguf-py's LlamaFileType: MOSTLY_Q4_0, MOSTLY_IQ2_S and MOSTLY_NVFP4.
+    static const std::vector<WeightType> types = {{2, GGML_TYPE_Q4_0, "0.20.2"}, {28, GGML_TYPE_IQ2_S, "0.12.0"}, {39, GGML_TYPE_NVFP4, "0.12.0"}};
     return types;
 }
 

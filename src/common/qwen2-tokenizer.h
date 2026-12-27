@@ -66,12 +66,16 @@ public:
      */
     std::string decode(const std::vector<int32_t> & ids) const;
 
+    /** Returns the bytes of a single token before repairing sequences split across tokens. */
+    std::string token_bytes(int32_t id) const;
+
     /** The pieces the pre-tokenizer splits `text`, after the normalizer, into, as UTF-8. */
     std::vector<std::string> pre_tokenize(const std::string & text) const;
 
-private:
+    /** Merges the bytes of one piece already split by the caller's pre-tokenizer. */
     std::vector<int32_t> bpe(const std::string & piece) const;
 
+private:
     Qwen2Pattern pattern_;
     bool ignore_merges_;
     std::vector<std::string> tokens_;

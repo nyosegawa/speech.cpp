@@ -194,7 +194,7 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
         throw ApiError{400, "The body is not multipart/form-data. Send the audio as the form's \"file\", as OpenAI's create transcription takes it.",
                        "", ""};
     }
-    std::vector<std::string> known = {"file", "model", "language", "prompt", "response_format", "decoding", "transcript_mode", "voice",
+    std::vector<std::string> known = {"file", "model", "language", "prompt", "instructions", "response_format", "decoding", "transcript_mode", "voice",
                                       "keywords_alpha", "keywords_guard", "chunk_size_ms", "right_context_ms", "noise_reduction", "chunking_strategy", "chunking_strategy[type]"};
     for (const VadMember & m : kServerVad) known.push_back(std::string("chunking_strategy[") + m.name + "]");
     std::string listed;
@@ -274,6 +274,7 @@ TranscriptionRequest read_transcription_request(bool multipart, const std::vecto
     }
     if (language) r.options.push_back({SPEECH_OPT_LANGUAGE, language->content});
     if (prompt) r.options.push_back({SPEECH_OPT_PROMPT, prompt->content});
+    if (const auto * instructions = field("instructions")) r.options.push_back({SPEECH_OPT_INSTRUCTIONS, instructions->content});
     if (decoding) r.options.push_back({SPEECH_OPT_DECODING, decoding->content});
     if (mode) r.options.push_back({SPEECH_OPT_TRANSCRIPT_MODE, mode->content});
     // speech.cpp's own field: the voice whose speaker a model with focus mode follows.
