@@ -66,6 +66,8 @@ def main():
              "<|pad|>a<|endoftext|>", "東京で[笑い声] １２３４５!!", "[speaker:0] [speaker 1] [speaker:16] [speaker:17]",
              "[backchannel:speaker:2] hi [pause:0.34] [pause:0.35s]", "[speaker:２][pause:０.５]",
              " \u3000 ‼️👍🏽️  \n\r\n//  ", "はい。[pause:1.4999999999]いいえ。"]
+    cases += ["a" * 511, "明日の東京は晴れで、最高気温は二十四度の予報です。" * 80,
+              "the rain in Spain falls mainly on the plain " * 40]
     cases += [f"[pause:{edge}s]" for edge in config.PAUSE_EDGES]
     rng = random.Random(1)
     alphabet = " abCdef'1234567890!?\t\n\r/ あいうＡＢ！１２ 。😀и\u0308\u1c89\U00010d40"
