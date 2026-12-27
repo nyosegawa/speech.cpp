@@ -2,7 +2,7 @@
 
 [Zyphra's ZONOS3-Small](https://huggingface.co/Zyphra/ZONOS3-Small) recognizes speech and speaks text in a voice described in words or taken from a recording.
 
-This experimental port runs on the CPU, Metal and Vulkan. The [two files](https://huggingface.co/sakasegawa/ZONOS3-Small-GGUF)
+Both models run on the CPU, Metal and Vulkan. The [two files](https://huggingface.co/sakasegawa/ZONOS3-Small-GGUF)
 share the same 61B mixture-of-experts architecture. The first command for each task downloads the file for that
 task, including its audio networks. Allow 78.16 GB if you use both.
 
@@ -84,10 +84,11 @@ the recognition accuracy or voice quality of the complete Q4_0 model.
 On ten Japanese recordings from JSUT (BASIC5000_0001 to BASIC5000_0010, one speaker), the Q4_0 recognizer
 made 7 character edits in 194 reference characters (3.61% CER). Each recording was transcribed in one pass on
 the CPU. The score uses speech-bench character normalization and excludes punctuation. It allows no alternate
-spellings. This small sample says little about other speakers or languages.
+spellings.
 
-In a Japanese synthesis check with a reference voice, the model read a weather forecast as written, but continued
-past the end of a short reply (“はい。”). Listen to generated speech before using it.
+Synthesis can add words after a short reply. With the same reference recording and seed 7, both speech.cpp
+(Q4_0) and Zyphra’s official implementation (Q8) continued speaking after “はい。” but read a Japanese weather
+forecast as written.
 
 ## Speed
 
