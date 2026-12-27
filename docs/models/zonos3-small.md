@@ -2,20 +2,20 @@
 
 [Zyphra's ZONOS3-Small](https://huggingface.co/Zyphra/ZONOS3-Small) recognizes speech and speaks text in a voice described in words or taken from a recording.
 
-This port is experimental. Give the path of a locally converted file and select the CPU. The two files share the
-same 61B mixture-of-experts architecture. Each contains everything for one task, including its audio networks.
-Neither file is in the download catalog.
+This experimental port runs on the CPU. The [two files](https://huggingface.co/sakasegawa/ZONOS3-Small-GGUF)
+share the same 61B mixture-of-experts architecture. The first command for each task downloads the file for that
+task, including its audio networks. Allow 78.16 GB if you use both.
 
 | Name | Upstream | Languages | File |
 |---|---|---|---|
-| Recognition | [Zyphra](https://huggingface.co/Zyphra/ZONOS3-Small) | 128 | `ZONOS3-Small-ASR-Q4_0.gguf`, 37 GB |
-| Synthesis | [Zyphra](https://huggingface.co/Zyphra/ZONOS3-Small) | 128 | `ZONOS3-Small-TTS-Q4_0.gguf`, 41 GB |
+| `zonos3-small-asr` | [Zyphra](https://huggingface.co/Zyphra/ZONOS3-Small) | 128 | `ZONOS3-Small-ASR-Q4_0.gguf`, 37.04 GB |
+| `zonos3-small-tts` | [Zyphra](https://huggingface.co/Zyphra/ZONOS3-Small) | 128 | `ZONOS3-Small-TTS-Q4_0.gguf`, 41.11 GB |
 
 ```sh
-speech asr ./ZONOS3-Small-ASR-Q4_0.gguf --device cpu talk.wav
-speech asr ./ZONOS3-Small-ASR-Q4_0.gguf --device cpu --instructions "Describe the delivery in square brackets." talk.wav
-speech tts ./ZONOS3-Small-TTS-Q4_0.gguf --device cpu --voice none --instructions "A soft, low voice." -o hello.wav "Hello."
-speech tts ./ZONOS3-Small-TTS-Q4_0.gguf --device cpu --add-voice reader=reader.wav --voice reader -o answer.wav "Yes."
+speech asr zonos3-small-asr --device cpu talk.wav
+speech asr zonos3-small-asr --device cpu --instructions "Describe the delivery in square brackets." talk.wav
+speech tts zonos3-small-tts --device cpu --voice none --instructions "A soft, low voice." -o hello.wav "Hello."
+speech tts zonos3-small-tts --device cpu --add-voice reader=reader.wav --voice reader -o answer.wav "Yes."
 ```
 
 ## What it does
@@ -70,3 +70,25 @@ the recognition accuracy or voice quality of the complete Q4_0 model.
 | Tokenization, prompts, masks and streaming events | Exact agreement |
 | Audio code sampling with the same random draws | 4,440 of 4,440 codes agree |
 | ZAC decoder, 11 frames to waveform | 108.9 dB SNR on CPU, 61.2 dB on Metal |
+
+On ten Japanese recordings from JSUT (BASIC5000_0001 to BASIC5000_0010, one speaker), the Q4_0 recognizer
+made 7 character edits in 194 reference characters (3.61% CER). Each recording was transcribed in one pass on
+the CPU. The score uses speech-bench character normalization and excludes punctuation. It allows no alternate
+spellings. This small sample says little about other speakers or languages.
+
+In a Japanese synthesis check with a reference voice, the model read a weather forecast as written, but continued
+past the end of a short reply (“はい。”). Listen to generated speech before using it.
+
+## Speed
+
+On an Apple M5 with 32 GiB of unified memory, four CPU threads and the weights on an external SSD, one request
+at a time, the model was slower than real time on the first request. These measurements exclude model loading.
+
+| Q4_0 request | Audio | Processing time | RTFx |
+|---|---:|---:|---:|
+| Recognition, JSUT BASIC5000_0001, first request | 3.19 s | 47.814 s | 0.067 |
+| Recognition, immediate repeat of the same recording | 3.19 s | 1.905 s | 1.675 |
+| Synthesis, Japanese weather forecast with a saved voice | 4.40 s | 100.478 s | 0.044 |
+
+The first audio for the forecast arrived after 78.767 s. The forecast was “明日の東京は晴れで、最高気温は二十四度の予報です。”
+Repeating the same request can reuse cached weights. Performance on new recordings depends on memory and disk speed.

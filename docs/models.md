@@ -3,8 +3,6 @@
 This page lists the models speech.cpp runs, how to name them, where their files are kept, their voices, languages and
 licenses.
 
-[ZONOS3-Small](models/zonos3-small.md) uses locally converted model files. Pass a file path with `--device cpu`.
-
 ## The catalog
 
 Each release carries a catalog of models. A command takes a model's name and fetches its file from Hugging Face the
@@ -22,6 +20,7 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`irodori-tts-v5-pdd4`](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF) | synthesis | ja | `Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf`, 1.76 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Irodori-TTS](models/irodori-tts.md) |
 | [`irodori-tts-v5-pdd2`](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF) | synthesis | ja | `Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf`, 1.76 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Irodori-TTS](models/irodori-tts.md) |
 | [`drama-3`](https://huggingface.co/sakasegawa/drama-3-GGUF) | synthesis | 83 languages | `Drama-35B-A3B-v3-Q4_K.gguf`, 20.8 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Drama 3](models/drama3.md), built with Fish Audio |
+| [`zonos3-small-tts`](https://huggingface.co/sakasegawa/ZONOS3-Small-GGUF) | synthesis | 128 languages | `ZONOS3-Small-TTS-Q4_0.gguf`, 41.11 GB | Q4_0 | [ZONOS3-Small](models/zonos3-small.md) |
 | [`qwen3-asr-0.6b`](https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF) | recognition | 30 languages | `Qwen3-ASR-0.6B-Q8_0.gguf`, 0.84 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-ASR](models/qwen3-asr.md) |
 | [`qwen3-asr-1.7b`](https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF) | recognition | 30 languages | `Qwen3-ASR-1.7B-Q8_0.gguf`, 2.18 GB | Q8_0 Q6_K Q5_K Q4_K | [Qwen3-ASR](models/qwen3-asr.md) |
 | [`reazonspeech-v2`](https://huggingface.co/sakasegawa/reazonspeech-nemo-v2-GGUF) | recognition | ja | `reazonspeech-nemo-619M-v2-Q8_0.gguf`, 0.66 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [ReazonSpeech](models/reazonspeech.md) |
@@ -38,6 +37,7 @@ first time. `speech models` prints the same list, with what is already fetched.
 | [`cohere-transcribe-2.0-nano`](https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF) | recognition | 14 languages | `cohere-transcribe-456M-v2.0-Q8_0.gguf`, 0.49 GB | F16 Q8_0 Q6_K Q5_K Q4_K | [Cohere Transcribe](models/cohere-transcribe.md) |
 | [`klab-asr-v1.0`](https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF) | recognition | ja | `KLab-ASR-613M-v1.0-Q8_0.gguf`, 0.65 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [KLab-ASR](models/klab-asr.md), non-commercial use only |
 | [`kanaria-v1.0`](https://huggingface.co/sakasegawa/kanaria-GGUF) | recognition | ja | `Kanaria-262M-v1.0-Q8_0.gguf`, 0.28 GB | Q8_0 F16 Q6_K Q5_K Q4_K | [Kanaria](models/kanaria.md) |
+| [`zonos3-small-asr`](https://huggingface.co/sakasegawa/ZONOS3-Small-GGUF) | recognition | 128 languages | `ZONOS3-Small-ASR-Q4_0.gguf`, 37.04 GB | Q4_0 | [ZONOS3-Small](models/zonos3-small.md) |
 | [`silero-vad`](https://huggingface.co/sakasegawa/silero-vad-GGUF) | detection | any | `silero-vad-309K-v6.2-F32.gguf`, 1.2 MB | F32 | [Silero VAD](models/silero-vad.md) |
 | [`nemotron-3-diarization`](https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF) | diarization | any | `Nemotron-3-Diarization-99M-Q8_0.gguf`, 106 MB | F32 F16 Q8_0 | [Nemotron 3 Diarization](models/nemotron-diarization.md) |
 | [`re-use`](https://huggingface.co/sakasegawa/NVIDIA-NemotronLabs-RE-USE-GGUF) | enhancement | any | `NVIDIA-NemotronLabs-RE-USE-10M-F32.gguf`, 38.5 MB | F32 | [RE-USE](models/re-use.md) |
