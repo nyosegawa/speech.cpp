@@ -8,4 +8,7 @@ namespace zonos3 {
 extern const Layout asr_layout;
 extern const Layout tts_layout;
 
+/** The first layer has dense projections, and only the later layers have routed experts. */
+bool is_expert(const std::string & name);
+
 }  // namespace zonos3

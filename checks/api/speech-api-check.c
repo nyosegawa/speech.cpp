@@ -252,10 +252,10 @@ static int check_drama3_sampling(speech_model * model, const char * voice) {
 }
 
 /**
- * Drama 3's experts_on_cpu: a model on a GPU that holds some of its experts on the CPU reports the CPU's threads and
+ * A model on a GPU that holds some of its experts on the CPU reports the CPU's threads and
  * refuses false, and one whose GPU holds every expert, or one on the CPU, takes it.
  */
-static int check_drama3_experts(speech_model * model, const speech_model_info * info, const char * voice) {
+static int check_experts(speech_model * model, const speech_model_info * info, const char * voice) {
     const int on_gpu = strcmp(speech_model_info_device(info), "CPU") != 0, split = on_gpu && speech_model_info_threads(info) > 0;
     Audio a = {NULL, 0, 0};
     speech_request * r = new_request(model, "はい。", voice, 3);
@@ -461,7 +461,8 @@ static int check_model(speech_model * model, const char * model_path, const char
     const char * voice = made ? "made" : irodori ? names[0] : speech_model_info_voice_name(info, 0);
 
     if (zonos) {
-        const int failed = check_length_limits(model, info, n_voices ? names[0] : voice);
+        const char * selected = n_voices ? names[0] : voice;
+        const int failed = check_experts(model, info, selected) || check_length_limits(model, info, selected);
         speech_model_info_free(info);
         return failed;
     }
@@ -540,7 +541,7 @@ static int check_model(speech_model * model, const char * model_path, const char
 
     if (check_defaults(model, info, voice) != 0) return 1;
     if (irodori ? check_irodori(model, info, voice) != 0
-        : drama3 ? check_length_limits(model, info, voice) != 0 || check_drama3_sampling(model, voice) != 0 || check_drama3_experts(model, info, voice) != 0 ||
+        : drama3 ? check_length_limits(model, info, voice) != 0 || check_drama3_sampling(model, voice) != 0 || check_experts(model, info, voice) != 0 ||
                        check_drama3_cast(model, info, made)
                  : check_length_limits(model, info, voice) != 0 || check_qwen3_tts_sampling(model, voice) != 0 ||
                        check_qwen3_tts_instructions(model, info, voice) != 0) {

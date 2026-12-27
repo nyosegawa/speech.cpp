@@ -1,5 +1,6 @@
 #include "expert-placement.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <set>
 
@@ -36,26 +37,26 @@ int layer_of(const std::string & name) {
 }
 
 int expert_layers_on_device(const ModelFile & m, int layers, uint64_t working, uint64_t free, const std::string & device, const std::string & model,
-                            const std::function<bool(const std::string & name)> & loads) {
-    const uint64_t rest = m.weight_bytes([&](const std::string & name) { return loads(name) && !is_routed_experts(name); }) + working;
+                            const std::function<bool(const std::string & name)> & loads, ExpertTensor expert) {
+    const uint64_t rest = m.weight_bytes([&](const std::string & name) { return loads(name) && !expert(name); }) + working;
     if (rest > free) {
         throw Error(Fault::OutOfMemory, device + " has " + gigabytes(free) + " free, and " + model + " needs " + gigabytes(rest) +
                                             " there beside its experts; load it on the CPU or on a GPU with more memory free");
     }
     uint64_t left = free - rest;
     for (int l = 0; l < layers; l++) {
-        const uint64_t experts = m.weight_bytes([&](const std::string & name) { return loads(name) && is_routed_experts(name) && layer_of(name) == l; });
+        const uint64_t experts = m.weight_bytes([&](const std::string & name) { return loads(name) && expert(name) && layer_of(name) == l; });
         if (experts > left) return l;
         left -= experts;
     }
     return layers;
 }
 
-void refuse_experts_device_cannot_compute(const ModelFile & m, ggml_backend_t backend, const std::function<bool(const std::string & name)> & held) {
+void refuse_experts_device_cannot_compute(const ModelFile & m, ggml_backend_t backend, const std::function<bool(const std::string & name)> & held, ExpertTensor expert) {
     std::set<ggml_type> computed;
     for (int64_t i = 0; i < m.tensor_count(); i++) {
         const std::string name = m.tensor_name(i);
-        if (!is_routed_experts(name) || !held(name) || computed.count(m.stored_type(name))) continue;
+        if (!expert(name) || !held(name) || computed.count(m.stored_type(name))) continue;
         // The experts, the selected ones, the input and the product of one probe.
         ggml_init_params params = {ggml_tensor_overhead() * 4, nullptr, true};
         const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
@@ -72,18 +73,18 @@ void refuse_experts_device_cannot_compute(const ModelFile & m, ggml_backend_t ba
 }
 
 ExpertPlacement::ExpertPlacement(const ModelFile & m, int layers, uint64_t working, ggml_backend_t backend, int threads, const std::string & model,
-                                 const std::function<bool(const std::string & name)> & loads)
-    : layers_(layers), held_(layers), cpu_(nullptr, ggml_backend_free) {
+                                 const std::function<bool(const std::string & name)> & loads, ExpertTensor expert, uint64_t memory_limit)
+    : expert_(expert), layers_(layers), held_(layers), cpu_(nullptr, ggml_backend_free) {
     ggml_backend_dev_t device = ggml_backend_get_device(backend);
     if (ggml_backend_dev_type(device) == GGML_BACKEND_DEVICE_TYPE_CPU) return;
     size_t free = 0, total = 0;
     ggml_backend_dev_memory(device, &free, &total);
-    held_ = expert_layers_on_device(m, layers, working, free, ggml_backend_name(backend), model, loads);
-    refuse_experts_device_cannot_compute(m, backend, [&](const std::string & name) { return loads(name) && layer_of(name) < held_; });
+    held_ = expert_layers_on_device(m, layers, working, std::min<uint64_t>(free, memory_limit), ggml_backend_name(backend), model, loads, expert);
+    refuse_experts_device_cannot_compute(m, backend, [&](const std::string & name) { return loads(name) && layer_of(name) < held_; }, expert);
     if (held_ == layers) return;
     // The layers that have experts, of which the GPU holds those before held_; a model's other layers have none.
     for (int l = 0; l < layers; l++) {
-        if (m.weight_bytes([&](const std::string & name) { return loads(name) && is_routed_experts(name) && layer_of(name) == l; }) == 0) continue;
+        if (m.weight_bytes([&](const std::string & name) { return loads(name) && expert(name) && layer_of(name) == l; }) == 0) continue;
         expert_layers_++;
         if (l < held_) held_expert_layers_++;
     }
@@ -98,7 +99,7 @@ ExpertPlacement::ExpertPlacement(const ModelFile & m, int layers, uint64_t worki
 }
 
 ggml_backend_t ExpertPlacement::place(const std::string & name, ggml_backend_t backend) const {
-    return cpu_ && is_routed_experts(name) && layer_of(name) >= held_ ? cpu_.get() : backend;
+    return cpu_ && expert_(name) && layer_of(name) >= held_ ? cpu_.get() : backend;
 }
 
 void ExpertPlacement::allow(bool on_cpu) const {

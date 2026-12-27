@@ -16,6 +16,9 @@
  */
 bool is_routed_experts(const std::string & name);
 
+/** Identifies a family's routed weights where their names differ from the usual suffix. */
+using ExpertTensor = bool (*)(const std::string &);
+
 /** The layer of a layer's tensor `name`, "blk.<layer>." followed by the rest; -1 for a tensor of no layer. */
 int layer_of(const std::string & name);
 
@@ -26,13 +29,13 @@ int layer_of(const std::string & name);
  * of its memory naming `device` and the model, `model`.
  */
 int expert_layers_on_device(const ModelFile & m, int layers, uint64_t working, uint64_t free, const std::string & device, const std::string & model,
-                            const std::function<bool(const std::string & name)> & loads);
+                            const std::function<bool(const std::string & name)> & loads, ExpertTensor expert = is_routed_experts);
 
 /**
  * Throws an Error of the device, naming the type, where `backend` cannot multiply by the routed experts of the model file
  * `m` whose names `held` accepts, as the file stores them, so that a load refuses such a device before it reads a tensor.
  */
-void refuse_experts_device_cannot_compute(const ModelFile & m, ggml_backend_t backend, const std::function<bool(const std::string & name)> & held);
+void refuse_experts_device_cannot_compute(const ModelFile & m, ggml_backend_t backend, const std::function<bool(const std::string & name)> & held, ExpertTensor expert = is_routed_experts);
 
 /**
  * Where the routed experts of a mixture-of-experts model are: on a GPU, the experts of as many layers from the first as
@@ -43,12 +46,13 @@ class ExpertPlacement {
 public:
     /**
      * The placement of the experts of the `layers` layers of the model file `m`, read for its metadata alone, loaded on
-     * `backend` with `threads` threads beside `working` bytes and the tensors `loads` accepts. Where the CPU computes the
+     * `backend` with `threads` threads within `memory_limit` bytes beside `working` bytes and the tensors `loads` accepts. Where the CPU computes the
      * experts of some layers it says so as a warning, naming the model `model`. A GPU that cannot compute the experts it
      * would hold throws an Error of the device.
      */
     ExpertPlacement(const ModelFile & m, int layers, uint64_t working, ggml_backend_t backend, int threads, const std::string & model,
-                    const std::function<bool(const std::string & name)> & loads);
+                    const std::function<bool(const std::string & name)> & loads, ExpertTensor expert = is_routed_experts,
+                    uint64_t memory_limit = UINT64_MAX);
 
     /** The backend that loads the tensor `name`: the CPU's for the experts of a layer the GPU does not hold, else `backend`. */
     ggml_backend_t place(const std::string & name, ggml_backend_t backend) const;
@@ -64,6 +68,7 @@ public:
     void allow(bool on_cpu) const;
 
 private:
+    ExpertTensor expert_;
     int layers_ = 0, held_ = 0;
     /** The layers that have experts, and those of them whose experts the GPU holds, where the CPU computes some. */
     int expert_layers_ = 0, held_expert_layers_ = 0;

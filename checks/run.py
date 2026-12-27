@@ -533,6 +533,8 @@ def zonos3_small(ctx, devices):
             runs += reading([folder], [Run(check, [folder])])
         else:
             runs += reading([folder], [Run(check, [folder, d], d, d) for d in devices])
+            if stage == "mixers":
+                runs += reading([folder], [Run(check, [folder, d, "split"], d, d + "-split") for d in devices if d != "cpu"])
     return runs
 
 

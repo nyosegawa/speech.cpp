@@ -2,7 +2,7 @@
 
 [Zyphra's ZONOS3-Small](https://huggingface.co/Zyphra/ZONOS3-Small) recognizes speech and speaks text in a voice described in words or taken from a recording.
 
-This experimental port runs on the CPU. The [two files](https://huggingface.co/sakasegawa/ZONOS3-Small-GGUF)
+This experimental port runs on the CPU, Metal and Vulkan. The [two files](https://huggingface.co/sakasegawa/ZONOS3-Small-GGUF)
 share the same 61B mixture-of-experts architecture. The first command for each task downloads the file for that
 task, including its audio networks. Allow 78.16 GB if you use both.
 
@@ -12,16 +12,14 @@ task, including its audio networks. Allow 78.16 GB if you use both.
 | `zonos3-small-tts` | [Zyphra](https://huggingface.co/Zyphra/ZONOS3-Small) | 128 | `ZONOS3-Small-TTS-Q4_0.gguf`, 41.11 GB |
 
 ```sh
-speech asr zonos3-small-asr --device cpu talk.wav
+speech asr zonos3-small-asr --device gpu talk.wav
 speech asr zonos3-small-asr --device cpu --instructions "Describe the delivery in square brackets." talk.wav
-speech tts zonos3-small-tts --device cpu --voice none --instructions "A soft, low voice." -o hello.wav "Hello."
+speech tts zonos3-small-tts --device gpu --voice none --instructions "A soft, low voice." -o hello.wav "Hello."
 speech tts zonos3-small-tts --device cpu --add-voice reader=reader.wav --voice reader -o answer.wav "Yes."
 ```
 
 ## What it does
 
-- The library maps the file into memory. When the weights do not fit in RAM, the speed of reading the file from
-  disk can dominate the time it takes to recognize or speak.
 - Recognition takes up to 300 seconds in one window. It writes the most likely token at each step.
 - Synthesis gives 44.1 kHz mono audio, up to 256 frames (about 17 seconds) per request. Split longer passages.
   The first audio comes after four frames, or at the end of a shorter utterance.
@@ -29,6 +27,17 @@ speech tts zonos3-small-tts --device cpu --add-voice reader=reader.wav --voice r
 
 Not supported: timestamps, timed speaker segments, external text normalization, separate guidance scales,
 incremental text input, translation, audio chat and tool calls.
+
+## Devices and memory
+
+With `--device gpu`, the GPU holds the audio networks, the shared weights and the experts of as many of the
+47 routed layers as fit alongside the cache and graph buffers. If the GPU cannot hold even the shared weights,
+audio networks and working memory, loading fails. Use `--device cpu` to run the whole model on the CPU.
+
+When some layers' experts stay on the CPU, the load reports how many. The CPU reads them from the memory-mapped
+model file and uses the threads set by `--threads`. Disk reads can dominate the running time when the weights
+do not fit in RAM, especially on a Mac where the GPU shares memory with the CPU. To require every expert on
+the GPU, add `--experts-on-cpu=false` to either GPU command above.
 
 ## Voices
 
@@ -49,6 +58,7 @@ can give different words.
 | Option | Default | Notes |
 |---|---|---|
 | `language` | `auto` | Both tasks check a language against the model's list. The model chooses the language itself. |
+| `experts_on_cpu` | true | Set to false to refuse a GPU request that would compute some experts on the CPU. |
 | `instructions` | empty | Describe the voice or delivery for synthesis, or how to write the transcript for recognition. |
 | `prompt` | empty | Earlier words for whole-file recognition. Omit it when streaming. |
 | `chunk_size_ms` | whole file | Recognition in chunks of 500 to 10,000 ms. |
@@ -81,7 +91,7 @@ past the end of a short reply (“はい。”). Listen to generated speech befo
 
 ## Speed
 
-On an Apple M5 with 32 GiB of unified memory, four CPU threads and the weights on an external SSD, one request
+On the CPU of an Apple M5 with 32 GiB of unified memory, four CPU threads and the weights on an external SSD, one request
 at a time, the model was slower than real time on the first request. These measurements exclude model loading.
 
 | Q4_0 request | Audio | Processing time | RTFx |
@@ -92,3 +102,20 @@ at a time, the model was slower than real time on the first request. These measu
 
 The first audio for the forecast arrived after 78.767 s. The forecast was “明日の東京は晴れで、最高気温は二十四度の予報です。”
 Repeating the same request can reuse cached weights. Performance on new recordings depends on memory and disk speed.
+
+On the same Mac with Metal and four CPU threads, the GPU held 11 of the 47 layers of experts for recognition.
+The same JSUT recording took 36.098 s on the first request and 33.507 s on the immediate repeat. With limited
+unified memory the CPU can be faster, particularly on repeated inputs.
+
+On a 48 GB NVIDIA A40 with Vulkan, each model ran separately with `--experts-on-cpu=false`. Synthesis used
+the same forecast, `--voice none`, seed 7 and the description “A clear, calm female voice.” Recognition used
+that synthesized recording, including the pauses. Both transcripts matched the input text. These are timings
+of one example, not an accuracy benchmark.
+
+| Q4_0 request | Audio | Processing time | RTFx |
+|---|---:|---:|---:|
+| Synthesis, first request | 7.13 s | 13.695 s | 0.52 |
+| Recognition, first request | 7.13 s | 1.763 s | 4.05 |
+| Recognition, immediate repeat | 7.13 s | 0.750 s | 9.51 |
+
+The first audio arrived after 7.336 s. Loading took another 20.04 s for synthesis and 21.48 s for recognition.

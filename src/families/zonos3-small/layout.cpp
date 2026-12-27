@@ -5,6 +5,7 @@
 #include "backbone.h"
 #include "codec.h"
 #include "error.h"
+#include "expert-placement.h"
 #include "input.h"
 #include "synthesis.h"
 
@@ -35,6 +36,12 @@ std::vector<TensorSpec> weights(const ModelFile & m, bool tts) {
 constexpr const char * remedy = "convert the pinned checkpoint with reference/zonos3-small/convert.py";
 
 }  // namespace
+
+bool is_expert(const std::string & name) {
+    if (layer_of(name) < 1) return false;
+    const auto part = name.substr(name.rfind('.') + 1);
+    return part == "up" || part == "gate" || part == "down";
+}
 
 const Layout asr_layout{"zonos3-small-asr", 1, remedy, [](const ModelFile & m) { return weights(m, false); }};
 const Layout tts_layout{"zonos3-small-tts", 1, remedy, [](const ModelFile & m) { return weights(m, true); }};

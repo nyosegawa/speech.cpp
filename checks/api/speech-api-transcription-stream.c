@@ -221,6 +221,9 @@ static int stream_chunk(const speech_model_info * info, const StreamAsked * aske
     return (int) (values[0] * values[1] * values[2] * 1000 / speech_model_info_sample_rate(info));
 }
 
+/** Whether two transcriptions pushed in turn, with a request of the same audio between their pushes, each give the request's result. */
+static int check_two_at_once(speech_model * model, const float * samples, size_t n, int rate, const StreamAsked * asked, const char * want);
+
 int check_transcription_stream(speech_model * model, const float * samples, size_t n, int rate, const char * name, StreamAsked asked) {
     speech_model_info * info = NULL;
     if (speech_model_get_info(model, &info) != SPEECH_OK) return fail("speech_model_get_info");
@@ -285,6 +288,8 @@ int check_transcription_stream(speech_model * model, const float * samples, size
         free(growth.pushed);
         free(growth.length);
     }
+    if (ok && !strcmp(speech_model_info_architecture(info), "zonos3-small-asr"))
+        ok = check_two_at_once(model, samples, n, rate, &requested, want);
     free(want);
     speech_model_info_free(info);
     return ok ? 0 : 1;

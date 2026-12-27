@@ -13,13 +13,13 @@ struct Transcript {
 };
 
 /** Transcribes one window of 44.1 kHz mono audio using the native engine's greedy text sampler. */
-Transcript transcribe(const ModelFile & m, ggml_backend_t backend, const std::vector<float> & pcm,
+Transcript transcribe(const ModelFile & m, Backbone & net, const std::vector<float> & pcm,
                       const std::string & instruction, const std::string & earlier, bool speakers, bool pauses, const std::function<bool()> & stopped = {});
 
 /** A live recognition retains one decoder and encodes each new audio chunk independently. */
 class StreamingASR {
 public:
-    StreamingASR(const ModelFile & m, ggml_backend_t backend, const std::string & instructions,
+    StreamingASR(const ModelFile & m, Backbone & net, const std::string & instructions,
                  const std::string & earlier, int chunk_ms);
     /** Feeds complete chunks while retaining enough samples for the last one. */
     void push(const float * samples, size_t count, const std::function<bool()> & stopped = {});
@@ -33,7 +33,7 @@ private:
     LiveTranscript program_;
     Input input_;
     Ids prefix_, choices_;
-    Backbone net_;
+    Backbone & net_;
     size_t chunk_;
     std::vector<float> pending_;
     std::string transcript_;

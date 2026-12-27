@@ -69,7 +69,7 @@ Codes Sampler::sample(const std::vector<float> & logits, const Controls & ctl) {
     return row;
 }
 
-Speech speak(const ModelFile & m, ggml_backend_t backend, const std::string & words, const std::string & instructions,
+Speech speak(const ModelFile & m, Backbone & net, const std::string & words, const std::string & instructions,
              const std::vector<Voice> & voices, bool pauses, int limit, Sampling settings, uint64_t seed, AudioStream::Sink sink,
              const std::function<bool()> & stopped) {
     Text text(m);
@@ -82,13 +82,13 @@ Speech speak(const ModelFile & m, ggml_backend_t backend, const std::string & wo
     size_t capacity = left + 10 * plan.turns.size() - 1;
     for (const auto & ids : plan.turns) capacity += ids.size();
     if (capacity > 16384) throw Error(Fault::OutOfRange, "shorten the ZONOS3-Small prompt and output to 16384 rows", "text");
-    Backbone net(m, backend, (int) capacity);
+    net.start((int) capacity);
     std::vector<float> context;
     for (auto i : plan.order) {
-        auto projected = Input(m, backend).compress(Use::Voice, voices[i].latents);
+        auto projected = Input(m, net.backend()).compress(Use::Voice, voices[i].latents);
         context.insert(context.end(), projected.begin(), projected.end());
     }
-    AudioStream audio(m, backend, std::move(sink));
+    AudioStream audio(m, net.backend(), std::move(sink));
     bool limited = false;
     for (size_t i = 0; i < plan.turns.size(); ++i) {
         if (stopped()) return {true, false};

@@ -1,5 +1,5 @@
 // Compares the dense first layer and independent attention and routing stages with Zyphra's reference.
-// Usage: zonos3-small-mixers-check DUMP [cpu|gpu|DEVICE]
+// Usage: zonos3-small-mixers-check DUMP [cpu|gpu|DEVICE] [split]
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -9,7 +9,10 @@
 #include "backend.h"
 #include "compare.h"
 #include "delta-net.h"
+#include "error.h"
+#include "expert-placement.h"
 #include "npy.h"
+#include "zonos3-small/layout.h"
 #include "zonos3-small/mixers.h"
 
 namespace {
@@ -36,16 +39,39 @@ std::vector<TensorSpec> weights(const ModelFile & m) {
 int main(int argc, char ** argv) {
     try {
         const auto args = utf8_args(argc, argv);
-        if (args.size() < 2 || args.size() > 3) {
-            std::fprintf(stderr, "usage: zonos3-small-mixers-check DUMP [cpu|gpu|DEVICE]\n");
+        if (args.size() < 2 || args.size() > 4 || (args.size() == 4 && args[3] != "split")) {
+            std::fprintf(stderr, "usage: zonos3-small-mixers-check DUMP [cpu|gpu|DEVICE] [split]\n");
             return 2;
         }
         const auto dir = std::filesystem::u8path(args[1]);
         const Layout layout = {"zonos3-small-mixers", 1, "run reference/zonos3-small/mixers.py again", weights};
-        std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend(init_backend(args.size() == 3 ? args[2] : "cpu"), ggml_backend_free);
+        std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend(init_backend(args.size() >= 3 ? args[2] : "cpu"), ggml_backend_free);
         const bool cpu = is_cpu_backend(backend.get());
         const auto path = (dir / "mixers.gguf").u8string();
-        const ModelFile m = cpu ? ModelFile(path, layout, ModelFile::MappedCpu{}) : ModelFile(path, backend.get(), layout);
+        const bool split = args.size() == 4;
+        const ModelFile file(path, layout);
+        const auto all = [](const std::string &) { return true; };
+        const uint64_t rest = file.weight_bytes() - 3ull * 640 * 64 * 256 * sizeof(float);
+        ExpertPlacement placement(file, 4, 0, backend.get(), 2, "mixers", all, zonos3::is_expert, split ? rest : UINT64_MAX);
+        if (split) {
+            if (!placement.cpu() || placement.held() != 1) throw std::runtime_error("only layer 1 should need CPU experts");
+            try {
+                placement.allow(false);
+                throw std::runtime_error("accepted a GPU-only request with CPU experts");
+            } catch (const Error & e) {
+                if (e.fault() != Fault::OutOfRange || e.input() != "experts_on_cpu") throw;
+            }
+        }
+        placement.allow(true);
+        const ModelFile m(path, layout, ModelFile::MappedCpu{[&](const std::string & name) {
+            return !cpu && placement.place(name, backend.get()) == backend.get() ? backend.get() : nullptr;
+        }});
+        std::unique_ptr<ggml_backend_sched, decltype(&ggml_backend_sched_free)> sched(nullptr, ggml_backend_sched_free);
+        if (split) {
+            ggml_backend_t backends[] = {backend.get(), placement.cpu()};
+            sched.reset(ggml_backend_sched_new(backends, nullptr, 2, 32768, false, false));
+            if (!sched) throw std::runtime_error("cannot schedule mixer graph");
+        }
         auto read = [&](std::string name) { return read_npy((dir / (name + ".npy")).u8string()); };
         auto input = read("input").f32, hidden = read("normalized").f32;
         const auto expected = read("experts").i32;
@@ -87,7 +113,8 @@ int main(int argc, char ** argv) {
                 std::unique_ptr<ggml_gallocr, decltype(&ggml_gallocr_free)> alloc(
                     ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend.get())), ggml_gallocr_free);
                 if (!alloc) throw std::runtime_error("cannot allocate mixer graph");
-                g.compute(backend.get(), alloc.get());
+                if (sched) g.compute(sched.get());
+                else g.compute(backend.get(), alloc.get());
                 for (const auto & [name, tensor] : outputs) {
                     auto piece = Graph::read(tensor);
                     got[name].insert(got[name].end(), piece.begin(), piece.end());

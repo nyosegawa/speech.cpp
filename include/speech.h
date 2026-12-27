@@ -413,7 +413,7 @@ typedef enum speech_option {
     /**
      * "experts_on_cpu", a boolean: whether a synthesis, a recognition or a conversation may compute on the CPU the
      * experts of the layers that the GPU of a mixture-of-experts model does not hold (Drama 3, Nemotron 3.5 Transcribe,
-     * Haru-122B-A10B-Preview). Such a model loaded on a GPU keeps there the experts of as many layers as its free
+     * Haru-122B-A10B-Preview, ZONOS3-Small). A GPU keeps the experts of as many layers as its free
      * memory holds beside the rest of the model and every request's caches, and the CPU's memory holds the others,
      * which the CPU computes with the load's threads; the model's information then reports those threads
      * (speech_model_info_threads()). True by default; false refuses a request to a model that holds some of its experts

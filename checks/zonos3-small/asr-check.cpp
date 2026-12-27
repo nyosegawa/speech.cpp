@@ -20,7 +20,8 @@ int main(int argc, char ** argv) {
         const ModelFile model(args[1], zonos3::asr_layout, ModelFile::MappedCpu{});
         const auto pcm = read_npy(args[2]);
         if (pcm.shape.size() != 1 || pcm.f32.empty()) throw std::runtime_error("expected mono float32 PCM at 44100 Hz");
-        const auto result = zonos3::transcribe(model, backend.get(), pcm.f32, args.size() == 5 ? args[4] : "", "", false, false);
+        zonos3::Backbone net(model, backend.get(), nullptr, zonos3::Head::Text);
+        const auto result = zonos3::transcribe(model, net, pcm.f32, args.size() == 5 ? args[4] : "", "", false, false);
         std::printf("%zu tokens, %s\n%s\n", result.tokens.size(), result.limited ? "length limit" : "end of text", result.text.c_str());
         return result.limited || result.text != args[3] ? 1 : 0;
     } catch (const std::exception & e) {

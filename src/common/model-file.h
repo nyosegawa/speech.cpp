@@ -71,8 +71,13 @@ public:
      * where it gives null: a model whose weights a GPU holds in part and the CPU's memory in the rest.
      */
     ModelFile(const std::string & path, const Layout & layout, const std::function<ggml_backend_t(const std::string & name)> & place);
-    struct MappedCpu {};
-    /** Maps the checked file as read-only CPU tensors. The file must stay unchanged while the model is open. */
+    struct MappedCpu {
+        /** Limits device allocations when they compete with mapped weights for physical memory. */
+        static uint64_t memory_limit();
+        /** Uploads selected tensors to a device. A null backend leaves the tensor in the CPU mapping. */
+        std::function<ggml_backend_t(const std::string &)> upload;
+    };
+    /** Maps the checked file and uploads only the selected tensors. The file must stay unchanged while the model is open. */
     ModelFile(const std::string & path, const Layout & layout, MappedCpu);
     /** Opens and checks the file as above and loads no tensor, for a reader of its metadata alone. */
     ModelFile(const std::string & path, const Layout & layout);

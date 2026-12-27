@@ -27,7 +27,7 @@ int greedy(const Ids & choices, const std::vector<float> & logits) {
 
 }  // namespace
 
-Transcript transcribe(const ModelFile & m, ggml_backend_t backend, const std::vector<float> & pcm,
+Transcript transcribe(const ModelFile & m, Backbone & net, const std::vector<float> & pcm,
                       const std::string & instruction, const std::string & earlier, bool speakers, bool pauses, const std::function<bool()> & stopped) {
     Text text(m);
     const int frames = (int) ((pcm.size() + 2939) / 2940);
@@ -35,8 +35,8 @@ Transcript transcribe(const ModelFile & m, ggml_backend_t backend, const std::ve
     const auto ids = text.recognition(frames, instruction, earlier, speakers, pauses, false, &shortened);
     if (shortened) throw Error(Fault::OutOfRange, "shorten prompt to fit beside the transcription instructions", "prompt");
     const int budget = 64 + (int) (12 * pcm.size() / 44100);
-    Backbone net(m, backend, (int) ids.size() + budget);
-    Input input(m, backend);
+    net.start((int) ids.size() + budget);
+    Input input(m, net.backend());
     const auto features = input.compress(Use::Transcription, input.encode(pcm));
     const auto choices = choices_for(text, Mask::Transcript);
     auto logits = net.prompt(ids, features, Head::Text);
@@ -55,10 +55,11 @@ Transcript transcribe(const ModelFile & m, ggml_backend_t backend, const std::ve
     return out;
 }
 
-StreamingASR::StreamingASR(const ModelFile & m, ggml_backend_t backend, const std::string & instructions,
+StreamingASR::StreamingASR(const ModelFile & m, Backbone & net, const std::string & instructions,
                            const std::string & earlier, int chunk_ms)
-    : text_(m), program_(m, text_), input_(m, backend), prefix_(text_.recognition(0, instructions, earlier, false, false, true)),
-      choices_(choices_for(text_, Mask::Stream)), net_(m, backend, 16384), chunk_((44100LL * chunk_ms + 500) / 1000) {
+    : text_(m), program_(m, text_), input_(m, net.backend()), prefix_(text_.recognition(0, instructions, earlier, false, false, true)),
+      choices_(choices_for(text_, Mask::Stream)), net_(net), chunk_((44100LL * chunk_ms + 500) / 1000) {
+    net_.start(16384);
     if (chunk_ms < 500 || chunk_ms > 10000)
         throw Error(Fault::OutOfRange, "give a ZONOS3-Small chunk of 500 to 10000 ms", "chunk_size_ms");
 }

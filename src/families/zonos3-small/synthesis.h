@@ -40,7 +40,7 @@ struct Speech {
 };
 
 /** Generates speech for all turns, passing completed audio to the sink. */
-Speech speak(const ModelFile & m, ggml_backend_t backend, const std::string & words, const std::string & instructions,
+Speech speak(const ModelFile & m, Backbone & net, const std::string & words, const std::string & instructions,
              const std::vector<Voice> & voices, bool pauses, int limit, Sampling settings, uint64_t seed, AudioStream::Sink sink,
              const std::function<bool()> & stopped);
 

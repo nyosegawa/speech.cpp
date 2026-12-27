@@ -5,6 +5,7 @@
 
 #include "backend.h"
 #include "error.h"
+#include "expert-placement.h"
 #include "utf8.h"
 #include "wav.h"
 #include "zonos3-small/codec.h"
@@ -16,8 +17,8 @@ namespace {
 
 class ZonosStream : public TranscriptionStream {
 public:
-    ZonosStream(const ModelFile & m, ggml_backend_t backend, const RequestValues & options)
-        : stream_(m, backend, options.string(SPEECH_OPT_INSTRUCTIONS), options.string(SPEECH_OPT_PROMPT),
+    ZonosStream(const ModelFile & m, std::shared_ptr<zonos3::Backbone> net, const RequestValues & options)
+        : net_(std::move(net)), stream_(m, *net_, options.string(SPEECH_OPT_INSTRUCTIONS), options.string(SPEECH_OPT_PROMPT),
                   options.has(SPEECH_OPT_CHUNK_SIZE_MS) ? (int) options.integer(SPEECH_OPT_CHUNK_SIZE_MS) : 2000) {}
 
     void push(const float * samples, size_t n) override { stream_.push(samples, n); }
@@ -40,22 +41,33 @@ public:
     }
 
 private:
+    std::shared_ptr<zonos3::Backbone> net_;
     zonos3::StreamingASR stream_;
     Recognized result_;
 };
 
 class ZonosEngine : public Engine {
 public:
-    ZonosEngine(const std::string & path, const Layout & layout, ggml_backend_t backend, bool synthesis)
-        : m_(path, layout, ModelFile::MappedCpu{}), backend_(backend), synthesis_(synthesis) {}
+    ZonosEngine(const std::string & path, const Layout & layout, ggml_backend_t backend, int threads, bool synthesis)
+        : placement_(ModelFile(path, layout), zonos3::layers, zonos3::working_bytes, backend, threads,
+                     "ZONOS3-Small", [](const std::string &) { return true; }, zonos3::is_expert,
+                     is_cpu_backend(backend) ? UINT64_MAX : ModelFile::MappedCpu::memory_limit()),
+          m_(path, layout, ModelFile::MappedCpu{[&](const std::string & name) {
+              return !is_cpu_backend(backend) && placement_.place(name, backend) == backend ? backend : nullptr;
+          }}), head_(synthesis ? zonos3::Head::Audio : zonos3::Head::Text),
+          net_(std::make_shared<zonos3::Backbone>(m_, backend, placement_.cpu(), head_)) {}
+
+    bool computes_on_cpu() const override { return placement_.cpu() != nullptr; }
 
     std::unique_ptr<TranscriptionStream> start_transcription(const RequestValues & values) override {
-        return std::make_unique<ZonosStream>(m_, backend_, values);
+        placement_.allow(values.boolean(SPEECH_OPT_EXPERTS_ON_CPU));
+        return std::make_unique<ZonosStream>(m_, sequence(), values);
     }
 
     Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run) override {
-        if (values.has(SPEECH_OPT_CHUNK_SIZE_MS)) return ZonosStream(m_, backend_, values).transcribe(samples, run);
-        const auto result = zonos3::transcribe(m_, backend_, samples, values.string(SPEECH_OPT_INSTRUCTIONS),
+        placement_.allow(values.boolean(SPEECH_OPT_EXPERTS_ON_CPU));
+        if (values.has(SPEECH_OPT_CHUNK_SIZE_MS)) return ZonosStream(m_, sequence(), values).transcribe(samples, run);
+        const auto result = zonos3::transcribe(m_, *sequence(), samples, values.string(SPEECH_OPT_INSTRUCTIONS),
                                                values.string(SPEECH_OPT_PROMPT), false, false, [&] { return run.stopped(); });
         if (run.stopped()) return {};
         Recognized out;
@@ -66,12 +78,13 @@ public:
     }
 
     speech_stop speak(const std::string & text, const std::vector<float> &, const RequestValues & values, Run & run) override {
+        placement_.allow(values.boolean(SPEECH_OPT_EXPERTS_ON_CPU));
         const zonos3::Sampling settings{(float) values.number(SPEECH_OPT_TEMPERATURE), (int) values.integer(SPEECH_OPT_TOP_K),
                                         (float) values.number(SPEECH_OPT_TOP_P), (float) values.number(SPEECH_OPT_REPETITION_PENALTY)};
         const bool capped = values.has(SPEECH_OPT_MAX_SECONDS);
         const int limit = capped ? (int) std::floor(15 * values.number(SPEECH_OPT_MAX_SECONDS)) : 0;
         if (capped && limit < 1) throw Error(Fault::OutOfRange, "give max_seconds of at least one 15 Hz frame", "max_seconds");
-        auto speech = zonos3::speak(m_, backend_, text, values.string(SPEECH_OPT_INSTRUCTIONS), voices_.at(values.string(SPEECH_OPT_VOICE)),
+        auto speech = zonos3::speak(m_, *net_, text, values.string(SPEECH_OPT_INSTRUCTIONS), voices_.at(values.string(SPEECH_OPT_VOICE)),
                                      false, limit, settings, values.integer(SPEECH_OPT_SEED),
                                      [&](const float * data, size_t n) { return run.audio(data, n); }, [&] { return run.stopped(); });
         if (speech.cancelled) return SPEECH_STOP_CANCELLED;
@@ -79,26 +92,32 @@ public:
     }
 
     std::string add_voice(const std::string & name, const std::string & path) override {
-        voices_.emplace(name, zonos3::read_voices(m_, backend_, path, starts_with_riff(path)));
+        voices_.emplace(name, zonos3::read_voices(m_, net_->backend(), path, starts_with_riff(path)));
         return "";
     }
 
     void warm_up() override {
-        zonos3::Backbone net(m_, backend_, 1);
-        net.run({{m_.size("text.system")}}, {}, synthesis_ ? zonos3::Head::Audio : zonos3::Head::Text);
+        const auto net = sequence();
+        net->start(1);
+        net->run({{m_.size("text.system")}}, {}, head_);
     }
 
 private:
+    // Calls on a model are serialized, but a live stream can keep its states between two other requests.
+    std::shared_ptr<zonos3::Backbone> sequence() const {
+        if (net_.use_count() == 1) return net_;
+        return std::make_shared<zonos3::Backbone>(m_, net_->backend(), placement_.cpu(), head_);
+    }
+
+    ExpertPlacement placement_;
     ModelFile m_;
-    ggml_backend_t backend_;
-    bool synthesis_;
+    zonos3::Head head_;
+    std::shared_ptr<zonos3::Backbone> net_;
     std::map<std::string, std::vector<zonos3::Voice>> voices_{{"none", {}}};
 };
 
-std::unique_ptr<Engine> load(const std::string & path, ggml_backend_t backend, bool tts) {
-    if (!is_cpu_backend(backend))
-        throw Error(Fault::Unsupported, "ZONOS3-Small uses memory-mapped CPU weights; select the CPU device", "device");
-    return std::make_unique<ZonosEngine>(path, tts ? zonos3::tts_layout : zonos3::asr_layout, backend, tts);
+std::unique_ptr<Engine> load(const std::string & path, ggml_backend_t backend, int threads, bool tts) {
+    return std::make_unique<ZonosEngine>(path, tts ? zonos3::tts_layout : zonos3::asr_layout, backend, threads, tts);
 }
 
 }  // namespace
@@ -109,6 +128,7 @@ FamilyInfo describe_zonos3_asr(const std::shared_ptr<const ModelFile> &) {
         {SPEECH_OPT_LANGUAGE, false, false, std::string("auto")},
         {SPEECH_OPT_PROMPT, false, true, std::string()},
         {SPEECH_OPT_INSTRUCTIONS, false, true, std::string()},
+        {SPEECH_OPT_EXPERTS_ON_CPU, false, true, true},
         {SPEECH_OPT_CHUNK_SIZE_MS, false, true, std::nullopt, 500, 10000},
     };
     return info;
@@ -132,12 +152,13 @@ FamilyInfo describe_zonos3_tts(const std::shared_ptr<const ModelFile> & m) {
         {SPEECH_OPT_TEMPERATURE, false, true, (double) m->f32("lm.temperature"), 0, FLT_MAX},
         {SPEECH_OPT_REPETITION_PENALTY, false, true, (double) m->f32("lm.penalty"), 0, FLT_MAX, true},
         {SPEECH_OPT_INSTRUCTIONS, false, true, std::string()},
+        {SPEECH_OPT_EXPERTS_ON_CPU, false, true, true},
     };
     return info;
 }
 
-std::unique_ptr<Engine> load_zonos3_asr(const std::string & path, ggml_backend_t backend, int) { return load(path, backend, false); }
-std::unique_ptr<Engine> load_zonos3_tts(const std::string & path, ggml_backend_t backend, int) { return load(path, backend, true); }
+std::unique_ptr<Engine> load_zonos3_asr(const std::string & path, ggml_backend_t backend, int threads) { return load(path, backend, threads, false); }
+std::unique_ptr<Engine> load_zonos3_tts(const std::string & path, ggml_backend_t backend, int threads) { return load(path, backend, threads, true); }
 
 void make_zonos3_voice(const std::string & path, const VoiceRecipe & recipe, const std::string & output, ggml_backend_t backend) {
     if (!recipe.embedding.empty() || !recipe.normalize || recipe.lufs)
