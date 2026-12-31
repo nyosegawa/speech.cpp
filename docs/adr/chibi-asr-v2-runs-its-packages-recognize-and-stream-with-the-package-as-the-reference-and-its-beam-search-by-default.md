@@ -40,10 +40,13 @@ no limit on the length of the audio, and attention over a whole recording takes 
   sentences, 241 s each, in F32 on Metal, chunks of 60 s gave a CER of 5.55% greedily and 5.66% with a beam of 8 at a
   peak of 0.40 GiB, of 20 s 5.85% and 5.87%, of 30 s 5.52% and 5.71%, and of 120 s 5.92% and 6.08%. A stream is not cut:
   its context is bounded.
-- **A file of a K-quant holds the decoder's and the joiner's matrices in that type too**, unlike Kanaria's. In Q8_0 they
-  took the share of 288 texts of synthesized speech that a file writes as F32 does from 265 to 273 in Q6_K, for 0.6 MB,
-  and from 247 to 273 in Q5_K, for 1.0 MB, and in no type did they cut a text short. Over a quarter of the weights are in
-  rows no K-quant holds and stay Q8_0 already; with the decoder's and the joiner's, Q8_0 would hold most of a Q4_K file.
+- **A file of Q6_K or Q5_K holds the decoder's and the joiner's matrices in Q8_0**, 2.8 MB of it, as Kanaria's do. Of 288
+  texts of synthesized speech on Metal, a Q6_K file then writes 273 as F32 does rather than 265, for 0.6 MB more, and a
+  Q5_K file 273 rather than 247, for 1.0 MB more.
+- **A Q4_K file holds them in Q4_K.** Over a quarter of the weights are in rows no K-quant holds and stay Q8_0 already.
+  With these matrices too, Q8_0 would hold most of the file's bytes, and `speech quantize` writes no file that is mostly
+  of a type its name does not give. Q5_K is close to that bound, 10.1 MB against 10.0 MB in Q8_0, so that the encoder's
+  projection for the joiner stays in the file's type: with it in Q8_0, a Q5_K file would be refused as well.
 
 The alternatives were turned down:
 

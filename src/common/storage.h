@@ -92,6 +92,12 @@ Storage float32_storage();
 Storage quantized_storage(std::vector<Since> since);
 
 /**
+ * `matrix`, a quantized_storage(), but in Q8_0 in a file of each K-quant of `files`, and in F16 where its rows are not whole
+ * blocks of 32 values: for the few matrices of a family whose rounding in the K-quant costs more than their size saves.
+ */
+Storage q8_0_in(Storage matrix, const std::vector<ggml_type> & files);
+
+/**
  * Float32 in an F32 file and float16 in a file of every other weight type, which every reader of the family takes: a
  * weight that an operation reads in F16 or F32 alone, such as a convolution's kernel through ggml_im2col(), or one a
  * family keeps out of quantization.

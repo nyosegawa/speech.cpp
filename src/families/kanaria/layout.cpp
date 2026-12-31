@@ -29,16 +29,7 @@ const Storage kF32 = float32_storage();
  * In Q4_K they dropped the end of the texts of the reference recordings of 6, 10 and 25 s, greedily and by beam search;
  * in Q8_0 they leave every word of each (Apple M5, 2026-12-11).
  */
-Storage transducer_storage() {
-    Storage storage = kMatrix;
-    for (Storage::Choice & choice : storage.choices) {
-        if (choice.file == GGML_TYPE_Q6_K || choice.file == GGML_TYPE_Q5_K || choice.file == GGML_TYPE_Q4_K) {
-            choice.types = {GGML_TYPE_Q8_0, GGML_TYPE_F16};
-        }
-    }
-    return storage;
-}
-const Storage kTransducer = transducer_storage();
+const Storage kTransducer = q8_0_in(kMatrix, {GGML_TYPE_Q6_K, GGML_TYPE_Q5_K, GGML_TYPE_Q4_K});
 
 /** The ConvNeXt block's depthwise convolution of 7 by 7. */
 constexpr int64_t kConvNextWidth = 7;

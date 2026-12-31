@@ -24,6 +24,13 @@ const Storage kMatrix = quantized_storage({{GGML_TYPE_F32, "0.21.0"},
                                            {GGML_TYPE_Q4_K, "0.21.0"}});
 const Storage kF32 = float32_storage();
 
+/**
+ * The stateless decoder's and the joiner's matrices, 2.8 MB of a file in Q8_0: as kMatrix, but in Q8_0 in a file of Q6_K or
+ * Q5_K, which then writes more texts as F32 does. A file whose bytes are mostly Q8_0 is not one of a K-quant, and
+ * speech_quantize() refuses to write it: a Q4_K file with these in Q8_0, and a Q5_K one with enc.proj in it as well.
+ */
+const Storage kTransducer = q8_0_in(kMatrix, {GGML_TYPE_Q6_K, GGML_TYPE_Q5_K});
+
 /** The ConvNeXt block's depthwise convolution of 7 by 7. */
 constexpr int64_t kConvNextWidth = 7;
 
@@ -126,11 +133,11 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                                  {"out.downsample", {2}, kF32},
                                  {"enc.proj.weight", {width, joint}, kMatrix},
                                  {"enc.proj.bias", {joint}, kF32},
-                                 {"dec.embd", {joint, vocab}, kMatrix},
+                                 {"dec.embd", {joint, vocab}, kTransducer},
                                  {"dec.conv.weight", {(int64_t) context.size(), joint / groups, joint}, kF32},
-                                 {"dec.proj.weight", {joint, joint}, kMatrix},
+                                 {"dec.proj.weight", {joint, joint}, kTransducer},
                                  {"dec.proj.bias", {joint}, kF32},
-                                 {"joint.out.weight", {joint, vocab}, kMatrix},
+                                 {"joint.out.weight", {joint, vocab}, kTransducer},
                                  {"joint.out.bias", {vocab}, kF32}};
     for (int s = 0; s < stacks; s++) {
         const std::string k = "stk." + std::to_string(s) + ".", first = k + "blk.0.";

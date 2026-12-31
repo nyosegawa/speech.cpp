@@ -124,7 +124,8 @@ streamed:
 ## Weight types
 
 The model comes in five types; `NAME:TYPE` fetches one (`speech asr chibi-asr-v2:f16`). In the Q6_K, Q5_K and Q4_K files,
-over a quarter of the weights stay Q8_0, in matrices whose rows a K-quant cannot hold.
+over a quarter of the weights stay Q8_0, in matrices whose rows a K-quant cannot hold. Q6_K and Q5_K also keep the
+decoding's matrices in Q8_0, a tenth of the weights, which makes their texts closer to F32's.
 
 The table compares each type's texts with the F32 weights' on 72 clips of synthesized speech, each recognized whole and
 streamed, greedily and with a beam of 8, on Metal: the share of the 288 texts that are the same, and the characters that
@@ -133,11 +134,11 @@ seconds of audio over the seconds they took, whole and with the default beam sea
 
 | Model | Type | File | Same texts as F32 | Characters that differ | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|---|
-| `chibi-asr-v2` | F16 | 51.4 MB | 288 of 288 | 0% | 322 MiB | - | 235 / - |
-| `chibi-asr-v2` | Q8_0 | 28.8 MB | 280 of 288 | 0.09% | 297 MiB | - | 250 / - |
-| `chibi-asr-v2` | Q6_K | 24.7 MB | 265 of 288 | 0.34% | 292 MiB | - | 222 / - |
-| `chibi-asr-v2` | Q5_K | 22.4 MB | 247 of 288 | 0.71% | 289 MiB | - | 239 / - |
-| `chibi-asr-v2` | Q4_K | 20.2 MB | 226 of 288 | 0.94% | 288 MiB | - | 255 / - |
+| `chibi-asr-v2` | F16 | 51.4 MB | 288 of 288 | 0% | 326 MiB | - | 235 / - |
+| `chibi-asr-v2` | Q8_0 | 28.8 MB | 280 of 288 | 0.09% | 300 MiB | - | 250 / - |
+| `chibi-asr-v2` | Q6_K | 25.3 MB | 273 of 288 | 0.24% | 297 MiB | - | 222 / - |
+| `chibi-asr-v2` | Q5_K | 23.3 MB | 273 of 288 | 0.25% | 295 MiB | - | 239 / - |
+| `chibi-asr-v2` | Q4_K | 20.2 MB | 226 of 288 | 0.94% | 293 MiB | - | 255 / - |
 
 ## Speed
 

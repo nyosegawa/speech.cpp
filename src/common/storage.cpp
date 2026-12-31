@@ -74,6 +74,13 @@ Storage quantized_storage(std::vector<Since> since) {
     return {std::move(choices), std::move(since)};
 }
 
+Storage q8_0_in(Storage matrix, const std::vector<ggml_type> & files) {
+    for (Storage::Choice & choice : matrix.choices) {
+        if (std::find(files.begin(), files.end(), choice.file) != files.end()) choice.types = {GGML_TYPE_Q8_0, GGML_TYPE_F16};
+    }
+    return matrix;
+}
+
 Storage half_storage() {
     std::vector<Storage::Choice> choices;
     for (const WeightType & w : weight_types()) choices.push_back({w.type, {w.type == GGML_TYPE_F32 ? GGML_TYPE_F32 : GGML_TYPE_F16}});
