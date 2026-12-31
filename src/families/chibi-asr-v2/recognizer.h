@@ -9,6 +9,7 @@
 
 #include "encoder.h"
 #include "energy-split.h"
+#include "fillers.h"
 #include "frontend.h"
 #include "model-file.h"
 #include "search.h"
@@ -38,7 +39,7 @@ struct Request {
     int beam = 1;
     /** The words to prefer, or null. */
     std::shared_ptr<const Words> words;
-    /** Whether the text keeps the fillers the model writes. */
+    /** Whether the text keeps its fillers (ShownTokens). */
     bool fillers = true;
     DecodeOn on = DecodeOn::Device;
 };
@@ -69,7 +70,8 @@ public:
 
     /**
      * The encoder's output for `samples`, a whole utterance mono at sample_rate(), and the zeros the package's recognize()
-     * adds after it, decoder.tail_frames frames of them, [T, joint width] row-major.
+     * adds after it, decoder.tail_frames frames of them, [T, joint width] row-major. The encoder also reads
+     * decoder.padding_frames frames of silence after those as the padding of a training batch, which T leaves out.
      */
     std::vector<float> encode(const std::vector<float> & samples);
 
@@ -86,7 +88,7 @@ public:
     /** The words of `keywords` as the vocabulary writes them, each token worth `score`. */
     std::shared_ptr<const Words> words(const std::vector<std::string> & keywords, double score) const;
 
-    /** The text of tokens `ids`, without the fillers unless `fillers` keeps them. */
+    /** The text of tokens `ids`, without its fillers unless `fillers` keeps them. */
     std::string text(const std::vector<int32_t> & ids, bool fillers) const;
 
     /**
@@ -103,6 +105,8 @@ public:
 
     int sample_rate() const { return frontend_.sample_rate(); }
     int tail_frames() const { return tail_; }
+    const std::vector<std::string> & tokens() const { return tokens_; }
+    const Fillers & fillers() const { return fillers_; }
     const ModelFile & model() const { return model_; }
     const Frontend & frontend() const { return frontend_; }
     const Encoder & encoder() const { return encoder_; }
@@ -118,9 +122,8 @@ private:
     EnergySplitter splitter_;
     std::vector<Width> widths_;
     std::vector<std::string> tokens_;
-    /** Whether each token is a filler. */
-    std::vector<bool> filler_;
-    int tail_, frame_ms_;
+    Fillers fillers_;
+    int tail_, padding_, frame_ms_;
     ggml_gallocr_t allocr_;
 };
 
@@ -142,7 +145,10 @@ public:
     /** Ends the audio and computes the rest. No audio at all is refused naming "audio". */
     void end();
 
-    /** The text that no audio to come changes, which only grows (Search::settled()). */
+    /**
+     * The text that no audio to come changes, which only grows: what every hypothesis of the search shows (ShownTokens),
+     * whichever goes on.
+     */
     const std::string & settled() const { return settled_; }
 
     /** The recognition of the audio computed so far, by the best hypothesis. */
@@ -150,14 +156,18 @@ public:
 
 private:
     bool take(const std::vector<float> & rows);
+    /** Moves settled() on to what the hypotheses now share. */
+    void settle();
 
     Recognizer & recognizer_;
     bool fillers_;
+    ShownTokens shown_;
     Reached reached_;
     StreamEncoder encoder_;
     Search search_;
-    size_t samples_ = 0, chunks_ = 0, settled_tokens_ = 0;
-    std::string settled_;
+    size_t samples_ = 0, chunks_ = 0;
+    /** The text of the search's settled tokens, and settled(). */
+    std::string decided_, settled_;
 };
 
 }  // namespace chibi_asr_v2

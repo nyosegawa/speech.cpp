@@ -13,6 +13,11 @@ namespace {
 /** The frames on either side that the ConvNeXt block's 7 by 7 convolution sees. */
 constexpr int64_t kConvNextSide = 3;
 
+/** The frames that hold `frames` frames at a rate `factor` times lower, the last of them perhaps in part. */
+int64_t downsampled(int64_t frames, int64_t factor) {
+    return (frames + factor - 1) / factor;
+}
+
 /**
  * `x` after the frames `left` along the time axis `dim`, the last of which take the place of `left` for the next chunk;
  * `x` alone where `left` is null.
@@ -27,6 +32,7 @@ ggml_tensor * join(Graph & g, ggml_tensor * left, ggml_tensor * x, int dim) {
 
 /** `count` rows of `x` [width, rows] from the row `first`. */
 ggml_tensor * rows(ggml_context * ctx, ggml_tensor * x, int64_t first, int64_t count) {
+    if (count == x->ne[1]) return x;
     return ggml_view_2d(ctx, x, x->ne[0], count, x->nb[1], (size_t) first * x->nb[1]);
 }
 
@@ -103,7 +109,7 @@ int64_t Encoder::chunk_features() const {
 }
 
 int64_t Encoder::output_frames(int64_t frames) const {
-    return (zipformer::conv_frames(frames) + 1) / 2;
+    return downsampled(zipformer::conv_frames(frames), (int64_t) output_downsample_.size());
 }
 
 ggml_tensor * Encoder::swoosh(ggml_context * ctx, ggml_tensor * x, const std::vector<float> & c) {
@@ -167,12 +173,13 @@ ggml_tensor * Encoder::positions(Graph & g, int64_t first, int64_t last) const {
     return g.input(values, encoding_, last - first + 1);
 }
 
-ggml_tensor * Encoder::convolution(Graph & g, ggml_tensor * x, ggml_tensor * left, int kernel, const std::string & name) const {
+ggml_tensor * Encoder::convolution(Graph & g, ggml_tensor * x, int64_t heard, ggml_tensor * left, int kernel, const std::string & name) const {
     ggml_context * ctx = g.ctx();
     const int64_t d = x->ne[0], t = x->ne[1], side = kernel / 2;
     ggml_tensor * in = linear(ctx, x, name + "in");
     ggml_tensor * value = ggml_view_2d(ctx, in, d, t, in->nb[1], 0), * gate = ggml_view_2d(ctx, in, d, t, in->nb[1], (size_t) d * in->nb[0]);
     x = ggml_mul(ctx, value, ggml_sigmoid(ctx, gate));
+    if (heard < t) x = ggml_concat(ctx, rows(ctx, x, 0, heard), g.zeros(d, t - heard), 1);
     // Both convolutions run along the height axis, along which the CPU shares the work between its threads.
     const auto depthwise = [&](ggml_tensor * frames, const std::string & conv, int pad) {
         ggml_tensor * w = m_.tensor(name + conv + ".weight");
@@ -195,28 +202,29 @@ ggml_tensor * Encoder::convolution(Graph & g, ggml_tensor * x, ggml_tensor * lef
     return linear(ctx, swoosh(ctx, y, swoosh_r_), name + "out");
 }
 
-ggml_tensor * Encoder::layer(Graph & g, ggml_tensor * x, ggml_tensor * offsets, ggml_tensor * mask, const EncoderCache::Layer * left, const Stack & stack,
-                             float scale, const std::string & name) const {
+ggml_tensor * Encoder::layer(Graph & g, ggml_tensor * x, int64_t heard, ggml_tensor * offsets, ggml_tensor * mask, const EncoderCache::Layer * left,
+                             const Stack & stack, float scale, const std::string & name) const {
     ggml_context * ctx = g.ctx();
     const int64_t t = x->ne[1], heads = stack.heads;
     const auto past = [&](EncoderCache::Module module) { return left ? (*left)[module] : nullptr; };
     ggml_tensor * before = x;
 
-    // The weights [s, t, heads] over the s frames of the past and the chunk.
+    // The weights [s, t, heads] over the s frames of the past and the chunk. The padding is no source, which is what a
+    // score of -inf before the softmax makes of it in the package.
     ggml_tensor * qkp = linear(ctx, x, name + "attn_qkp");
-    ggml_tensor * k = join(g, past(EncoderCache::Key), ggml_cont(ctx, ggml_view_2d(ctx, qkp, heads * query_, t, qkp->nb[1], (size_t) (heads * query_) * qkp->nb[0])), 1);
+    ggml_tensor * k = join(g, past(EncoderCache::Key), ggml_cont(ctx, ggml_view_2d(ctx, qkp, heads * query_, heard, qkp->nb[1], (size_t) (heads * query_) * qkp->nb[0])), 1);
     const int64_t s = k->ne[1];
     ggml_tensor * scores = mul_mat(ctx, heads_of(ctx, k, 0, query_, heads), heads_of(ctx, qkp, 0, query_, heads));
     ggml_tensor * by_offset = mul_mat(ctx, heads_of(ctx, mul_mat(ctx, m_.tensor(name + "attn_pos.weight"), offsets), 0, pos_, heads),
                                       heads_of(ctx, qkp, 2 * heads * query_, pos_, heads));
-    // Its row t' holds the scores of the distances from -(s - 1) up: those of the s sources of the target t' start
-    // t - 1 - t' along, so that each row starts one earlier than the one before.
+    // Its row t' holds the scores of the distances from that of the first source to the last target up: those of the s
+    // sources of the target t' start t - 1 - t' along, so that each row starts one earlier than the one before.
     const size_t row = by_offset->nb[1] - (t > 1 ? by_offset->nb[0] : 0);
     ggml_tensor * shifted = ggml_view_3d(ctx, by_offset, s, t, heads, row, by_offset->nb[2], (size_t) (t - 1) * by_offset->nb[0]);
     ggml_tensor * weights = ggml_soft_max_ext(ctx, ggml_add(ctx, scores, shifted), mask, 1.0f, 0.0f);
 
     const auto attention = [&](ggml_tensor * y, EncoderCache::Module module, const std::string & n) {
-        ggml_tensor * v = join(g, past(module), linear(ctx, y, n + "_v"), 1);
+        ggml_tensor * v = join(g, past(module), linear(ctx, rows(ctx, y, 0, heard), n + "_v"), 1);
         v = ggml_view_3d(ctx, v, value_, heads, s, (size_t) value_ * v->nb[0], v->nb[1], 0);
         ggml_tensor * o = mul_mat(ctx, ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3)), weights);
         o = ggml_reshape_2d(ctx, ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3)), value_ * heads, t);
@@ -225,50 +233,51 @@ ggml_tensor * Encoder::layer(Graph & g, ggml_tensor * x, ggml_tensor * offsets, 
     const auto nonlinear_attention = [&](ggml_tensor * y) {
         ggml_tensor * in = linear(ctx, y, name + "nonlin_in");
         const int64_t w = in->ne[0] / 3;
-        const auto part = [&](int64_t i) { return ggml_view_2d(ctx, in, w, t, in->nb[1], (size_t) (i * w) * in->nb[0]); };
-        ggml_tensor * v = join(g, past(EncoderCache::Nonlin), ggml_mul(ctx, part(1), ggml_tanh(ctx, part(0))), 1);
+        const auto part = [&](int64_t i, int64_t frames) { return ggml_view_2d(ctx, in, w, frames, in->nb[1], (size_t) (i * w) * in->nb[0]); };
+        ggml_tensor * v = join(g, past(EncoderCache::Nonlin), ggml_mul(ctx, part(1, heard), ggml_tanh(ctx, part(0, heard))), 1);
         ggml_tensor * o = mul_mat(ctx, ggml_cont(ctx, ggml_transpose(ctx, v)), ggml_view_2d(ctx, weights, s, t, weights->nb[1], 0));
-        return linear(ctx, ggml_mul(ctx, o, part(2)), name + "nonlin_out");
+        return linear(ctx, ggml_mul(ctx, o, part(2, t)), name + "nonlin_out");
     };
 
     x = ggml_add(ctx, x, feed_forward(ctx, x, name + "ffn1"));
     x = ggml_add(ctx, x, nonlinear_attention(x));
     x = ggml_add(ctx, x, attention(x, EncoderCache::Value1, name + "attn1"));
-    x = ggml_add(ctx, x, convolution(g, x, past(EncoderCache::Conv1), stack.kernel, name + "conv1_"));
+    x = ggml_add(ctx, x, convolution(g, x, heard, past(EncoderCache::Conv1), stack.kernel, name + "conv1_"));
     x = ggml_add(ctx, x, feed_forward(ctx, x, name + "ffn2"));
     x = bypass(ctx, before, x, name + "bypass_mid");
     x = ggml_add(ctx, x, attention(x, EncoderCache::Value2, name + "attn2"));
-    x = ggml_add(ctx, x, convolution(g, x, past(EncoderCache::Conv2), stack.kernel, name + "conv2_"));
+    x = ggml_add(ctx, x, convolution(g, x, heard, past(EncoderCache::Conv2), stack.kernel, name + "conv2_"));
     x = ggml_add(ctx, x, feed_forward(ctx, x, name + "ffn3"));
     return bypass(ctx, before, bias_norm(ctx, x, name + "norm", scale), name + "bypass");
 }
 
-ggml_tensor * Encoder::stacks(Graph & g, ggml_tensor * x, const std::vector<ggml_tensor *> * masks, const EncoderCache * cache,
+ggml_tensor * Encoder::stacks(Graph & g, ggml_tensor * x, int64_t heard, const std::vector<ggml_tensor *> * masks, const EncoderCache * cache,
                               EncoderStages * stages) const {
     ggml_context * ctx = g.ctx();
     const int64_t t = x->ne[1];
-    if (stages) stages->embed = x;
+    if (stages) stages->embed = rows(ctx, x, 0, heard);
     for (size_t s = 0; s < stacks_.size(); s++) {
         const Stack & stack = stacks_[s];
         const std::string k = "stk." + std::to_string(s) + ".";
         ggml_tensor * in = zipformer::fit_width(ctx, x, stack.width);
         ggml_tensor * y = stack.factor > 1 ? zipformer::downsample(ctx, in, stack.downsample) : in;
-        const int64_t frames = y->ne[1], seen = (cache ? left_ / stack.factor : 0) + frames;
-        ggml_tensor * offsets = positions(g, 1 - seen, frames - 1);
+        // A frame of the stack's rate is the audio's when the first of those it holds is.
+        const int64_t frames = y->ne[1], stack_heard = downsampled(heard, stack.factor), past = cache ? left_ / stack.factor : 0;
+        ggml_tensor * offsets = positions(g, 1 - past - frames, stack_heard - 1);
         for (int l = 0; l < stack.layers; l++) {
-            y = layer(g, y, offsets, masks ? (*masks)[s] : nullptr, cache ? &cache->stacks[s][(size_t) l] : nullptr, stack, stack.scales[(size_t) l],
+            y = layer(g, y, stack_heard, offsets, masks ? (*masks)[s] : nullptr, cache ? &cache->stacks[s][(size_t) l] : nullptr, stack, stack.scales[(size_t) l],
                       k + "blk." + std::to_string(l) + ".");
         }
         x = stack.factor > 1 ? bypass(ctx, in, zipformer::upsample(ctx, y, stack.factor, t), k + "combiner") : y;
-        if (stages) stages->stacks.push_back(x);
+        if (stages) stages->stacks.push_back(rows(ctx, x, 0, heard));
     }
-    x = zipformer::downsample(ctx, x, output_downsample_);
+    x = rows(ctx, zipformer::downsample(ctx, x, output_downsample_), 0, downsampled(heard, (int64_t) output_downsample_.size()));
     if (stages) stages->out = x;
     return project(ctx, x);
 }
 
-ggml_tensor * Encoder::whole(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages) const {
-    return stacks(g, embed(g, g.input(features, mels_, frames), nullptr), nullptr, nullptr, stages);
+ggml_tensor * Encoder::whole(Graph & g, const std::vector<float> & features, int64_t frames, int64_t padding, EncoderStages * stages) const {
+    return stacks(g, embed(g, g.input(features, mels_, frames), nullptr), zipformer::conv_frames(frames - padding), nullptr, nullptr, stages);
 }
 
 Encoder::Chunk Encoder::chunk(Graph & g, const EncoderCache & cache, EncoderStages * stages) const {
@@ -281,7 +290,7 @@ Encoder::Chunk Encoder::chunk(Graph & g, const EncoderCache & cache, EncoderStag
         c.masks.push_back(same != stacks_.begin() + (ptrdiff_t) s ? c.masks[(size_t) (same - stacks_.begin())]
                                                                   : g.input(std::vector<float>((size_t) (seen * t)), seen, t));
     }
-    c.out = stacks(g, embed(g, c.features, cache.convnext), &c.masks, &cache, stages);
+    c.out = stacks(g, embed(g, c.features, cache.convnext), chunk_, &c.masks, &cache, stages);
     return c;
 }
 

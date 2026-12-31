@@ -133,6 +133,13 @@ void Search::settle() {
     }
 }
 
+std::vector<std::vector<int32_t>> Search::open() const {
+    if (greedy_) return {{}};
+    std::vector<std::vector<int32_t>> out;
+    for (const Hypothesis & h : hypotheses_) out.push_back(h.tokens.ids);
+    return out;
+}
+
 EmittedTokens Search::best() const {
     if (greedy_) return greedy_->tokens;
     const Hypothesis * best = nullptr;

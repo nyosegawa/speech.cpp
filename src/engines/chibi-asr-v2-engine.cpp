@@ -162,11 +162,10 @@ private:
  * input for it; timestamps, off by default; the decoding, the package's beam search by default or its greedy search, and
  * the beam's width, one the file has a blank penalty for; the keywords, which steer the decoding's own tokens, so that
  * timestamps go with them, and the score of each of their tokens, whose default is the width's; chunk_size_ms, without a
- * default, which streams a request where it is set; and the transcript mode, which keeps or drops the fillers the model
- * writes as tokens of their own. The decoding computes on the CPU by default whatever the weights' type: a step's
- * matrices are 256 wide, which the CPU multiplies in less time than a round trip to a GPU takes. On an Apple M5 with
- * Metal, the search of 43.8 s of audio in F32 took 70 ms greedily on the CPU and 127 ms on Metal, and 180 and 460 ms with
- * a beam of 8 (medians of 5 runs, 2026-12-31).
+ * default, which streams a request where it is set; and the transcript mode, which keeps or drops the fillers (ShownTokens).
+ * The decoding computes on the CPU by default whatever the weights' type: a step's matrices are 256 wide, which the CPU
+ * multiplies in less time than a round trip to a GPU takes. On an Apple M5 with Metal, the search of 43.8 s of audio in F32
+ * took 70 ms greedily on the CPU and 127 ms on Metal, and 180 and 460 ms with a beam of 8 (medians of 5 runs, 2026-12-31).
  */
 FamilyInfo describe_chibi_asr_v2(const std::shared_ptr<const ModelFile> & file) {
     FamilyInfo info;

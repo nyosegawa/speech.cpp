@@ -33,6 +33,10 @@ int64_t Frontend::frames(size_t samples) const {
     return samples < window_.size() ? 0 : (int64_t) (samples - window_.size()) / hop_ + 1;
 }
 
+void Frontend::append_silence(std::vector<float> & features, int64_t count) const {
+    for (int64_t f = 0; f < count; f++) features.insert(features.end(), silence_.begin(), silence_.end());
+}
+
 std::vector<float> Frontend::features(const std::vector<float> & samples) const {
     const int64_t count = frames(samples.size()), bins = n_fft_ / 2 + 1;
     std::vector<float> out((size_t) (count * mels_)), power((size_t) bins);

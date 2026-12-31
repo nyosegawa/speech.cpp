@@ -42,6 +42,9 @@ public:
     /** The tokens that no frame to come changes: those every hypothesis starts with. They only grow. */
     const EmittedTokens & settled() const { return greedy_ ? greedy_->tokens : settled_; }
 
+    /** What each hypothesis goes on with after the settled tokens; greedily all are settled. */
+    std::vector<std::vector<int32_t>> open() const;
+
     /** The tokens of the best hypothesis, the settled ones first. */
     EmittedTokens best() const;
 

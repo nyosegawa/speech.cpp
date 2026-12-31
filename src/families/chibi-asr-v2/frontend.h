@@ -26,8 +26,8 @@ public:
     /** The features of `samples`, mono at sample_rate(), [frames(samples.size()), mels] row-major. */
     std::vector<float> features(const std::vector<float> & samples) const;
 
-    /** The frame of digital silence, [mels]. */
-    const std::vector<float> & silence() const { return silence_; }
+    /** Puts `count` frames of digital silence after the frames of `features`. */
+    void append_silence(std::vector<float> & features, int64_t count) const;
 
     int sample_rate() const { return sample_rate_; }
     int mels() const { return mels_; }
@@ -41,6 +41,7 @@ private:
     /** The first and past the last bin of each filter's nonzero weights. */
     std::vector<std::pair<int64_t, int64_t>> spans_;
     RealFft fft_;
+    /** The frame of digital silence, [mels]. */
     std::vector<float> silence_;
 };
 

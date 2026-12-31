@@ -70,15 +70,19 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
 
     const int groups = m.size(p + "decoder.groups");
     const uint32_t blank = m.u32(p + "decoder.blank_id");
-    const std::vector<int32_t> context = m.i32_array(p + "decoder.initial_context"), fillers = m.i32_array(p + "tokenizer.fillers");
+    const std::vector<int32_t> context = m.i32_array(p + "decoder.initial_context");
     const int64_t vocab = (int64_t) m.str_array(p + "tokenizer.tokens").size();
     require(blank < vocab, m, "chibi-asr-v2.decoder.blank_id is not a token of chibi-asr-v2.tokenizer.tokens");
     require(context.size() == 2 && std::all_of(context.begin(), context.end(), [&](int32_t t) { return t >= -1 && t < vocab; }), m,
             "chibi-asr-v2.decoder.initial_context does not hold two tokens, each -1 or one of chibi-asr-v2.tokenizer.tokens");
-    require(std::all_of(fillers.begin(), fillers.end(), [&](int32_t t) { return t >= 0 && t < vocab; }), m,
-            "chibi-asr-v2.tokenizer.fillers holds a token that chibi-asr-v2.tokenizer.tokens does not");
+    for (const char * listed : {"tokenizer.fillers", "tokenizer.filler_before"}) {
+        const std::vector<int32_t> ids = m.i32_array(p + listed);
+        require(std::all_of(ids.begin(), ids.end(), [&](int32_t t) { return t >= 0 && t < vocab; }), m,
+                p + listed + " holds a token that chibi-asr-v2.tokenizer.tokens does not");
+    }
     m.size(p + "decoder.frame_ms");
     m.size(p + "decoder.tail_frames");
+    m.size(p + "decoder.padding_frames");
     m.boolean(p + "decoder.write_fillers");
     m.str_array(p + "segment.breaks");
     const std::vector<int32_t> beams = m.i32_array(p + "decoder.beam_sizes");

@@ -1,7 +1,9 @@
 #include "recognizer.h"
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include "error.h"
 #include "graph.h"
@@ -29,12 +31,12 @@ Recognizer::Recognizer(const std::string & path, ggml_backend_t backend, int thr
       splitter_(model_, "chibi-asr-v2."),
       widths_(widths(model_)),
       tokens_(model_.str_array("chibi-asr-v2.tokenizer.tokens")),
-      filler_(tokens_.size(), false),
+      fillers_(model_, tokens_),
       tail_((int) model_.u32("chibi-asr-v2.decoder.tail_frames")),
+      padding_((int) model_.u32("chibi-asr-v2.decoder.padding_frames")),
       frame_ms_((int) model_.u32("chibi-asr-v2.decoder.frame_ms")),
       allocr_(ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend))) {
     if (!allocr_) throw Error(Fault::OutOfMemory, "cannot create a graph allocator");
-    for (int32_t id : model_.i32_array("chibi-asr-v2.tokenizer.fillers")) filler_[(size_t) id] = true;
 }
 
 Recognizer::~Recognizer() {
@@ -44,8 +46,10 @@ Recognizer::~Recognizer() {
 std::vector<float> Recognizer::encode(const std::vector<float> & samples) {
     std::vector<float> heard = samples;
     heard.resize(samples.size() + (size_t) (tail_ * frontend_.hop()), 0.0f);
+    std::vector<float> features = frontend_.features(heard);
+    frontend_.append_silence(features, padding_);
     Graph g;
-    ggml_tensor * out = encoder_.whole(g, frontend_.features(heard), frontend_.frames(heard.size()));
+    ggml_tensor * out = encoder_.whole(g, features, frontend_.frames(heard.size()) + padding_, padding_);
     g.output(out);
     g.compute(backend_, allocr_);
     return Graph::read(out);
@@ -87,19 +91,15 @@ std::shared_ptr<const Words> Recognizer::words(const std::vector<std::string> & 
 
 std::string Recognizer::text(const std::vector<int32_t> & ids, bool fillers) const {
     std::string text;
-    for (int32_t id : ids) {
-        if (fillers || !filler_[(size_t) id]) text += tokens_[(size_t) id];
-    }
+    for (size_t i : ShownTokens(fillers_, fillers).take(ids, true)) text += tokens_[(size_t) ids[i]];
     return text;
 }
 
 Recognition Recognizer::recognition(const EmittedTokens & tokens, bool fillers, double first, double last) const {
     Recognition out;
-    out.text = text(tokens.ids, fillers);
-    for (size_t i = 0; i < tokens.ids.size(); i++) {
-        const size_t id = (size_t) tokens.ids[i];
-        if (!fillers && filler_[id]) continue;
-        out.token_texts.push_back(tokens_[id]);
+    for (size_t i : ShownTokens(fillers_, fillers).take(tokens.ids, true)) {
+        out.token_texts.push_back(tokens_[(size_t) tokens.ids[i]]);
+        out.text += out.token_texts.back();
         out.starts.push_back(std::min(first + seconds(tokens.frames[i]), last));
     }
     return out;
@@ -114,15 +114,33 @@ std::vector<size_t> Recognizer::segment_ends(const std::vector<std::string> & te
 Stream::Stream(Recognizer & recognizer, const Request & request, Reached reached)
     : recognizer_(recognizer),
       fillers_(request.fillers),
+      shown_(recognizer.fillers(), request.fillers),
       reached_(std::move(reached)),
       encoder_(recognizer.frontend(), recognizer.encoder(), recognizer.tail_frames(), recognizer.backend()),
       search_(recognizer.search(Context::Stream, request)) {}
 
+void Stream::settle() {
+    const std::vector<std::string> & texts = recognizer_.tokens();
+    std::vector<int32_t> ids = search_.settled().ids;
+    const size_t settled = ids.size();
+    for (size_t i : shown_.take(ids, false)) decided_ += texts[(size_t) ids[i]];
+    // Past the settled tokens, hypotheses that differ by a filler left out can still show the same.
+    std::optional<std::vector<int32_t>> shared;
+    for (const std::vector<int32_t> & open : search_.open()) {
+        ids.resize(settled);
+        ids.insert(ids.end(), open.begin(), open.end());
+        std::vector<int32_t> shows;
+        for (size_t i : ShownTokens(shown_).take(ids, false)) shows.push_back(ids[i]);
+        if (shared) shows.erase(std::mismatch(shows.begin(), shows.end(), shared->begin(), shared->end()).first, shows.end());
+        shared = std::move(shows);
+    }
+    settled_ = decided_;
+    for (int32_t id : *shared) settled_ += texts[(size_t) id];
+}
+
 bool Stream::take(const std::vector<float> & rows) {
     search_.advance(rows);
-    const std::vector<int32_t> & ids = search_.settled().ids;
-    settled_ += recognizer_.text(std::vector<int32_t>(ids.begin() + (ptrdiff_t) settled_tokens_, ids.end()), fillers_);
-    settled_tokens_ = ids.size();
+    settle();
     chunks_++;
     const size_t reached = chunks_ * (size_t) (recognizer_.encoder().chunk_step() * recognizer_.frontend().hop());
     return !reached_ || reached_(std::min(reached, samples_));

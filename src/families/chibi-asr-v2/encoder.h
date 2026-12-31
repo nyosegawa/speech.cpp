@@ -66,10 +66,13 @@ public:
     explicit Encoder(const ModelFile & m);
 
     /**
-     * The encoder's output for `features` ([frames, mels] row-major), a whole utterance with zeros in place of the frames
-     * after it, [joint width, output_frames(frames)].
+     * The encoder's output for `features` ([frames, mels] row-major), a whole utterance and `padding` frames after it, with
+     * zeros in place of those after these, [joint width, output_frames(frames - padding)]. The encoder computes the frames of
+     * the padding as in the batches it was trained on, where shorter utterances ended in padding: they are the source of no
+     * attention and zeros to the convolution modules, but a downsampled frame at the utterance's end holds some of them. The
+     * stages leave them out too.
      */
-    ggml_tensor * whole(Graph & g, const std::vector<float> & features, int64_t frames, EncoderStages * stages = nullptr) const;
+    ggml_tensor * whole(Graph & g, const std::vector<float> & features, int64_t frames, int64_t padding, EncoderStages * stages = nullptr) const;
 
     /** The encoder's output `out`, at 25 frames a second, projected to the joiner's width: the end of either graph. */
     ggml_tensor * project(ggml_context * ctx, ggml_tensor * out) const { return linear(ctx, out, "enc.proj"); }
@@ -124,17 +127,25 @@ private:
      * block's frames ahead; without, every frame, zeros on either side.
      */
     ggml_tensor * embed(Graph & g, ggml_tensor * features, ggml_tensor * left) const;
-    /** A convolution module on `x` after the frames `left`, or after zeros where it is null. */
-    ggml_tensor * convolution(Graph & g, ggml_tensor * x, ggml_tensor * left, int kernel, const std::string & name) const;
     /**
-     * One layer of `stack`, its norm scaled by `scale`, on `x` [width, t]: `offsets` encodes the distances from -(s - 1)
-     * to t - 1 of the s frames attention sees, `mask` hides those from before the audio's start, and `left` holds the
-     * modules' past, the last two null for a whole utterance.
+     * A convolution module on `x` after the frames `left`, or after zeros where it is null. The frames of `x` from `heard` on
+     * are padding, zeros to its convolutions, which still take the last of them for the chunk's end.
      */
-    ggml_tensor * layer(Graph & g, ggml_tensor * x, ggml_tensor * offsets, ggml_tensor * mask, const EncoderCache::Layer * left, const Stack & stack,
-                        float scale, const std::string & name) const;
-    /** The stacks and the projection, on the convolutions' output `x`; `masks` and `cache` are null for a whole utterance. */
-    ggml_tensor * stacks(Graph & g, ggml_tensor * x, const std::vector<ggml_tensor *> * masks, const EncoderCache * cache, EncoderStages * stages) const;
+    ggml_tensor * convolution(Graph & g, ggml_tensor * x, int64_t heard, ggml_tensor * left, int kernel, const std::string & name) const;
+    /**
+     * One layer of `stack`, its norm scaled by `scale`, on `x` [width, t], whose frames from `heard` on are padding. Its
+     * attention sees the frames of the past and the first `heard` of `x`; `offsets` encodes the distances to them, from that
+     * of the first of them to the last frame of `x` to that of the last of them to the first; `mask` hides those from before
+     * the audio's start, and `left` holds the modules' past, the last two null for a whole utterance.
+     */
+    ggml_tensor * layer(Graph & g, ggml_tensor * x, int64_t heard, ggml_tensor * offsets, ggml_tensor * mask, const EncoderCache::Layer * left,
+                        const Stack & stack, float scale, const std::string & name) const;
+    /**
+     * The stacks and the projection, on the convolutions' output `x`, whose frames from `heard` on are padding, which the
+     * result leaves out; `masks` and `cache` are null for a whole utterance, and a stream has no padding.
+     */
+    ggml_tensor * stacks(Graph & g, ggml_tensor * x, int64_t heard, const std::vector<ggml_tensor *> * masks, const EncoderCache * cache,
+                         EncoderStages * stages) const;
     /** The encoding of the distances from `first` to `last`, [position width, last - first + 1] (positions()). */
     ggml_tensor * positions(Graph & g, int64_t first, int64_t last) const;
 

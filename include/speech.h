@@ -587,8 +587,8 @@ typedef enum speech_option {
     /**
      * "transcript_mode", a string: the style of a recognition's text, one of the modes its model declares: "verbatim"
      * keeps fillers and repetitions, "clean" (Cohere Transcribe) or "intended" (Haas-ja-v1.5) leaves them out. "clean"
-     * of chibi-asr-v2 drops the fillers, which the model writes as tokens of their own, and leaves the rest of the text
-     * as "verbatim" writes it. Added in 4.5.
+     * of chibi-asr-v2 drops the fillers, which the model writes as tokens of their own or, where one of these could stand,
+     * spells in characters, and leaves the rest of the text as "verbatim" writes it. Added in 4.5.
      */
     SPEECH_OPT_TRANSCRIPT_MODE = 77,
     /**
@@ -1366,11 +1366,11 @@ SPEECH_API speech_status speech_transcription_end(speech_transcription * transcr
  * byte of a character not yet whole or a space that a punctuation mark after it removes. With keywords, it is the text
  * Haas-ASR's stream settles: the decodings without and with the keywords chosen between as a recognition of the whole
  * audio chooses, up to where they last agree, before any keyword that may be starting. With chibi-asr-v2's beam search,
- * it is the text every hypothesis of the beam shares. Each text is a prefix, byte for byte, of every later one and of
- * the result's text, which it is once the audio has ended. It trails the audio pushed by the chunk under way and, for
- * Haas-ja-v1.5, its right_context_ms. The string is owned by the transcription and lives until the next
- * speech_transcription_push(), speech_transcription_end() or speech_transcription_free() of it. NULL for a NULL
- * transcription. Added in 4.8.
+ * it is the text every hypothesis of the beam shares, and with its transcript_mode "clean" it holds back an end that may
+ * be the start of a filler. Each text is a prefix, byte for byte, of every later one and of the result's text, which it
+ * is once the audio has ended. It trails the audio pushed by the chunk under way and, for Haas-ja-v1.5, its
+ * right_context_ms. The string is owned by the transcription and lives until the next speech_transcription_push(),
+ * speech_transcription_end() or speech_transcription_free() of it. NULL for a NULL transcription. Added in 4.8.
  */
 SPEECH_API const char * speech_transcription_text(const speech_transcription * transcription);
 

@@ -1,7 +1,7 @@
 // Checks chibi-asr-v2's encoder against the package on each dump of reference/chibi-asr-v2/dump.py, from the dump's
 // features, in the order data flows: the convolutions before the stacks, the stream after each stack and the encoder's
-// output, of a whole utterance and then of each chunk of a stream, whose worst it prints. The dumps are those of the
-// model, in <reference out dir>/<its general.name>/.
+// output, of a whole utterance, which the encoder hears with the padding of the model file after it, and then of each chunk
+// of a stream, whose worst it prints. The dumps are those of the model, in <reference out dir>/<its general.name>/.
 //
 // usage: chibi-asr-v2-encoder-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
@@ -13,6 +13,7 @@
 #include "args.h"
 #include "backend.h"
 #include "chibi-asr-v2/encoder.h"
+#include "chibi-asr-v2/frontend.h"
 #include "chibi-asr-v2/layout.h"
 #include "compare.h"
 #include "npy.h"
@@ -53,6 +54,8 @@ int main(int argc, char ** argv) {
         {
             const ModelFile model(args[1], backend, layout);
             const Encoder encoder(model);
+            const Frontend frontend(model);
+            const int64_t padding = model.u32("chibi-asr-v2.decoder.padding_frames");
             // Measured on an Apple M5 on 2026-12-31, the least of every stage of 8 dumps: 104.7 dB on the CPU with F32
             // weights and 42.3 dB with F16, and 49.5 and 48.6 dB on Metal, whose matrix kernel rounds its inputs to half
             // precision. A wrong layer falls far below.
@@ -61,12 +64,13 @@ int main(int argc, char ** argv) {
             ggml_gallocr_t stream_allocr = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
             for (const auto & d : reference_dumps(args[2], model)) {
                 const auto dump = [&](const std::string & name) { return read_npy((d / (name + ".npy")).u8string()); };
-                const Npy features = dump("features");
+                Npy features = dump("features");
                 std::printf("%s (%lld feature frames)\n", d.filename().u8string().c_str(), (long long) features.shape[0]);
                 {
+                    frontend.append_silence(features.f32, padding);
                     Graph g;
                     EncoderStages stages;
-                    ggml_tensor * out = encoder.whole(g, features.f32, features.shape[0], &stages);
+                    ggml_tensor * out = encoder.whole(g, features.f32, features.shape[0] + padding, padding, &stages);
                     for (const auto & [name, tensor] : named(stages)) g.output(tensor);
                     g.output(out);
                     const auto t0 = Clock::now();

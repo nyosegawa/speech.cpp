@@ -272,7 +272,8 @@ A transcription recognizes audio that arrives a piece at a time, with a model th
   audio, and the time the chunk takes to compute. With Haas-ja-v1.5's `keywords`, the text is the one Haas-ASR's stream
   settles, whose end also waits while a keyword may be starting ([Haas](models/haas.md#a-custom-vocabulary)). With
   chibi-asr-v2's beam search, it is the text that every hypothesis of the beam shares, which comes seconds later than
-  with `decoding` `greedy` ([chibi-asr-v2](models/chibi-asr-v2.md#streaming)).
+  with `decoding` `greedy`, and with its `transcript_mode` `clean`, an end that may be the start of a filler waits
+  ([chibi-asr-v2](models/chibi-asr-v2.md#streaming)).
 - **Any rate.** The audio is resampled to the model's rate as a detection's is.
 - **Refusals.** A request with audio of its own, and a rate `speech_request_set_audio()` refuses, are
   `invalid_argument` with the option `audio`. Audio too short for the model, none at all among it, is refused at the end

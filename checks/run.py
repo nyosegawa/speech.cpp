@@ -390,7 +390,8 @@ def chibi_asr_v2(model, devices, ctx):
     runs = [Run("chibi-asr-v2-frontend-check", [model.path, out], None, model.label())]
     for device in devices:
         runs += [runs_on(device, f"chibi-asr-v2-{stage}-check", model, [out]) for stage in ("encoder", "transducer")]
-    return runs
+    # The fillers are taken out of the tokens on the host.
+    return runs + [Run("chibi-asr-v2-fillers-check", [model.path, out], None, model.label())]
 
 
 def nemotron_transcribe(model, devices, ctx):

@@ -227,6 +227,7 @@ speech_family(chibi-asr-v2
     src/families/chibi-asr-v2/frontend.cpp
     src/families/chibi-asr-v2/encoder.cpp
     src/families/chibi-asr-v2/words.cpp
+    src/families/chibi-asr-v2/fillers.cpp
     src/families/chibi-asr-v2/search.cpp
     src/families/chibi-asr-v2/stream.cpp
     src/families/chibi-asr-v2/recognizer.cpp
@@ -674,7 +675,7 @@ foreach(stage frontend encoder transducer)
 endforeach()
 
 # The checks of chibi-asr-v2's stages.
-foreach(stage frontend encoder transducer)
+foreach(stage frontend encoder transducer fillers)
     add_executable(chibi-asr-v2-${stage}-check checks/chibi-asr-v2/chibi-asr-v2-${stage}-check.cpp)
     target_include_directories(chibi-asr-v2-${stage}-check PRIVATE checks)
     target_link_libraries(chibi-asr-v2-${stage}-check PRIVATE chibiasrv2)

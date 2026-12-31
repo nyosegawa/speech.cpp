@@ -25,6 +25,9 @@ speech serve chibi-asr-v2                                             # POST /v1
   `Stream`.
 - The default is a beam search that keeps 8 hypotheses. `beam_size` 4 takes less time, and `decoding` `greedy` the
   least.
+- Audio without any speech often gets a short word such as あっ。 or ああ。 from the beam search, as from the official
+  package's: 80 of 120 stretches of silence and faint noise, 0.5 to 20 s long, did when recognized whole, and 20 when
+  streamed. With `decoding` `greedy`, none did. `--vad` passes the model only the audio where it finds speech.
 - On a GPU, the encoder runs on the GPU and the decoding on the CPU, whose small steps it computes in less time. The
   first request that decodes on the CPU copies the weights the decoding reads into the CPU's memory and keeps them. The
   CPU then computes with `--threads`.
@@ -35,8 +38,11 @@ change. A stream here gives only text that no later audio changes.
 ## Fillers
 
 The model writes six fillers as tokens of their own: えー、, あの、, あのー、, えっと、, えーと、 and ええと、. `transcript_mode`
-`clean` leaves those tokens out, and the rest of the text stays as `verbatim`, the default, writes it. The model
-sometimes spells a filler in ordinary characters instead, and that filler stays in the text.
+`clean` leaves those tokens out, and the rest of the text stays as `verbatim`, the default, writes it.
+
+The model sometimes spells a filler in ordinary characters instead. `clean` leaves such a filler out where one of the
+tokens could stand: at the start of the text or right after 、, 。, ？ or ！, also several in a row. A filler spelled
+anywhere else stays, and so does a word without its 、, such as あの before a noun or ええ for yes.
 
 ## Words to prefer
 
@@ -65,6 +71,10 @@ a live stream of the same audio ends with.
 - With a beam search, a stream gives the text that all of its hypotheses share, which comes later: on average 2.6 s after
   its audio on the same clips with a beam of 4 and 5.3 s with a beam of 8, and 12.6 s at the most. Once the audio ends,
   the rest of the text comes at once.
+- With `transcript_mode` `clean`, an end of the text that may be the start of a spelled filler, such as あの after a 、,
+  waits until the next character tells. That delayed no character of the same clips. On 16 clips of phrases that begin
+  like a filler, it delayed 16 of about 340 characters by 0.32 s greedily, 14 by 0.9 s on average with a beam of 4, and
+  6 by 1.0 s with a beam of 8, by 1.6 s at the most. A reply of ええ alone comes when the audio ends.
 - A program can give the audio a piece at a time through the C API ([c-api.md](../c-api.md#transcriptions)). Once the
   audio ends, the text is the one a request of the whole audio with `chunk_size_ms` gives.
 - Live transcription (`speech asr --live`, `speech asr -` and `/v1/realtime`) recognizes each utterance again as it
@@ -103,8 +113,10 @@ streamed:
 
 | Check | Result |
 |---|---|
-| greedy decoding and beams of 4 and 8, with and without words, on the CPU and on Metal in F32 on an Apple M5 | the package's tokens and text in all 96 recognitions |
-| the same in F16 | the package's tokens and text in all 96 |
+| greedy decoding and beams of 4 and 8, with and without words, on the CPU in F32 on an Apple M5 | the package's tokens and text in all 96 recognitions |
+| the same on Metal | the package's in 94; in the other 2, a text of 45 characters lacks one 、, which the package scores 0.00001 a character lower than its own |
+| the same in F16, on the CPU and on Metal | the package's tokens and text in all 96 |
+| the text without fillers, whole and streamed | the package's |
 | audio streamed through the C API in pieces of several sizes | the text of the whole audio streamed at once |
 
 ## Weight types
@@ -119,11 +131,11 @@ seconds of audio over the seconds they took, whole and with the default beam sea
 
 | Model | Type | File | Same texts as F32 | Characters that differ | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|---|
-| `chibi-asr-v2` | F16 | 51.4 MB | 287 of 288 | 0.01% | 336 MiB | - | 207 / - |
-| `chibi-asr-v2` | Q8_0 | 28.8 MB | 277 of 288 | 0.12% | 305 MiB | - | 216 / - |
-| `chibi-asr-v2` | Q6_K | 24.7 MB | 259 of 288 | 0.40% | 301 MiB | - | 198 / - |
-| `chibi-asr-v2` | Q5_K | 22.4 MB | 245 of 288 | 0.72% | 287 MiB | - | 202 / - |
-| `chibi-asr-v2` | Q4_K | 20.2 MB | 220 of 288 | 0.99% | 290 MiB | - | 221 / - |
+| `chibi-asr-v2` | F16 | 51.4 MB | 288 of 288 | 0% | 322 MiB | - | 235 / - |
+| `chibi-asr-v2` | Q8_0 | 28.8 MB | 280 of 288 | 0.09% | 297 MiB | - | 250 / - |
+| `chibi-asr-v2` | Q6_K | 24.7 MB | 265 of 288 | 0.34% | 292 MiB | - | 222 / - |
+| `chibi-asr-v2` | Q5_K | 22.4 MB | 247 of 288 | 0.71% | 289 MiB | - | 239 / - |
+| `chibi-asr-v2` | Q4_K | 20.2 MB | 226 of 288 | 0.94% | 288 MiB | - | 255 / - |
 
 ## Speed
 
@@ -131,7 +143,7 @@ The RTFx on four clips of synthesized speech of 4 to 44 s, one at a time, with t
 
 | Model | Device | RTFx, whole | RTFx, streamed |
 |---|---|---|---|
-| `chibi-asr-v2`, beam search | Apple M5 | 216 | 58 |
-| `chibi-asr-v2`, greedy | Apple M5 | 308 | 64 |
-| `chibi-asr-v2`, beam search | Apple M5, on the CPU | 61 | 54 |
-| `chibi-asr-v2`, greedy | Apple M5, on the CPU | 72 | 62 |
+| `chibi-asr-v2`, beam search | Apple M5 | 250 | 61 |
+| `chibi-asr-v2`, greedy | Apple M5 | 342 | 69 |
+| `chibi-asr-v2`, beam search | Apple M5, on the CPU | 75 | 78 |
+| `chibi-asr-v2`, greedy | Apple M5, on the CPU | 84 | 92 |

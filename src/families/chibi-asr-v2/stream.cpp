@@ -38,7 +38,7 @@ void StreamEncoder::end(const Sink & sink) {
     if (stopped_) return;
     const int64_t step = encoder_.chunk_step(), have = (int64_t) features_.size() / frontend_.mels();
     const int64_t chunks = (have + tail_ + step - 1) / step, want = chunks * step + encoder_.chunk_features() - step;
-    for (int64_t f = have; f < want; f++) features_.insert(features_.end(), frontend_.silence().begin(), frontend_.silence().end());
+    frontend_.append_silence(features_, want - have);
     compute(sink);
 }
 

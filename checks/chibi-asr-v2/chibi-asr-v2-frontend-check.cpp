@@ -38,7 +38,7 @@ int main(int argc, char ** argv) {
                 std::vector<float> heard = audio.f32;
                 heard.resize(heard.size() + tail, 0.0f);
                 std::vector<float> followed = frontend.features(audio.f32);
-                while (followed.size() < stream.f32.size()) followed.insert(followed.end(), frontend.silence().begin(), frontend.silence().end());
+                frontend.append_silence(followed, stream.shape[0] - frontend.frames(audio.f32.size()));
                 for (const auto & [what, got, want] : {std::make_tuple("  a whole utterance's", frontend.features(heard), &whole),
                                                        std::make_tuple("  a stream's", followed, &stream)}) {
                     const Diff diff = compare(got, want->f32);

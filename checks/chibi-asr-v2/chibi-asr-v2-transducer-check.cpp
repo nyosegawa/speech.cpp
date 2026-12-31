@@ -3,8 +3,9 @@
 // outputs; then each search of the dump, greedy search and beam search of 4 and 8 hypotheses, with full context and in a
 // stream, without words and with them: its tokens and texts from the dump's encoder output, on the CPU's copy of the
 // transducer's tensors and on a GPU on the GPU too, the tokens after each chunk of a stream, of which those settled must
-// be the first of all later ones; and its text from the dump's audio, a stream's given in pieces of several lengths. The
-// dumps are those of the model, in <reference out dir>/<its general.name>/.
+// be the first of all later ones; and its text from the dump's audio, with the fillers and without them, a stream's given in
+// pieces of several lengths, for which a GPU, whose encoder rounds to half precision, may also find the text the dump gives
+// as a near tie. The dumps are those of the model, in <reference out dir>/<its general.name>/.
 //
 // usage: chibi-asr-v2-transducer-check <model.gguf> <reference out dir> [gpu|cpu|device name]
 
@@ -40,8 +41,12 @@ bool same_ids(const std::string & what, const std::vector<int32_t> & ids, const 
     return false;
 }
 
-bool same_text(const std::string & what, const std::string & text, const std::string & want) {
+bool same_text(const std::string & what, const std::string & text, const std::string & want, const std::string & tie = "") {
     if (text == want) return true;
+    if (!tie.empty() && text == tie) {
+        std::printf("  %s: the text of the package's second hypothesis, a near tie\n", what.c_str());
+        return true;
+    }
     std::printf("  %s: text DIFFERS\n    got  %s\n    want %s\n", what.c_str(), text.c_str(), want.c_str());
     return false;
 }
@@ -63,7 +68,7 @@ std::vector<float> projected(Recognizer & recognizer, const Npy & out, ggml_gall
 
 /** A stream of `samples` given in pieces of `piece`; its settled text must only grow and be the start of the result. */
 bool stream_text(const std::string & what, Recognizer & recognizer, const Request & request, const std::vector<float> & samples, size_t piece,
-                 const std::string & want) {
+                 const std::string & want, const std::string & tie) {
     Stream stream(recognizer, request);
     std::string settled;
     bool grows = true;
@@ -82,7 +87,7 @@ bool stream_text(const std::string & what, Recognizer & recognizer, const Reques
         std::printf("  %s: the settled text changed: %s\n", what.c_str(), settled.c_str());
         return false;
     }
-    return same_text(what, text, want);
+    return same_text(what, text, want, tie);
 }
 
 }  // namespace
@@ -175,13 +180,20 @@ int main(int argc, char ** argv) {
                                 equal = same_text(what, recognizer.text(ids, true), dump_text(dir / "text.txt")) && equal;
                                 equal = same_text(what + ", clean", recognizer.text(ids, false), dump_text(dir / "clean.txt")) && equal;
                             }
-                            const std::string text = dump_text(dir / "text.txt");
-                            if (context == Context::Whole) {
-                                equal = same_text(name + " from the audio", recognizer.transcribe(audio, request).text, text) && equal;
-                            } else {
-                                // All of it at once, 100 ms at a time, and pieces that no frame of features or chunk ends with.
-                                for (const size_t piece : {audio.size(), (size_t) 1600, (size_t) 7777}) {
-                                    equal = stream_text(name + " from the audio by " + std::to_string(piece), recognizer, request, audio, piece, text) && equal;
+                            for (const bool fillers : {true, false}) {
+                                request.fillers = fillers;
+                                const std::string text = dump_text(dir / (fillers ? "text.txt" : "clean.txt")), what = name + (fillers ? "" : ", clean,") + " from the audio";
+                                const auto second = dir / (fillers ? "text_tie.txt" : "clean_tie.txt");
+                                const std::string tie = !is_cpu_backend(backend) && std::filesystem::exists(second) ? dump_text(second) : "";
+                                if (context == Context::Whole) {
+                                    equal = same_text(what, recognizer.transcribe(audio, request).text, text, tie) && equal;
+                                    continue;
+                                }
+                                // 100 ms at a time, all of it at once, and pieces that no frame of features or chunk ends with; the
+                                // fillers are taken out of the same tokens, whichever pieces brought them.
+                                const std::vector<size_t> pieces = fillers ? std::vector<size_t>{1600, audio.size(), 7777} : std::vector<size_t>{1600};
+                                for (const size_t piece : pieces) {
+                                    equal = stream_text(what + " by " + std::to_string(piece), recognizer, request, audio, piece, text, tie) && equal;
                                 }
                             }
                             searches++;
