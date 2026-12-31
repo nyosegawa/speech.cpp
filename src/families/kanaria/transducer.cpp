@@ -12,7 +12,10 @@ Decoder::Decoder(StatelessSteps & steps, int beam_size) : steps_(steps), beam_si
 Decoding Decoder::greedy(const std::vector<float> & encoded, const DecodingProgress & progress) {
     StatelessSteps::Greedy found = steps_.start_greedy();
     steps_.advance(found, encoded, 0, progress);
-    return {std::move(found.ids), std::move(found.frames), found.heard.graphs, 0};
+    Decoding d;
+    static_cast<EmittedTokens &>(d) = std::move(found.tokens);
+    d.graphs = found.heard.graphs;
+    return d;
 }
 
 namespace {

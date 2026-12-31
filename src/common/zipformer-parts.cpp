@@ -25,6 +25,9 @@ ggml_tensor * channels_fastest(ggml_context * ctx, ggml_tensor * kernel) {
 }
 
 ggml_tensor * depthwise(ggml_context * ctx, ggml_tensor * x, ggml_tensor * kernel, int pad_w, int pad_h) {
+    // ggml tells the layout by its strides, which must fall from the height to the width to the channels: the stride of a
+    // width of 1, which nothing else reads, is made to lie between the other two.
+    if (x->ne[1] == 1) x = ggml_view_3d(ctx, x, x->ne[0], 1, x->ne[2], 2 * x->nb[0], x->nb[2], 0);
     ggml_tensor * y = ggml_conv_2d_dw_direct(ctx, ggml_permute(ctx, kernel, 3, 2, 0, 1), ggml_permute(ctx, x, 2, 0, 1, 3), 1, 1, pad_w, pad_h, 1, 1);
     return ggml_permute(ctx, y, 1, 2, 0, 3);
 }

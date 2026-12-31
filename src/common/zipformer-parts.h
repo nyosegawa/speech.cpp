@@ -50,7 +50,8 @@ ggml_tensor * channels_fastest(ggml_context * ctx, ggml_tensor * kernel);
 /**
  * The depthwise convolution of `x` [channels, width, height] by `kernel` [channels, 1, kw, kh], [channels, width',
  * height']: ggml_conv_2d_dw_direct() on the channel-fastest layout, which its result keeps, with the kernel's taps
- * channel-fastest as well, as the CPU asserts and Vulkan's shader reads them without looking at the strides.
+ * channel-fastest as well, as the CPU asserts and Vulkan's shader reads them without looking at the strides. The CPU shares
+ * the rows of the height between its threads, not the width.
  */
 ggml_tensor * depthwise(ggml_context * ctx, ggml_tensor * x, ggml_tensor * kernel, int pad_w, int pad_h);
 

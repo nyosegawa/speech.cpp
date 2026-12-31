@@ -10,10 +10,8 @@ namespace kanaria {
 
 using Context = StatelessContext;
 
-/** The tokens a decoding emitted, in order, with the encoder frames it emitted them on. */
-struct Decoding {
-    std::vector<int32_t> ids;
-    std::vector<int64_t> frames;
+/** What a decoding found: the tokens it emitted, and what it took. */
+struct Decoding : EmittedTokens {
     /** The graphs the decoding computed, each a round trip to the backend. */
     size_t graphs = 0;
     /** The beam search's score of the hypothesis, its log-probability; 0 for greedy decoding. */

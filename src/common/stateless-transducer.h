@@ -50,6 +50,12 @@ private:
     int blank_, vocab_, width_, groups_;
 };
 
+/** The tokens a decoding emitted, in order, with the encoder frames it emitted them on. */
+struct EmittedTokens {
+    std::vector<int32_t> ids;
+    std::vector<int64_t> frames;
+};
+
 /** Told the fraction of the frames a decoding has passed; answering false stops it, which returns what it has found. */
 using DecodingProgress = std::function<bool(double done)>;
 
@@ -84,10 +90,9 @@ public:
     /** Computes `g`, a graph of the joiner's, on the backend and counts it. */
     void compute(Graph & g, Heard & heard);
 
-    /** A greedy decoding: the tokens emitted so far with the frames they were emitted on, and where it stands. */
+    /** A greedy decoding: the tokens emitted so far, and where it stands. */
     struct Greedy {
-        std::vector<int32_t> ids;
-        std::vector<int64_t> frames;
+        EmittedTokens tokens;
         StatelessContext context;
         /** The frames passed. */
         int64_t passed = 0;
@@ -119,6 +124,9 @@ enum class DecodeOn { Cpu, Device };
 /**
  * A model's stateless transducer and its steps wherever a request decodes: on the backend that holds the model, and, for
  * a model on another device, on the CPU from a copy of the transducer's tensors, which the first decoding there makes.
+ * A model on the CPU computes without threads that wait between its graphs: they took chibi-asr-v2 in F32 from 190 to
+ * 165 ms on 9.4 s of audio with a beam of 8 on a quiet Apple M5, but from 350 to 718 ms while 8 processes kept its cores
+ * busy (4 threads, medians of 9 runs, 2026-12-31).
  */
 class StatelessPlaces {
 public:

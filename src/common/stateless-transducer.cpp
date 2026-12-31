@@ -158,8 +158,8 @@ void StatelessSteps::advance(Greedy & greedy, const std::vector<float> & encoded
             run = std::min(2 * run, kLongestRun);
             continue;
         }
-        greedy.ids.push_back(token);
-        greedy.frames.push_back(greedy.passed + t + found);
+        greedy.tokens.ids.push_back(token);
+        greedy.tokens.frames.push_back(greedy.passed + t + found);
         greedy.context = {greedy.context[1], token};
         t += found + 1;
         run = kFirstRun;
