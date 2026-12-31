@@ -47,18 +47,6 @@ std::string strip(const std::string & text) {
 
 std::string words_text(const Detokenizer & detokenizer, const std::vector<int32_t> & ids) { return strip(detokenizer.text(ids)); }
 
-std::vector<std::string> word_entries(const std::string & words) {
-    std::vector<std::string> entries;
-    size_t from = 0;
-    while (from <= words.size()) {
-        const size_t end = std::min(words.find('\n', from), words.size());
-        const std::string line = words.substr(from, end - from);
-        if (!strip(line).empty()) entries.push_back(line);
-        from = end + 1;
-    }
-    return entries;
-}
-
 bool WordsModel::offers(const ModelFile & m) {
     return m.one_of("fastconformer.vocabulary.kind", {"none", "haas-asr"}) == "haas-asr";
 }

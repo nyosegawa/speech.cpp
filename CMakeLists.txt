@@ -344,7 +344,8 @@ speech_family(haru
 # libspeech for bindings and other programs. On Windows the two would both write speech.lib, the static one as
 # the library and the shared one as its import library, hence speech-static. The table of families in
 # src/api/speech.cpp holds the line of each family the build takes, which SPEECH_FAMILY_<FAMILY> marks.
-set(SPEECH_SOURCES src/api/speech.cpp src/api/info.cpp src/api/request.cpp src/api/detection.cpp src/api/transcription.cpp src/api/diarization.cpp src/api/enhancement.cpp src/api/dialogue.cpp src/api/turn.cpp src/api/voice.cpp)
+set(SPEECH_SOURCES src/api/speech.cpp src/api/info.cpp src/api/request.cpp src/api/detection.cpp src/api/transcription.cpp src/api/diarization.cpp src/api/enhancement.cpp src/api/dialogue.cpp src/api/turn.cpp src/api/voice.cpp
+    src/engines/keywords.cpp)
 set(SPEECH_FAMILY_LIBRARIES "")
 set(SPEECH_FAMILY_DEFINITIONS "")
 foreach(family ${SPEECH_FAMILIES})

@@ -13,6 +13,7 @@
 #include "fastconformer/stream.h"
 #include "fastconformer/voice-file.h"
 #include "fastconformer/words-stream.h"
+#include "keywords.h"
 
 namespace {
 
@@ -298,26 +299,11 @@ private:
     /**
      * The vocabulary of the request's keywords, or none for a request without keywords, which takes no keywords_alpha or
      * keywords_guard. A request with keywords takes no timestamps, since the keywords write the text after the decoding,
-     * so that no decoding's tokens make it. Keywords of blank lines alone are refused rather than read as none, so that a
-     * request has keywords exactly where their value is not "", which a caller tells without the rules of whitespace.
+     * so that no decoding's tokens make it.
      */
     std::optional<fastconformer::Vocabulary> vocabulary_of(const RequestValues & values) const {
-        const std::string given = values.has(SPEECH_OPT_KEYWORDS) ? values.string(SPEECH_OPT_KEYWORDS) : std::string();
-        const std::vector<std::string> keywords = fastconformer::word_entries(given);
-        if (keywords.empty() && !given.empty()) {
-            throw Error(Fault::InvalidArgument, "the option keywords holds blank lines alone; give a keyword on a line, or \"\" for none",
-                        speech_option_name(SPEECH_OPT_KEYWORDS));
-        }
-        if (keywords.empty()) {
-            for (speech_option unused : {SPEECH_OPT_KEYWORDS_ALPHA, SPEECH_OPT_KEYWORDS_GUARD}) {
-                if (values.given(unused)) {
-                    throw Error(Fault::InvalidArgument,
-                                std::string("the option ") + speech_option_name(unused) + " applies only with keywords; leave it out or give keywords",
-                                speech_option_name(unused));
-                }
-            }
-            return std::nullopt;
-        }
+        const std::vector<std::string> keywords = keywords_of(values, {SPEECH_OPT_KEYWORDS_ALPHA, SPEECH_OPT_KEYWORDS_GUARD});
+        if (keywords.empty()) return std::nullopt;
         if (values.boolean(SPEECH_OPT_TIMESTAMPS)) {
             throw Error(Fault::InvalidArgument,
                         "the option timestamps applies only without keywords, which write the text after the decoding, so that no tokens "
