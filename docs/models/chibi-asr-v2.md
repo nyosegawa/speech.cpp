@@ -116,7 +116,7 @@ streamed:
 | Check | Result |
 |---|---|
 | greedy decoding and beams of 4 and 8, with and without words, on the CPU in F32 on an Apple M5 | the package's tokens and text in all 96 recognitions |
-| the same on Metal | the package's in 94; in the other 2, a text of 45 characters lacks one 、, which the package scores 0.00001 a character lower than its own |
+| the same on Metal, and on an RTX 2080 with Vulkan | the package's in 94; in the other 2, a text of 45 characters lacks one 、, which the package scores 0.00001 a character lower than its own |
 | the same in F16, on the CPU and on Metal | the package's tokens and text in all 96 |
 | the text without fillers, whole and streamed | the package's |
 | audio streamed through the C API in pieces of several sizes | the text of the whole audio streamed at once |
@@ -129,16 +129,17 @@ decoding's matrices in Q8_0, a tenth of the weights, which makes their texts clo
 
 The table compares each type's texts with the F32 weights' on 72 clips of synthesized speech, each recognized whole and
 streamed, greedily and with a beam of 8, on Metal: the share of the 288 texts that are the same, and the characters that
-differ. The memory is the process's peak on the M5, whose GPU shares it, on audio of 44 s and 4 minutes, and the RTFx the
-seconds of audio over the seconds they took, whole and with the default beam search, so that larger is faster:
+differ. The memory is the process's peak on the M5, whose GPU shares it, and the VRAM the video memory in use on the RTX
+2080, both on audio of 44 s and 4 minutes, and the RTFx the seconds of audio over the seconds they took, whole and with
+the default beam search, so that larger is faster:
 
 | Model | Type | File | Same texts as F32 | Characters that differ | Memory, M5 | VRAM, RTX 2080 | RTFx, M5 / RTX 2080 |
 |---|---|---|---|---|---|---|---|
-| `chibi-asr-v2` | F16 | 51.4 MB | 288 of 288 | 0% | 326 MiB | - | 235 / - |
-| `chibi-asr-v2` | Q8_0 | 28.8 MB | 280 of 288 | 0.09% | 300 MiB | - | 250 / - |
-| `chibi-asr-v2` | Q6_K | 25.3 MB | 273 of 288 | 0.24% | 297 MiB | - | 222 / - |
-| `chibi-asr-v2` | Q5_K | 23.3 MB | 273 of 288 | 0.25% | 295 MiB | - | 239 / - |
-| `chibi-asr-v2` | Q4_K | 20.2 MB | 226 of 288 | 0.94% | 293 MiB | - | 255 / - |
+| `chibi-asr-v2` | F16 | 51.4 MB | 288 of 288 | 0% | 326 MiB | 602 MiB | 235 / 93 |
+| `chibi-asr-v2` | Q8_0 | 28.8 MB | 280 of 288 | 0.09% | 300 MiB | 582 MiB | 250 / 102 |
+| `chibi-asr-v2` | Q6_K | 25.3 MB | 273 of 288 | 0.24% | 297 MiB | 585 MiB | 222 / 99 |
+| `chibi-asr-v2` | Q5_K | 23.3 MB | 273 of 288 | 0.25% | 295 MiB | 583 MiB | 239 / 111 |
+| `chibi-asr-v2` | Q4_K | 20.2 MB | 226 of 288 | 0.94% | 293 MiB | 574 MiB | 255 / 108 |
 
 ## Speed
 
@@ -148,5 +149,7 @@ The RTFx on four clips of synthesized speech of 4 to 44 s, one at a time, with t
 |---|---|---|---|
 | `chibi-asr-v2`, beam search | Apple M5 | 250 | 61 |
 | `chibi-asr-v2`, greedy | Apple M5 | 342 | 69 |
+| `chibi-asr-v2`, beam search | RTX 2080 | 102 | 36 |
+| `chibi-asr-v2`, greedy | RTX 2080 | 208 | 45 |
 | `chibi-asr-v2`, beam search | Apple M5, on the CPU | 75 | 78 |
 | `chibi-asr-v2`, greedy | Apple M5, on the CPU | 84 | 92 |

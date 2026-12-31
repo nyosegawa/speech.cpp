@@ -1,9 +1,9 @@
 """The pinned files of chibi-asr-v2 0.1.0 every script in this folder reads, and the official package's recognizer on
 them. The package itself is pinned by its commit in pyproject.toml.
 
-The checkpoint is a folder of config.json and model.safetensors. The model is not released yet, so its Hugging Face
-repository holds no revision to download, and each script takes the folder as an argument and checks both files against
-their size and SHA-256. The release tags its files REVISION, which a converted file names as its source.
+The checkpoint is a folder of config.json and model.safetensors, which REPOSITORY holds at the tag REVISION. Each script
+takes the folder as an argument and checks both files against their size and SHA-256, and a converted file names the
+repository and the tag as its source.
 """
 
 import hashlib
