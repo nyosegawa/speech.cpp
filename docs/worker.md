@@ -184,6 +184,8 @@ boundaries. The last partial frame gives none. `cancel` stops the stream.
 - **ReazonSpeech**, **Parakeet**, **Haas** and **Nemotron 3.5 ASR Streaming** recognize a request's audio at once. A
   cancel takes effect before or after the encoder, or during the decoding. ReazonSpeech, Parakeet and Haas lose whole
   sentences of a stretch that holds several, so a request to them should be one utterance.
+- **chibi-asr-v2** recognizes up to 60 s at once, and longer audio in parts, or 320 ms at a time with `chunk_size_ms`. A
+  cancel takes effect during the decoding, or at the next part or chunk.
 - **Qwen3-ASR** recognizes up to 1200 s at once, and longer audio in parts. A cancel takes effect within a fraction of a
   second.
 - **Haru** hears and gives frames of 3,200 samples at 24 kHz, 133 ms. Its start runs the character card and the voice

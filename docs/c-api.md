@@ -254,8 +254,9 @@ and link `speech.lib`. Inside this CMake project, link the target `speech` (shar
 ## Transcriptions
 
 A transcription recognizes audio that arrives a piece at a time, with a model that streams: one that takes
-`chunk_size_ms` (`speech_model_info_takes()`), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md) and
-[Haas-ja-v1.5](models/haas.md#streaming) as well as [ZONOS3-Small](models/zonos3-small.md#streaming). Any other model is `unsupported`.
+`chunk_size_ms` (`speech_model_info_takes()`), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md),
+[Haas-ja-v1.5](models/haas.md#streaming), [chibi-asr-v2](models/chibi-asr-v2.md#streaming) and
+[ZONOS3-Small](models/zonos3-small.md#streaming). Any other model is `unsupported`.
 
 - **The result is `speech_transcribe()`'s.** Once the audio has ended, `speech_transcription_result()` gives what
   `speech_transcribe()` gives for all of it with the same options and `chunk_size_ms` set to the chunk the transcription
@@ -263,13 +264,15 @@ A transcription recognizes audio that arrives a piece at a time, with a model th
   `timestamps`, byte for byte, however the audio was cut into pieces.
 - **The chunk.** The request's `chunk_size_ms`, or else the model's: Nemotron 3.5 ASR Streaming's default, and for
   Haas-ja-v1.5, whose requests have no default chunk, 160 ms, with `right_context_ms` (640 ms by default).
-  ZONOS3-Small uses 2,000 ms when a live transcription gives no chunk size.
+  chibi-asr-v2 has one chunk, 320 ms, and ZONOS3-Small uses 2,000 ms when a live transcription gives no chunk size.
 - **The text only grows.** `speech_transcription_text()` gives the text of the tokens decoded so far, which no later
   audio changes: each text is a prefix, byte for byte, of every later one and of the result's. It holds back only an
   end that the next token may still change, such as a space before a punctuation mark to come. A token's text comes
   once its chunk has been computed: the chunk under way and, for Haas-ja-v1.5, its right context after the token's
   audio, and the time the chunk takes to compute. With Haas-ja-v1.5's `keywords`, the text is the one Haas-ASR's stream
-  settles, whose end also waits while a keyword may be starting ([Haas](models/haas.md#a-custom-vocabulary)).
+  settles, whose end also waits while a keyword may be starting ([Haas](models/haas.md#a-custom-vocabulary)). With
+  chibi-asr-v2's beam search, it is the text that every hypothesis of the beam shares, which comes seconds later than
+  with `decoding` `greedy` ([chibi-asr-v2](models/chibi-asr-v2.md#streaming)).
 - **Any rate.** The audio is resampled to the model's rate as a detection's is.
 - **Refusals.** A request with audio of its own, and a rate `speech_request_set_audio()` refuses, are
   `invalid_argument` with the option `audio`. Audio too short for the model, none at all among it, is refused at the end
@@ -481,7 +484,7 @@ it concerns (an option's name, `text`, `audio`, `device`, `threads`, `name`, `pa
   may be read from any thread. Separate models are independent.
 - **Versions.** `speech_version()` gives the release the library was built from (`"0.20.3"`). `SPEECH_API_VERSION_MAJOR`
   and `SPEECH_API_VERSION_MINOR`, and `speech_api_version_major()` and `speech_api_version_minor()` for a caller that
-  loads the library at run time, give the API's version, 4.9. The major rises when a declaration changes in a way an
+  loads the library at run time, give the API's version, 4.10. The major rises when a declaration changes in a way an
   existing caller notices, and the minor when a function, an option or an enum value is added; the header says the
   version that added each. A program built against M.m runs against a library of the same major version and a minor
   version of m or more. The shared library's SOVERSION is the major version (`libspeech.4.dylib`, `libspeech.so.4`).
@@ -503,11 +506,12 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | `original_text` | string | `""` | `irodori-tts-v5`, `irodori-tts-v5-mf`, `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` |
 | `codec_decoder` | string | `original` | `irodori-tts-v5-pdd4`, `irodori-tts-v5-pdd2` ([Irodori-TTS](models/irodori-tts.md#decoders)) |
 | `max_seconds` | float | none | Qwen3-TTS, Drama 3 (each chunk of a long text), Haru (a conversation), [ZONOS3-Small](models/zonos3-small.md#options) |
-| `timestamps` | bool | false | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options), [Cohere Transcribe](models/cohere-transcribe.md#options) |
+| `timestamps` | bool | false | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options), [Cohere Transcribe](models/cohere-transcribe.md#options), [chibi-asr-v2](models/chibi-asr-v2.md#options) |
 | `prompt` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options), [ZONOS3-Small](models/zonos3-small.md#options) |
 | `draft` | string | `""` | [Qwen3-ASR](models/qwen3-asr.md#options) |
-| `decoding` | string | none | `reazonspeech-v2` ([ReazonSpeech](models/reazonspeech.md#options)) |
-| `decode_on_cpu` | bool | none | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options) |
+| `decoding` | string | none | `reazonspeech-v2` ([ReazonSpeech](models/reazonspeech.md#options)), [chibi-asr-v2](models/chibi-asr-v2.md#options) |
+| `beam_size` | int | none | [chibi-asr-v2](models/chibi-asr-v2.md#options) |
+| `decode_on_cpu` | bool | none | [ReazonSpeech](models/reazonspeech.md#options), [Parakeet](models/parakeet.md#options), [Haas](models/haas.md#options), [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#options), [chibi-asr-v2](models/chibi-asr-v2.md#options) |
 | `experts_on_cpu` | bool | true | [Drama 3](models/drama3.md#devices-and-memory), [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#devices-and-memory), [Haru](models/haru.md#devices-and-memory) (`haru-122b-preview`), [ZONOS3-Small](models/zonos3-small.md#devices-and-memory) |
 | `do_sample`, `top_k`, `top_p`, `temperature`, `repetition_penalty` | bool, int, float, float, float | none | Qwen3-TTS; `top_k`, `top_p` and `temperature` also Drama 3 and Haru. ZONOS3-Small takes all except `do_sample` |
 | `code_predictor_do_sample`, `code_predictor_top_k`, `code_predictor_top_p`, `code_predictor_temperature` | bool, int, float, float | none | Qwen3-TTS |
@@ -519,12 +523,12 @@ Each model takes some of them, with ranges and defaults from its file, and `spee
 | `streaming_mode`, `spkcache_len`, `fifo_len`, `chunk_len`, `chunk_right_context`, `spkcache_update_period` | string, then int | none | [Nemotron 3 Diarization](models/nemotron-diarization.md#streaming-modes) |
 | `onset`, `offset`, `pad_onset`, `pad_offset`, `min_duration_on`, `min_duration_off` | float | none | [Nemotron 3 Diarization](models/nemotron-diarization.md#options) |
 | `speakers` | bool | false | [Nemotron 3.5 Transcribe](models/nemotron-transcribe.md#options) |
-| `keywords`, `keywords_alpha`, `keywords_guard` | string, float, bool | `""` for `keywords` | [Haas](models/haas.md#a-custom-vocabulary) |
+| `keywords`, `keywords_alpha`, `keywords_guard` | string, float, bool | `""` for `keywords` | [Haas](models/haas.md#a-custom-vocabulary); [chibi-asr-v2](models/chibi-asr-v2.md#words-to-prefer) without `keywords_guard` |
 | `chunk_size_in_seconds`, `hop_length_portion`, `bwe` | float, float, int | none | [RE-USE](models/re-use.md#options) |
 | `persona`, `name`, `gender`, `backchannel`, `other_name`, `relationship`, `situation` | string | none | [Haru](models/haru.md#the-character-card): the fields of its character card, written in the request's language; `gender` and `backchannel` take the model's choices |
 | `guidance_scale`, `eop_bias`, `speak_first` | float, float, bool | none | [Haru](models/haru.md#options) |
-| `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#streaming), [Haas](models/haas.md#streaming) (Haas-ja-v1.5), [ZONOS3-Small](models/zonos3-small.md#options) |
-| `transcript_mode` | string | none | [Cohere Transcribe](models/cohere-transcribe.md#options), [Haas](models/haas.md#transcript-modes) |
+| `chunk_size_ms` | int | none | [Nemotron 3.5 ASR Streaming](models/nemotron-asr-streaming.md#streaming), [Haas](models/haas.md#streaming) (Haas-ja-v1.5), [chibi-asr-v2](models/chibi-asr-v2.md#streaming), [ZONOS3-Small](models/zonos3-small.md#options) |
+| `transcript_mode` | string | none | [Cohere Transcribe](models/cohere-transcribe.md#options), [Haas](models/haas.md#transcript-modes), [chibi-asr-v2](models/chibi-asr-v2.md#fillers) |
 | `right_context_ms` | int | none | [Haas](models/haas.md#streaming) (Haas-ja-v1.5) |
 
 - A value at an option's neutral value is accepted by every model. Any other value of an option a model does not take is
@@ -583,8 +587,8 @@ loaded on Metal, with two of its nine voices and four of its options shown:
   `finetune` and `version` are left out for a model whose name has none. `source` is the repository the file was
   converted from and the revision. `weight_type` is the type that holds most of the weights: `F32`, `F16`, `Q8_0`,
   `Q6_K`, `Q5_K`, `Q4_K` or `IQ4_NL`.
-- `architecture` is the family: `qwen3-tts`, `irodori-tts`, `drama3`, `fastconformer`, `qwen3-asr`,
-  `nemotron-transcribe`, `cohere-transcribe`, `silero-vad`, `sortformer`, `semamba`, `maai-vap` or `haru`. `layout` is the version of the family's file
+- `architecture` is the family: `qwen3-tts`, `irodori-tts`, `drama3`, `fastconformer`, `kanaria`, `chibi-asr-v2`,
+  `qwen3-asr`, `nemotron-transcribe`, `cohere-transcribe`, `silero-vad`, `sortformer`, `semamba`, `maai-vap` or `haru`. `layout` is the version of the family's file
   layout. `task` is `synthesis`, `recognition`, `detection`, `diarization`, `enhancement`, `turn_taking` or `dialogue`; a detection,
   diarization or enhancement model's `languages` is empty, an enhancement model's `sample_rate` is 0, a diarization
   model's `speakers` follows `max_text_tokens`'s place, the most speakers it tells apart, and a dialogue or turn-taking model's
@@ -603,6 +607,6 @@ loaded on Metal, with two of its nine voices and four of its options shown:
   `minimum` or `exclusive_minimum`, `maximum`, and `choices`.
 - `device` and `threads` are there for a loaded model alone. `threads` is the number of CPU threads in effect for a
   model on the CPU, or for a model on a GPU that can compute part of a request on the CPU (the decoding of ReazonSpeech,
-  Parakeet, Haas and Nemotron 3.5 ASR Streaming with `decode_on_cpu`, or the experts of Drama 3 and Nemotron 3.5
-  Transcribe that the GPU does not hold), and 0 for a model on a GPU that computes nothing there. Setting threads is never an error, except in the WebAssembly build, which
+  Parakeet, Haas, Nemotron 3.5 ASR Streaming, Kanaria and chibi-asr-v2 with `decode_on_cpu`, or the experts of Drama 3
+  and Nemotron 3.5 Transcribe that the GPU does not hold), and 0 for a model on a GPU that computes nothing there. Setting threads is never an error, except in the WebAssembly build, which
   refuses more threads than it computes with.

@@ -236,9 +236,9 @@ speech asr qwen3-asr-0.6b --vad silero-vad --live --format json > events.jsonl
 - `text` writes each utterance's text as a line. On a terminal, the line shows the text as it is said and is replaced
   by the final text once the utterance ends.
 - A request that streams writes the text as it is said, a chunk at a time, and never changes what it wrote: every
-  request of Nemotron 3.5 ASR Streaming, and one of Haas-ja-v1.5 with `--chunk-size-ms`. Any other request recognizes
-  the utterance again as it grows, and shows what two of these readings agree on. The final text is the recognition of
-  the whole utterance, which may write otherwise than the readings did. Where speech longer than the longest region
+  request of Nemotron 3.5 ASR Streaming, and one of Haas-ja-v1.5 or chibi-asr-v2 with `--chunk-size-ms`. Any other
+  request recognizes the utterance again as it grows, and shows what two of these readings agree on. The final text is
+  the recognition of the whole utterance, which may write otherwise than the readings did. Where speech longer than the longest region
   (`--max-speech-duration-s`) is cut at its longest silence, the cut is known only once the speech has lasted that long,
   so a stream may have written words past it, which the final text leaves to the next utterance, as readings may.
 - `json` writes OpenAI's Realtime server events, one per line, as `/v1/realtime` sends them, from

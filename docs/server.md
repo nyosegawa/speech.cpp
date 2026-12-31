@@ -172,21 +172,22 @@ A transcription request is a `multipart/form-data` form, as OpenAI's API takes i
 | `language` | a tag of one of the model's languages, or `auto` (the default) |
 | `prompt` | what the model is told of the audio before it hears it, for a model that takes it (Qwen3-ASR, Nemotron 3.5 Transcribe, ZONOS3-Small) |
 | `instructions` | speech.cpp takes directions for how to write the transcript with [ZONOS3-Small](models/zonos3-small.md#options) |
-| `keywords[]` | for a model that takes them (Haas): a word or phrase it listens for and writes as given, one field each, with its readings after "=" (`Haas=ハース,ハウス`) and no line break ([models/haas.md](models/haas.md#a-custom-vocabulary)). `verbose_json` then has no segments, and a granularity is refused |
-| `keywords_alpha`, `keywords_guard` | speech.cpp's own: how strongly the keywords are boosted, and whether a change they make is guarded |
+| `keywords[]` | for a model that takes them (Haas, chibi-asr-v2): a word or phrase it listens for and writes as given, one field each, without a line break. Haas takes its readings after "=" (`Haas=ハース,ハウス`, [models/haas.md](models/haas.md#a-custom-vocabulary)), and its `verbose_json` then has no segments and refuses a granularity |
+| `keywords_alpha`, `keywords_guard` | speech.cpp's own: how strongly the keywords are boosted, and for Haas whether a change they make is guarded |
 | `response_format` | `json` (the default), which answers `{"text":"..."}`; `text`, the text alone as `text/plain`; `verbose_json` (below); or `diarized_json` ([below](#speakers)). `srt` and `vtt` are refused |
 | `timestamp_granularities[]` | `segment`, `word` or both, with `verbose_json`; a model that gives no times refuses it |
-| `decoding` | speech.cpp's own: `beam` (the default) or `greedy`, for a model that takes it (`reazonspeech-v2`) |
-| `transcript_mode` | speech.cpp's own: `verbatim` (the default), or `clean` (Cohere Transcribe) or `intended` (Haas-ja-v1.5), without fillers and repetitions, for a model that takes it |
+| `decoding` | speech.cpp's own: `beam` (the default) or `greedy`, for a model that takes it (`reazonspeech-v2`, `chibi-asr-v2`) |
+| `beam_size` | speech.cpp's own: how many hypotheses the beam search keeps, for a model that takes it (`chibi-asr-v2`) |
+| `transcript_mode` | speech.cpp's own: `verbatim` (the default), or `clean` (Cohere Transcribe) or `intended` (Haas-ja-v1.5), without fillers and repetitions, or `clean` of chibi-asr-v2 without fillers, for a model that takes it |
 | `voice` | speech.cpp's own: a voice of `--add-voice`, whose speaker a model with focus mode (Haas-ja-v1.5) follows ([models/haas.md](models/haas.md#focus-mode)) |
-| `chunk_size_ms`, `right_context_ms` | speech.cpp's own: the chunk a streaming model computes at a time (Nemotron 3.5 ASR Streaming or ZONOS3-Small), or for Haas-ja-v1.5 the chunk and the audio after it of a stream over the file, whose text is the one a live stream ends with ([models/haas.md](models/haas.md#streaming)) |
+| `chunk_size_ms`, `right_context_ms` | speech.cpp's own: the chunk a streaming model computes at a time (Nemotron 3.5 ASR Streaming, chibi-asr-v2 or ZONOS3-Small), or for Haas-ja-v1.5 the chunk and the audio after it of a stream over the file, whose text is the one a live stream ends with ([models/haas.md](models/haas.md#streaming)) |
 | `chunking_strategy` | `auto`, or OpenAI's `server_vad` object: recognize each region where the detection model finds that someone speaks ([below](#by-regions)) |
 | `noise_reduction` | speech.cpp's own, named after the Realtime session's member: `near_field` or `far_field`, both of which enhance the file whole with the enhancement model before `chunking_strategy` and the recognition. Left out, the file is recognized as it is. A server without an enhancement model refuses it (400, `param` `noise_reduction`) |
 
 - `verbose_json` answers `{"task":"transcribe","language":…,"duration":…,"text":…,"segments":[{"id":0,"start":…,"end":…,"text":…}]}`.
   `duration` is the file's length in seconds. `language` is the tag of the language Qwen3-ASR heard (`ja`, or `ja,en`
   for a long recording in several); a model that names none leaves it out. `segments` come from a model that gives
-  times (ReazonSpeech, Parakeet, Haas, Nemotron 3.5 ASR Streaming, Nemotron 3.5 Transcribe). The granularity `word`
+  times (ReazonSpeech, Parakeet, Haas, Nemotron 3.5 ASR Streaming, Nemotron 3.5 Transcribe, chibi-asr-v2). The granularity `word`
   adds `words`, `[{"word":…,"start":…,"end":…}]`, in which each Japanese or Chinese character is a word of its own. Where Nemotron 3.5
   Transcribe cannot time its text, speech.cpp's own `untimed` says why, and there are neither. Members the recognizers
   have no value for are left out.
@@ -321,8 +322,9 @@ While an utterance goes on, the deltas follow it:
 
 - A request that streams hears the utterance a chunk at a time as the audio comes, and each delta is the text its
   stream has written since the last: words it never changes, each a chunk (and for Haas-ja-v1.5 its right context)
-  after it is said. Every request of Nemotron 3.5 ASR Streaming streams, and so does one of Haas-ja-v1.5 where the
-  server is given `--chunk-size-ms`. The `completed` `transcript` is the stream's own text, which is the recognition of
+  after it is said, or with chibi-asr-v2's beam search once all its hypotheses agree on them. Every request of Nemotron
+  3.5 ASR Streaming streams, and so does one of Haas-ja-v1.5 or chibi-asr-v2 where the server is given
+  `--chunk-size-ms`. The `completed` `transcript` is the stream's own text, which is the recognition of
   the whole utterance with the session's options. The one exception is an utterance longer than the 10 s limit, cut at
   its longest silence: that cut is known only once the speech reaches 10 s, after the stream has heard past it, so
   the deltas may go on past the `completed` `transcript`, as readings' may.
