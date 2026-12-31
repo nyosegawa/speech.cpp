@@ -114,7 +114,7 @@ endif()
 # The families the library runs, by their folders in src/families/, each with its engine, src/engines/<family>-engine.cpp.
 # A WebAssembly build takes the ones SPEECH_WASM_FAMILIES names, so that a page fetches the code of the models it runs
 # and no more; every other build takes them all, which speech and the checks need.
-set(SPEECH_ALL_FAMILIES zonos3-small qwen3-tts irodori-tts drama3 haru fastconformer kanaria qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba maai-vap)
+set(SPEECH_ALL_FAMILIES zonos3-small qwen3-tts irodori-tts drama3 haru fastconformer kanaria chibi-asr-v2 qwen3-asr nemotron-transcribe cohere-transcribe silero-vad sortformer semamba maai-vap)
 if (EMSCRIPTEN)
     set(SPEECH_WASM_FAMILIES silero-vad CACHE STRING "The families of the WebAssembly build, by their folders in src/families/, or all")
     if (SPEECH_WASM_FAMILIES STREQUAL "all")
@@ -219,6 +219,17 @@ speech_family(kanaria
     src/families/kanaria/encoder.cpp
     src/families/kanaria/transducer.cpp
     src/families/kanaria/recognizer.cpp
+)
+
+# chibi-asr-v2 speech recognition (Simulacra): the family.
+speech_family(chibi-asr-v2
+    src/families/chibi-asr-v2/layout.cpp
+    src/families/chibi-asr-v2/frontend.cpp
+    src/families/chibi-asr-v2/encoder.cpp
+    src/families/chibi-asr-v2/words.cpp
+    src/families/chibi-asr-v2/search.cpp
+    src/families/chibi-asr-v2/stream.cpp
+    src/families/chibi-asr-v2/recognizer.cpp
 )
 
 # Cohere Transcribe speech recognition (Cohere Labs): the family.
@@ -619,7 +630,7 @@ add_executable(quantize-check checks/common/quantize-check.cpp)
 target_link_libraries(quantize-check PRIVATE speechcommon)
 
 add_executable(speech-api-check checks/api/speech-api-check.c checks/api/speech-api-irodori.c checks/api/speech-api-drama3.c checks/api/speech-api-recognition.c
-               checks/api/speech-api-transcription-stream.c
+               checks/api/speech-api-transcription-stream.c checks/api/speech-api-searches.c
                checks/api/speech-api-detection.c checks/api/speech-api-detection-stream.c checks/api/speech-api-diarization.c
                checks/api/speech-api-enhancement.c checks/api/speech-api-dialogue.c checks/api/speech-api-turn.c
                checks/api/speech-api-common.c
@@ -662,6 +673,13 @@ foreach(stage frontend encoder transducer)
     target_link_libraries(kanaria-${stage}-check PRIVATE kanaria)
 endforeach()
 
+# The checks of chibi-asr-v2's stages.
+foreach(stage frontend encoder transducer)
+    add_executable(chibi-asr-v2-${stage}-check checks/chibi-asr-v2/chibi-asr-v2-${stage}-check.cpp)
+    target_include_directories(chibi-asr-v2-${stage}-check PRIVATE checks)
+    target_link_libraries(chibi-asr-v2-${stage}-check PRIVATE chibiasrv2)
+endforeach()
+
 # The checks of Cohere Transcribe's stages, which read each dump's meta.json with the JSON reader of `speech`.
 foreach(stage frontend encoder decoder text alignment)
     add_executable(cohere-transcribe-${stage}-check checks/cohere-transcribe/cohere-transcribe-${stage}-check.cpp tools/common/json-reader.cpp)
@@ -685,6 +703,9 @@ endforeach()
 add_executable(kanaria-timing measure/kanaria-timing.cpp)
 target_include_directories(kanaria-timing PRIVATE checks tools/common)
 target_link_libraries(kanaria-timing PRIVATE kanaria)
+add_executable(chibi-asr-v2-timing measure/chibi-asr-v2-timing.cpp)
+target_include_directories(chibi-asr-v2-timing PRIVATE checks tools/common)
+target_link_libraries(chibi-asr-v2-timing PRIVATE chibiasrv2)
 add_executable(fastconformer-timing measure/fastconformer-timing.cpp)
 target_include_directories(fastconformer-timing PRIVATE checks tools/common)
 target_link_libraries(fastconformer-timing PRIVATE fastconformer)

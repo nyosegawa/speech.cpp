@@ -1,0 +1,23 @@
+[project]
+name = "speech-cpp-chibi-asr-v2-reference"
+version = "0"
+description = "Runs chibi-asr-v2's official package to dump reference tensors, and converts its checkpoint to GGUF"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "chibi-asr-v2",
+  "torch==2.10.0",
+  "numpy",
+  "safetensors",
+  "gguf==0.19.0",
+  "soundfile",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'", "sys_platform == 'linux' and platform_machine == 'x86_64'", "sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+[tool.uv.sources]
+# The repository is private until the model's release. Where the commit is not on GitHub or the account cannot read it,
+# git takes it from a local checkout:
+#   git config --global url."file:///<checkout>".insteadOf "https://github.com/simulacra-inc/chibi-asr-v2"
+chibi-asr-v2 = { git = "https://github.com/simulacra-inc/chibi-asr-v2", rev = "47c2249c615fde36b88b9c0ef0dc23d0bd2fd36a" }

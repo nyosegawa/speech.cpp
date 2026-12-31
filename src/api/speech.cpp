@@ -12,6 +12,7 @@
 
 #include "api.h"
 #include "backend.h"
+#include "chibi-asr-v2/layout.h"
 #include "cohere-transcribe/layout.h"
 #include "zonos3-small/layout.h"
 #include "drama3/layout.h"
@@ -61,6 +62,9 @@ const Family families[] = {
 #endif
 #ifdef SPEECH_FAMILY_KANARIA
     {SPEECH_TASK_RECOGNITION, kanaria::layout, describe_kanaria, load_kanaria, nullptr},
+#endif
+#ifdef SPEECH_FAMILY_CHIBI_ASR_V2
+    {SPEECH_TASK_RECOGNITION, chibi_asr_v2::layout, describe_chibi_asr_v2, load_chibi_asr_v2, nullptr},
 #endif
 #ifdef SPEECH_FAMILY_QWEN3_ASR
     {SPEECH_TASK_RECOGNITION, qwen3_asr::layout, describe_qwen3_asr, load_qwen3_asr, nullptr},
@@ -192,6 +196,7 @@ const OptionName vocabulary[] = {
     {"original_text", SPEECH_TYPE_STRING},
     {"codec_decoder", SPEECH_TYPE_STRING},
     {"right_context_ms", SPEECH_TYPE_INT},
+    {"beam_size", SPEECH_TYPE_INT},
 };
 constexpr size_t kOptions = sizeof vocabulary / sizeof vocabulary[0];
 

@@ -958,13 +958,15 @@ elif info["task"] == "recognition":
         kinds = [e["type"].rsplit(".", 1)[1] for e in events if e["item_id"] == first]
         deltas = [e["delta"] for e in events if e["item_id"] == first and e["type"].endswith(".delta")]
         before = kinds[:kinds.index("committed")].count("delta")
-        assert before and all(deltas) and kinds[0] == "speech_started" and kinds[-1] == "completed", kinds
+        chunk = next((o for o in info["options"] if o["name"] == "chunk_size_ms"), None)
+        streams = chunk is not None and ("default" in chunk or any(o.startswith("--chunk-size-ms") for o in options))
+        # A stream by beam search settles a token once every hypothesis has it, which may first be at the end of the audio.
+        late = streams and any(o["name"] == "beam_size" for o in info["options"]) and "greedy" not in options
+        assert (late or before) and all(deltas) and kinds[0] == "speech_started" and kinds[-1] == "completed", kinds
         # Each utterance's deltas join into its text, or stop where the text does not go on from what they gave before
         # its commit; a request that streams (Nemotron 3.5 ASR Streaming, or Haas-ja-v1.5 given --chunk-size-ms) gives a
         # beginning of the text, whose stream's end it is, unless the longest region cut the utterance's region, past
         # which the stream may have heard. The texts are those of the same audio as a file.
-        chunk = next((o for o in info["options"] if o["name"] == "chunk_size_ms"), None)
-        streams = chunk is not None and ("default" in chunk or any(o.startswith("--chunk-size-ms") for o in options))
         fed_path = os.path.join(work, "speech-cli-smoke-fed.wav")
         with open(fed_path, "wb") as f:
             f.write(b"RIFF" + struct.pack("<I", 36 + len(fed)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)

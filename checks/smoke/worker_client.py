@@ -201,6 +201,34 @@ def pcm16(samples):
 REFERENCE_TYPES = (0, 1)
 
 
+def keywords_timed(takes):
+    """Whether a recognition with keywords gives times, `takes` being the options the model takes by name: a model that takes
+    keywords_guard writes the keywords into the text after its decoding, whose tokens then carry no times."""
+    return "keywords" in takes and "keywords_guard" not in takes
+
+
+def dump_searches(dump, clip):
+    """The requests of a dump of reference/chibi-asr-v2/dump.py, `clip` its meta.json: the one without options, each search
+    it ran, whole or streamed with chunk_size_ms, greedy or with a beam_size, without keywords or with its words, for which
+    greedy search needs a keywords_alpha, and the default search without its fillers."""
+    def text(*names):
+        with open(os.path.join(dump, *names), encoding="utf-8") as f:
+            return f.read()
+
+    requests = [("auto", {}, text("text.txt"), []), ("clean", {"transcript_mode": "clean"}, text("search", "full-beam8", "clean.txt"), [])]
+    for name, want in clip["searches"].items():
+        mode, width, *words = name.split("-")
+        members = {"decoding": "greedy"} if width == "beam1" else {"beam_size": int(width.removeprefix("beam"))}
+        if mode == "stream":
+            members["chunk_size_ms"] = 320
+        if words:
+            members["keywords"] = "\n".join(clip["words"])
+            if width == "beam1":
+                members["keywords_alpha"] = clip["greedy_score"]
+        requests.append((name, members, want, []))
+    return requests
+
+
 def dump_vocabularies(dump, takes):
     """Each vocabulary of a dump's words/ (dump.py --words, or --stream --words) where the model takes keywords, as
     (name, members, text): the vocabulary as keywords, its keywords_alpha where it gives one, since the option has no
@@ -246,7 +274,8 @@ def dump_requests(speech, model, dump, options=()):
     request's, and is refused. For one of reference/fastconformer/dump_streaming.py, which keeps each chunk and prompt
     in a folder of its own, the request of the file's default chunk and prompt without options, then each other chunk
     and prompt with chunk_size_ms and the prompt's language (read with speech info --json --meta), the text NeMo's
-    strip_lang_tags leaves and the language of the last tag NeMo's decoding wrote.
+    strip_lang_tags leaves and the language of the last tag NeMo's decoding wrote. For one of
+    reference/chibi-asr-v2/dump.py, the requests of dump_searches().
 
     The text and languages are the reference's for weights in F32 or F16 but a streaming model's. A quantized file's
     rounding, or the audio's rounding to 16-bit samples at a streaming model's near tie, may change a word
@@ -278,6 +307,8 @@ def dump_requests(speech, model, dump, options=()):
     if os.path.isfile(os.path.join(dump, "meta.json")):
         with open(os.path.join(dump, "meta.json"), encoding="utf-8") as f:
             clip = json.load(f)
+    if "searches" in clip:
+        return library_texts(speech, model, dump, options, dump_searches(dump, clip))
     if "transcript_mode" in clip:
         r = subprocess.run([speech, "info", model, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         takes = {o["name"]: o for o in json.loads(r.stdout)["options"]}

@@ -210,8 +210,10 @@ private:
             std::vector<openai::FormPart> parts;
             for (const auto & [field_name, field] : req.form.fields) parts.push_back({field_name, field.content, "", false});
             for (const auto & [file_name, file] : req.form.files) parts.push_back({file_name, file.content, file.filename, true});
+            // A model that takes keywords_guard writes the keywords into the text after its decoding, which leaves no times.
             asked = openai::read_transcription_request(req.is_multipart_form_data(), parts, speech_model_info_name(info.get()),
                                                        speech_model_info_takes(info.get(), SPEECH_OPT_TIMESTAMPS),
+                                                       !speech_model_info_takes(info.get(), SPEECH_OPT_KEYWORDS_GUARD),
                                                        speech_model_info_takes(info.get(), SPEECH_OPT_SPEAKERS), served->defaults());
         } catch (const ApiError & e) {
             send_error(res, e);

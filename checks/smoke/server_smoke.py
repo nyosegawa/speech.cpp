@@ -67,7 +67,7 @@ import tempfile
 import time
 
 from server_client import Server, expect_error
-from worker_client import (MOST_CER, PARAGRAPH, Worker, cer, check_model_information, dump_requests, heard, read_npy,
+from worker_client import (MOST_CER, PARAGRAPH, Worker, cer, check_model_information, dump_requests, heard, keywords_timed, read_npy,
                            speaks_by_sentence)
 
 args = sys.argv[1:]
@@ -440,7 +440,7 @@ else:
             status, _, body = transcribe(fields + [("response_format", "verbose_json")], [("file", name + ".wav", wav)])
             verbose = json.loads(body)
             want_members = {"task", "duration", "text"} | ({"language"} if want_languages else set())
-            want_members |= {"segments"} if "timestamps" in takes and "keywords" not in members else set()
+            want_members |= {"segments"} if "timestamps" in takes and ("keywords" not in members or keywords_timed(takes)) else set()
             want_members |= {"untimed"} if "untimed" in verbose else set()
             assert status == 200 and set(verbose) == want_members and verbose["task"] == "transcribe", (name, request, body)
             assert verbose["text"] == want_request and verbose.get("language") == (",".join(want_languages) or None), (name, request, body)
@@ -525,38 +525,52 @@ else:
         expect_error(transcribe([("transcript_mode", "clean")], [("file", "x.wav", wav)]), 400, "unsupported_parameter", "transcript_mode",
                      "a transcript mode not taken")
     if "keywords" in takes:
-        expect_error(transcribe([("keywords[]", "Haas=ハース"), ("keywords_alpha", "high")], [("file", "x.wav", wav)]), 400, "invalid_type",
+        # A keyword the model takes and one it does not: without a written form, or, for a model that takes no readings,
+        # with a character its vocabulary does not have.
+        keyword, refused = ("ハース", "\U0001F600") if keywords_timed(takes) else ("Haas=ハース", "=ハース")
+        expect_error(transcribe([("keywords[]", keyword), ("keywords_alpha", "high")], [("file", "x.wav", wav)]), 400, "invalid_type",
                      "keywords_alpha", "a keywords_alpha that is no number")
-        expect_error(transcribe([("keywords[]", "Haas=ハース"), ("keywords_alpha", "0")], [("file", "x.wav", wav)]), 400, "unsupported_value",
+        expect_error(transcribe([("keywords[]", keyword), ("keywords_alpha", "0")], [("file", "x.wav", wav)]), 400, "unsupported_value",
                      "keywords_alpha", "a keywords_alpha out of its range")
+        expect_error(transcribe([("keywords_alpha", "2")], [("file", "x.wav", wav)]), 400, "invalid_value", "keywords_alpha",
+                     "a keywords_alpha without keywords")
         expect_error(transcribe([("keywords_guard", "maybe")], [("file", "x.wav", wav)]), 400, "invalid_type", "keywords_guard",
                      "a keywords_guard that is no boolean")
-        expect_error(transcribe([("keywords_guard", "false")], [("file", "x.wav", wav)]), 400, "invalid_value", "keywords_guard",
-                     "a keywords_guard without keywords")
-        expect_error(transcribe([("keywords[]", "Haas=ハース\nAIモデル")], [("file", "x.wav", wav)]), 400, "invalid_value", "keywords[]",
+        expect_error(transcribe([("keywords_guard", "false")], [("file", "x.wav", wav)]), 400,
+                     "invalid_value" if "keywords_guard" in takes else "unsupported_parameter", "keywords_guard", "a keywords_guard without keywords")
+        expect_error(transcribe([("keywords[]", keyword + "\nAIモデル")], [("file", "x.wav", wav)]), 400, "invalid_value", "keywords[]",
                      "a keyword of two lines")
-        expect_error(transcribe([("keywords[]", "=ハース")], [("file", "x.wav", wav)]), 400, "invalid_value", "keywords[]",
-                     "a keyword without a written form")
+        expect_error(transcribe([("keywords[]", refused)], [("file", "x.wav", wav)]), 400, "invalid_value", "keywords[]",
+                     f"the keyword {refused}")
         expect_error(transcribe([("keywords[]", ""), ("keywords[]", " "), ("response_format", "verbose_json")], [("file", "x.wav", wav)]), 400,
                      "invalid_value", "keywords[]", "blank keywords alone")
-        expect_error(transcribe([("keywords[]", "Haas=ハース"), ("response_format", "verbose_json"), ("timestamp_granularities[]", "segment")],
-                                [("file", "x.wav", wav)]), 400, "invalid_value", "timestamps", "a granularity with keywords")
+        segmented = [("response_format", "verbose_json"), ("timestamp_granularities[]", "segment")]
+        if not keywords_timed(takes):
+            expect_error(transcribe([("keywords[]", keyword), *segmented], [("file", "x.wav", wav)]), 400, "invalid_value", "timestamps",
+                         "a granularity with keywords")
         # Keywords given to the server as a flag are the default of every request, which verbose_json then answers without
-        # segments, as it answers a model that gives no times, and whose granularity it refuses. The server stops
-        # meanwhile, so that the model is held once at a time.
+        # segments, as it answers a model that gives no times, and whose granularity it refuses, but for a model that gives
+        # times with keywords. The server stops meanwhile, so that the model is held once at a time.
         out = server.stop()
         if out:
             raise SystemExit(f"the server wrote to stdout: {out[:200]!r}")
-        boosted = Server(speech, [model, *options, "--keywords", "Haas=ハース"])
+        boosted = Server(speech, [model, *options, "--keywords", keyword])
         status, _, body = boosted.transcribe([("response_format", "verbose_json")], [("file", "x.wav", wav)])
-        assert status == 200 and "segments" not in json.loads(body), body
-        expect_error(boosted.transcribe([("response_format", "verbose_json"), ("timestamp_granularities[]", "segment")], [("file", "x.wav", wav)]),
-                     400, "invalid_value", "timestamps", "a granularity with the server's keywords")
+        assert status == 200 and ("segments" in json.loads(body)) == keywords_timed(takes), body
+        if not keywords_timed(takes):
+            expect_error(boosted.transcribe(segmented, [("file", "x.wav", wav)]), 400, "invalid_value", "timestamps",
+                         "a granularity with the server's keywords")
         boosted.stop()
         start_server()
     else:
         expect_error(transcribe([("keywords[]", "Haas=ハース")], [("file", "x.wav", wav)]), 400, "unsupported_parameter", "keywords[]",
                      "keywords not taken")
+    if "beam_size" in takes:
+        expect_error(transcribe([("beam_size", "wide")], [("file", "x.wav", wav)]), 400, "invalid_type", "beam_size", "a beam_size that is no number")
+        expect_error(transcribe([("beam_size", "0")], [("file", "x.wav", wav)]), 400, "unsupported_value", "beam_size",
+                     "a beam_size out of its range")
+    else:
+        expect_error(transcribe([("beam_size", "4")], [("file", "x.wav", wav)]), 400, "unsupported_parameter", "beam_size", "a beam_size not taken")
     expect_error(transcribe([("temperature", "0")], [("file", "x.wav", wav)]), 400, "unknown_parameter", "temperature", "an unknown member")
     expect_error(transcribe([("response_format", "srt")], [("file", "x.wav", wav)]), 400, "unsupported_value", "response_format", "srt")
     expect_error(transcribe([("response_format", "verbose_json"), ("timestamp_granularities[]", "sentence")], [("file", "x.wav", wav)]), 400,

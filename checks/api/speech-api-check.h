@@ -124,7 +124,7 @@ int check_recognition(int argc, char ** argv);
  * What a recognition of a dump asks besides its audio, for the checks of transcriptions given a piece at a time:
  * timestamps where it is not 0, a language, a transcript mode and a voice where they are not NULL, chunk_size_ms where
  * it is above 0, right_context_ms where it is not NULL, keywords where they are not NULL, keywords_alpha where it is
- * above 0 and keywords_guard false where `unguarded` is not 0.
+ * above 0, keywords_guard false where `unguarded` is not 0, and a decoding where it is not NULL.
  */
 typedef struct {
     int timestamps;
@@ -136,6 +136,7 @@ typedef struct {
     const char * keywords;
     double keywords_alpha;
     int unguarded;
+    const char * decoding;
 } StreamAsked;
 
 /**
@@ -149,6 +150,16 @@ int check_transcription_stream(speech_model * model, const float * samples, size
  * takes, two transcriptions at once, another rate, too little audio and the refusals. Returns nonzero on a failure.
  */
 int check_transcription_stream_once(speech_model * model, const float * samples, size_t n, int rate);
+
+/**
+ * The searches of the folder `dump`, which reference/chibi-asr-v2/dump.py wrote, on its `n` samples at the model's `rate`:
+ * whole and streamed, greedy and with each beam_size, without and with its keywords, its fillers kept and dropped, each
+ * text compared with the dump's. Returns nonzero on a failure.
+ */
+int check_searches(speech_model * model, const float * samples, size_t n, int rate, const char * dump);
+
+/** What a model that takes beam_size refuses of it and of keywords, on `n` samples at its `rate`; nonzero on a failure. */
+int check_search_refusals(speech_model * model, const float * samples, size_t n, int rate);
 
 /** Whether a model that does not stream refuses a transcription as unsupported; nonzero on a failure. */
 int check_transcription_refused(speech_model * model, int rate);

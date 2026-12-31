@@ -40,7 +40,7 @@ import time
 
 import region_cut
 from server_client import Server, expect_error
-from worker_client import joined_transcript, read_npy
+from worker_client import joined_transcript, keywords_timed, read_npy
 
 args = sys.argv[1:]
 options = args[args.index("--") + 1:] if "--" in args else []
@@ -115,6 +115,8 @@ name = info["name"]
 # deltas from a stream whose end completes it: Nemotron 3.5 ASR Streaming, and Haas-ja-v1.5 with --chunk-size-ms.
 chunk = next((o for o in info["options"] if o["name"] == "chunk_size_ms"), None)
 streams = chunk is not None and ("default" in chunk or any(o.startswith("--chunk-size-ms") for o in options))
+# A stream by beam search settles a token once every hypothesis has it, which may first be at the end of the audio.
+late = streams and any(o["name"] == "beam_size" for o in info["options"]) and "greedy" not in options
 
 
 def deltas_join(mine, text, cut=False):
@@ -222,13 +224,17 @@ for vocabulary in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
 v = ([m for m in metas if m["text"] != m["plain"]] or metas or [{"vocabulary": {"words": ["Haas=ハース"], "alpha": 2.0, "guard": True}}])[0]["vocabulary"]
 keywords = {"keywords": v["words"], "keywords_alpha": v["alpha"], "keywords_guard": v["guard"]}
 at = "session.audio.input.transcription."
-if any(o["name"] == "keywords" for o in info["options"]):
+takes = {o["name"] for o in info["options"]}
+if keywords_timed(takes):
+    # A model that takes keywords alone, without readings or a guard.
+    keywords = {"keywords": ["ハース", "AI"], "keywords_alpha": 2.0}
+if "keywords" in takes:
     ws.send(session({"model": name, **keywords}))
     assert ws.event()["session"]["audio"]["input"]["transcription"] == {"model": name, "language": None, **keywords}
     appended(ws, pcms[0])
     ws.send({"type": "input_audio_buffer.commit"})
     done = outcome(ws)
-    fields = [("keywords[]", k) for k in v["words"]] + [("keywords_alpha", str(v["alpha"])), ("keywords_guard", json.dumps(v["guard"]))]
+    fields = [("keywords[]", k) for k in keywords["keywords"]] + [(k, json.dumps(v)) for k, v in keywords.items() if k != "keywords"]
     status, _, body = transcribe(fields, [("file", "x.wav", wav24(pcms[0]))])
     # A request that streams (with a chunk_size_ms the server is given) streams the file and each live utterance alike.
     assert status == 200, body
@@ -238,13 +244,13 @@ if any(o["name"] == "keywords" for o in info["options"]):
     assert ws.event()["session"]["audio"]["input"]["transcription"] == {"model": name, "language": None, **keywords}
     ws.send(session({"model": name, "keywords_alpha": 0}, event_id="alpha"))
     realtime_error(ws, "unsupported_value", at + "keywords_alpha", "a keywords_alpha out of its range", "alpha")
-    ws.send(session({"model": name, "keywords": None, "keywords_alpha": None, "keywords_guard": None}))
+    ws.send(session({"model": name, **dict.fromkeys(keywords)}))
     assert ws.event()["session"]["audio"]["input"]["transcription"] == {"model": name, "language": None}
     appended(ws, pcms[0])
     ws.send({"type": "input_audio_buffer.commit"})
     plain = outcome(ws)
     assert plain["type"].endswith(".completed") and plain["transcript"] == wants[0][0], plain
-    print(f"realtime: {len(v['words'])} keywords transcribed as the file with the same fields" + (", streamed" if streams else "") +
+    print(f"realtime: {len(keywords['keywords'])} keywords transcribed as the file with the same fields" + (", streamed" if streams else "") +
           f", {'another text than' if filed != wants[0][0] else 'the same text as'} without them ({filed[:30]!r})" +
           ", kept by a session.update without them and taken away by null")
 else:
@@ -437,7 +443,7 @@ events = until_done(ws)
 item = events[-1]["item_id"]
 kinds = kinds_of(events, item)
 deltas = [e["delta"] for e in events if e["type"].endswith(".delta")]
-assert kinds.index("committed") > 0 and set(kinds[:kinds.index("committed")]) == {"delta"} and kinds[-1] == "completed" and all(deltas), kinds
+assert (late or kinds.index("committed") > 0) and set(kinds[:kinds.index("committed")]) <= {"delta"} and kinds[-1] == "completed" and all(deltas), kinds
 # Where the final text goes on from what the deltas gave while it was said, one more delta gives the rest of it; a
 # request that streams gives a beginning of it. The text is that of the same samples sent as a file.
 deltas_join([e for e in events if e.get("item_id") == item], events[-1]["transcript"])
@@ -559,7 +565,7 @@ by_longest = region_cut.cut_by_longest([(r["start"], r["end"]) for r in found], 
 items = list(dict.fromkeys(e["item_id"] for e in events))
 assert len(items) == len(cut), (items, cut)
 kinds = kinds_of(events, items[0])
-assert kinds[0] == "speech_started" and "delta" in kinds[:kinds.index("speech_stopped")] and kinds[-1] == "completed", kinds
+assert kinds[0] == "speech_started" and (late or "delta" in kinds[:kinds.index("speech_stopped")]) and kinds[-1] == "completed", kinds
 for item, (start, end), longest_cut in zip(items, cut, by_longest):
     mine = [e for e in events if e["item_id"] == item]
     status, _, body = transcribe([], [("file", "x.wav", wav24(spoken[2 * round(start * 24000):2 * round(end * 24000)]))])

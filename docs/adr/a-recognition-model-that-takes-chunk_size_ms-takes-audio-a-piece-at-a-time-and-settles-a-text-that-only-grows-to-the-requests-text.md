@@ -3,11 +3,13 @@
 ## Context
 
 Live transcription (`speech asr --live`, `speech asr -` and the server's Realtime sessions) recognizes each utterance
-of most models again from its start as it grows and sends as deltas what two readings agree on. Two models stream
+of most models again from its start as it grows and sends as deltas what two readings agree on. Some models stream
 instead, and write tokens that nothing after them changes: Nemotron 3.5 ASR Streaming, a cache-aware model that always
 streams chunk by chunk, and Haas-ja-v1.5, which streams by Haas-ASR's buffered steps when a request sets
-`chunk_size_ms`. A request gives them its whole audio at once, so a caller cannot read their text while the audio
-arrives. The C API already takes the audio of a detection, a diarization and an enhancement a piece at a time.
+`chunk_size_ms`. chibi-asr-v2 streams by beam search, whose hypotheses can still change
+([a record of its own](a-stream-that-decodes-by-beam-search-settles-the-text-every-hypothesis-shares-and-stays-late-rather-than-change-a-text.md)).
+A request gives them its whole audio at once, so a caller cannot read their text while the audio arrives. The C API
+already takes the audio of a detection, a diarization and an enhancement a piece at a time.
 
 Haas-ASR's `StreamSession` takes the same buffered steps as `transcribe_streaming()`, though the latter adds a chunk of
 silence after the audio: the silence only lets the buffer reach a last step, and that step hears the audio alone.

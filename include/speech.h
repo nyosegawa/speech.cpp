@@ -62,7 +62,7 @@ extern "C" {
  * version and a minor version of m or more. Version 4.0 is first released with speech.cpp 0.10.0, and a declaration
  * added since says the version that added it.
  */
-#define SPEECH_API_VERSION_MINOR 9
+#define SPEECH_API_VERSION_MINOR 10
 
 /** The SPEECH_API_VERSION_MAJOR the library was built with, for a caller that loads it at run time. */
 SPEECH_API int speech_api_version_major(void);
@@ -244,7 +244,7 @@ typedef enum speech_option {
      * "decoding", a string: how a recognition chooses its tokens from the model's outputs, one of the names the model
      * takes (speech_model_info_option_choice()), compared with case: "beam", a beam search, or "greedy", the most
      * likely token at each step, which takes less time and can write another text. Taken by a model that runs more
-     * than one; it has no neutral value.
+     * than one; it has no neutral value. beam_size sets the width of a beam search where the model offers several.
      */
     SPEECH_OPT_DECODING = 10,
     /**
@@ -396,7 +396,8 @@ typedef enum speech_option {
      * copy of the weights its decoding reads that the model makes there when a request first decodes on the CPU and
      * then keeps, rather than on the GPU. Each step of such a decoding is a small computation, which the CPU computes
      * in less time than a round trip to a GPU takes where its weights are quantized, so the model's default is true
-     * where they are quantized and false where they are F16 or F32 (speech_model_info_option_default_bool()). The two
+     * where they are quantized and false where they are F16 or F32, but for chibi-asr-v2, whose small steps the CPU
+     * computes in less time in every type and whose default is true (speech_model_info_option_default_bool()). The two
      * compute in different arithmetic, which can choose another token where two score almost the same. A model on the
      * CPU decodes there either way.
      */
@@ -502,14 +503,18 @@ typedef enum speech_option {
      * with keywords is refused when the request runs. A stream (chunk_size_ms, or a transcription of audio given a piece
      * at a time) settles the keywords as Haas-ASR's stream does: the end of its text waits while the decodings without
      * and with the keywords disagree or a keyword may be starting. A model whose file offers it takes it (Haas-ja-v1.0
-     * and Haas-ja-v1.5).
+     * and Haas-ja-v1.5). chibi-asr-v2 takes keywords without readings, a character its vocabulary cannot write being
+     * refused when the request runs: its search prefers their characters among the tokens it writes, which have times, so
+     * that it takes timestamps with keywords.
      */
     SPEECH_OPT_KEYWORDS = 60,
     /**
      * "keywords_alpha", a number above 0: how strongly the decoding boosts the keywords, Haas-ASR's alpha. It has no
      * default of its own: without it a request takes Haas-ASR's alpha for the number of keywords, which falls as they grow,
-     * from 2 for 20 keywords or fewer to 1.25 for 500 or more with Haas-ja-v1.0. Setting it without keywords is refused
-     * when the request runs.
+     * from 2 for 20 keywords or fewer to 1.25 for 500 or more with Haas-ja-v1.0. For chibi-asr-v2 it is what each
+     * character of a keyword adds to a hypothesis's score, without it the score its file holds for the beam_size, 1 or
+     * 1.5; greedy decoding, for which the file holds none, needs it. Setting it without keywords is refused when the
+     * request runs.
      */
     SPEECH_OPT_KEYWORDS_ALPHA = 61,
     /**
@@ -575,13 +580,15 @@ typedef enum speech_option {
      * the audio instead, a chunk at a time with right_context_ms after it, and gives the text a live stream of the same
      * audio ends with; a transcription of audio given a piece at a time (speech_transcription_start()) streams it in its
      * checkpoint's 160 ms where the request sets none. ZONOS3-Small also streams on request, in chunks of 500 to
-     * 10000 ms (2000 ms for a live stream with no chunk size) without right_context_ms or prompt. Added in 4.4.
+     * 10000 ms (2000 ms for a live stream with no chunk size) without right_context_ms or prompt. chibi-asr-v2, trained
+     * both ways too, streams in chunks of 320 ms, the one size it takes, without right_context_ms. Added in 4.4.
      */
     SPEECH_OPT_CHUNK_SIZE_MS = 76,
     /**
      * "transcript_mode", a string: the style of a recognition's text, one of the modes its model declares: "verbatim"
-     * keeps fillers and repetitions, "clean" (Cohere Transcribe) or "intended" (Haas-ja-v1.5) leaves them out. Added in
-     * 4.5.
+     * keeps fillers and repetitions, "clean" (Cohere Transcribe) or "intended" (Haas-ja-v1.5) leaves them out. "clean"
+     * of chibi-asr-v2 drops the fillers, which the model writes as tokens of their own, and leaves the rest of the text
+     * as "verbatim" writes it. Added in 4.5.
      */
     SPEECH_OPT_TRANSCRIPT_MODE = 77,
     /**
@@ -637,7 +644,13 @@ typedef enum speech_option {
      * they are spoken, and a longer right context is more accurate. Setting it without chunk_size_ms is refused when the
      * request runs, but for a transcription of audio given a piece at a time, which always streams. Added in 4.8.
      */
-    SPEECH_OPT_RIGHT_CONTEXT_MS = 86
+    SPEECH_OPT_RIGHT_CONTEXT_MS = 86,
+    /**
+     * "beam_size", an integer: how many hypotheses the beam search of a recognition keeps, one of the widths the model has
+     * settings for (4 or 8 for chibi-asr-v2); a wider beam is more accurate and takes longer. Setting it with greedy
+     * decoding is refused when the request runs. Added in 4.10.
+     */
+    SPEECH_OPT_BEAM_SIZE = 87
 } speech_option;
 
 /** The type of an option's values, which names the setter that takes them. */
@@ -1303,10 +1316,10 @@ SPEECH_API speech_status speech_enhance(speech_request * request, speech_audio_c
 
 /*
  * Recognitions of audio that arrives a piece at a time, as from a microphone, for a recognition model that streams, one
- * that takes chunk_size_ms (speech_model_info_takes()): Nemotron 3.5 ASR Streaming and Haas-ja-v1.5. The model computes
- * each chunk of audio once it and the audio the chunk waits for have arrived, and its decoding writes tokens that
- * nothing after them changes, so that the text settled so far only grows. Once the audio has ended, the result is the
- * one speech_transcribe() gives for all of it with the same options and with chunk_size_ms set to the chunk the
+ * that takes chunk_size_ms (speech_model_info_takes()): Nemotron 3.5 ASR Streaming, Haas-ja-v1.5, ZONOS3-Small and
+ * chibi-asr-v2. The model computes each chunk of audio once it and the audio the chunk waits for have arrived, and the
+ * text settled so far holds what nothing after it changes, so that it only grows. Once the audio has ended, the result
+ * is the one speech_transcribe() gives for all of it with the same options and with chunk_size_ms set to the chunk the
  * transcription streamed with, byte for byte, however it was cut into pieces. A transcription is used by one thread at
  * a time. Added in 4.8.
  */
@@ -1317,12 +1330,12 @@ typedef struct speech_transcription speech_transcription;
  * `request`, checked as speech_transcribe() checks them and copied; the request is left as it was. It streams in the
  * request's chunk_size_ms or else in the model's: Nemotron 3.5 ASR Streaming's default, and for Haas-ja-v1.5, whose
  * request has no default chunk, the chunk of its checkpoint's streaming window, 160 ms, with right_context_ms.
- * ZONOS3-Small uses 2000 ms by default and retains just over 100 ms for its final chunk.
- * Haas-ja-v1.5 takes keywords, whose settled text waits while a keyword may be starting. A request that has audio is
- * SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as its audio would go unused, and so is a rate that
- * speech_request_set_audio() refuses. A recognition model that does not take chunk_size_ms, and a model of another
- * task, are SPEECH_ERROR_UNSUPPORTED. On success `*transcription` is a transcription that speech_transcription_free()
- * frees before the model. Added in 4.8.
+ * ZONOS3-Small uses 2000 ms by default and retains just over 100 ms for its final chunk, and chibi-asr-v2 streams in
+ * its one chunk of 320 ms. Haas-ja-v1.5 takes keywords, whose settled text waits while a keyword may be starting. A
+ * request that has audio is SPEECH_ERROR_INVALID_ARGUMENT naming "audio", as its audio would go unused, and so is a
+ * rate that speech_request_set_audio() refuses. A recognition model that does not take chunk_size_ms, and a model of
+ * another task, are SPEECH_ERROR_UNSUPPORTED. On success `*transcription` is a transcription that
+ * speech_transcription_free() frees before the model. Added in 4.8.
  */
 SPEECH_API speech_status speech_transcription_start(const speech_request * request, int sample_rate, speech_transcription ** transcription);
 
@@ -1352,11 +1365,12 @@ SPEECH_API speech_status speech_transcription_end(speech_transcription * transcr
  * The text settled so far, UTF-8: that of the tokens decoded, less an end that a later token may still change, as a
  * byte of a character not yet whole or a space that a punctuation mark after it removes. With keywords, it is the text
  * Haas-ASR's stream settles: the decodings without and with the keywords chosen between as a recognition of the whole
- * audio chooses, up to where they last agree, before any keyword that may be starting. Each text is a prefix, byte for
- * byte, of every later one and of the result's text, which it is once the audio has ended. It trails the audio pushed
- * by the chunk under way and, for Haas-ja-v1.5, its right_context_ms. The string is owned by the transcription and lives
- * until the next speech_transcription_push(), speech_transcription_end() or speech_transcription_free() of it. NULL for
- * a NULL transcription. Added in 4.8.
+ * audio chooses, up to where they last agree, before any keyword that may be starting. With chibi-asr-v2's beam search,
+ * it is the text every hypothesis of the beam shares. Each text is a prefix, byte for byte, of every later one and of
+ * the result's text, which it is once the audio has ended. It trails the audio pushed by the chunk under way and, for
+ * Haas-ja-v1.5, its right_context_ms. The string is owned by the transcription and lives until the next
+ * speech_transcription_push(), speech_transcription_end() or speech_transcription_free() of it. NULL for a NULL
+ * transcription. Added in 4.8.
  */
 SPEECH_API const char * speech_transcription_text(const speech_transcription * transcription);
 

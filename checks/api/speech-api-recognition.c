@@ -24,8 +24,9 @@
  * and cancels a request from another thread while it runs, its result then without text or language. A model with focus
  * mode takes the voices of --voice NAME=FILE, each a voice file or a WAVE file, and recognizes the audio of each dump
  * of dump.py --speaker with the voice named after the dump's speaker; it refuses a voice file made with a loudness. A
- * model that takes chunk_size_ms takes each dump's audio a piece at a time as well (speech-api-transcription-stream.c),
- * and any other refuses a transcription of audio given so.
+ * model that takes beam_size gives the text of every search of a dump of reference/chibi-asr-v2/dump.py
+ * (speech-api-searches.c). A model that takes chunk_size_ms takes each dump's audio a piece at a time as well
+ * (speech-api-transcription-stream.c), and any other refuses a transcription of audio given so.
  */
 
 #include <stdlib.h>
@@ -523,10 +524,10 @@ static int check_refusals(speech_model * model, const char * model_path, const f
     // the most the model writes, are more than the decoder's positions, for a model that takes a chunk, which pads any
     // audio to an encoder frame and recognizes it, one of a chunk within the option's range that the model does not
     // stream in, fixed with the default chunk or, for a model whose chunk has no default (Haas-ja-v1.5, which streams
-    // only when asked to), the least, or, for another model that takes no prompt, one of less audio than the model
-    // recognizes. A model that hears its
-    // audio with silence on either side, as Kanaria and reazonspeech-v2 do, recognizes audio of any length, so that its
-    // request of 100 samples runs and is then refused a second run.
+    // only when asked to), the least, or, for another model that takes no prompt, one that streams in one chunk alone
+    // (chibi-asr-v2) among them, one of less audio than the model recognizes. A model that hears its audio with silence
+    // beside it, as Kanaria, reazonspeech-v2 and chibi-asr-v2 do, recognizes audio of any length, so that its request of
+    // 100 samples runs and is then refused a second run.
     const int takes_chunk = speech_model_info_takes(info, SPEECH_OPT_CHUNK_SIZE_MS);
     int64_t chunk_ms = 0;
     double least = 0, most = 0;
@@ -537,6 +538,7 @@ static int check_refusals(speech_model * model, const char * model_path, const f
         return fail("the default or range of chunk_size_ms");
     }
     if (takes_chunk && !chunk_ms) chunk_ms = (int64_t) least;
+    const int refuses_chunk = least < most;
     char * long_prompt = NULL;
     if (takes_prompt) {
         const size_t words = 70000;
@@ -544,21 +546,21 @@ static int check_refusals(speech_model * model, const char * model_path, const f
         for (size_t i = 0; i < words; i++) memcpy(long_prompt + 5 * i, " word", 5);
         long_prompt[words * 5] = '\0';
     }
-    if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, takes_prompt || takes_chunk ? n : 100, rate) != SPEECH_OK ||
+    if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, takes_prompt || refuses_chunk ? n : 100, rate) != SPEECH_OK ||
         (takes_prompt && speech_request_set_string(r, SPEECH_OPT_PROMPT, long_prompt) != SPEECH_OK) ||
-        (takes_chunk && speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, (int64_t) least + 1) != SPEECH_OK)) {
+        (refuses_chunk && speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, (int64_t) least + 1) != SPEECH_OK)) {
         return fail("a request");
     }
     const speech_status refused = speech_transcribe(r);
     if (takes_prompt) {
         ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "prompt", "a prompt of 70000 words") && speech_request_set_string(r, SPEECH_OPT_PROMPT, "") == SPEECH_OK;
-    } else if (takes_chunk) {
+    } else if (refuses_chunk) {
         ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "chunk_size_ms", "a chunk the model does not stream in") &&
               speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, chunk_ms) == SPEECH_OK;
     } else if (refused != SPEECH_OK) {
         ok &= expect(refused, SPEECH_ERROR_OUT_OF_RANGE, "audio", "100 samples of audio") && speech_request_set_audio(r, samples, n, rate) == SPEECH_OK;
     }
-    if (refused == SPEECH_OK && !takes_prompt && !takes_chunk) {
+    if (refused == SPEECH_OK && !takes_prompt && !refuses_chunk) {
         ok &= expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, NULL, "a request of 100 samples run again after its work");
     } else {
         ok &= expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request run again with what it was refused for set right") &&
@@ -605,29 +607,35 @@ static int check_refusals(speech_model * model, const char * model_path, const f
               expect(speech_transcribe(r), SPEECH_OK, NULL, "the same stream given the whole audio");
         speech_request_free(r);
     }
-    // A model that takes keywords refuses keywords_alpha without them, timestamps with them, keywords of blank lines
-    // alone and a keyword without a written form before the work, so that the same request, given keywords that it
-    // takes, runs: its text that of the keywords alone.
+    // A model that takes keywords refuses keywords_alpha without them, keywords of blank lines alone and a keyword it
+    // cannot take, and, where it writes the keywords into the text after the decoding, as Haas-ASR does with
+    // keywords_guard to undo it, timestamps with them, before the work, so that the same request, given keywords that it
+    // takes, runs: its text that of the keywords alone, or, where the decoding's own tokens write them, with segments.
     if (speech_model_info_takes(info, SPEECH_OPT_KEYWORDS)) {
+        const int rewrites = speech_model_info_takes(info, SPEECH_OPT_KEYWORDS_GUARD);
+        const char * taken = rewrites ? "Haas=ハース,ハウス\n\nAIモデル\n" : "ハース\n\n AIモデル \n";
+        const char * refused = rewrites ? "Haas=ハース\n =はーす" : "ハース\n\U0001F600";
         if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, n, rate) != SPEECH_OK ||
             speech_request_set_float(r, SPEECH_OPT_KEYWORDS_ALPHA, 3) != SPEECH_OK ||
             (takes_timestamps && speech_request_set_bool(r, SPEECH_OPT_TIMESTAMPS, 1) != SPEECH_OK)) {
             return fail("a request with keywords_alpha");
         }
         ok &= expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, "keywords_alpha", "keywords_alpha without keywords") &&
-              expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース,ハウス\n\nAIモデル\n"), SPEECH_OK, NULL, "keywords after the refusal") &&
-              (!takes_timestamps ||
+              expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, taken), SPEECH_OK, NULL, "keywords after the refusal") &&
+              (!takes_timestamps || !rewrites ||
                (expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, "timestamps", "timestamps with keywords") &&
                 expect(speech_request_set_bool(r, SPEECH_OPT_TIMESTAMPS, 0), SPEECH_OK, NULL, "no timestamps after the refusal"))) &&
               expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, " \n\t\n"), SPEECH_OK, NULL, "keywords after the refusal") &&
               expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, "keywords", "keywords of blank lines alone") &&
-              expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース\n =はーす"), SPEECH_OK, NULL, "keywords after the refusal") &&
-              expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, "keywords", "a keyword without a written form") &&
-              expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース,ハウス\n\nAIモデル\n"), SPEECH_OK, NULL, "keywords after the refusal") &&
+              expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, refused), SPEECH_OK, NULL, "keywords after the refusal") &&
+              expect(speech_transcribe(r), SPEECH_ERROR_INVALID_ARGUMENT, "keywords",
+                     rewrites ? "a keyword without a written form" : "a keyword the vocabulary cannot write") &&
+              expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, taken), SPEECH_OK, NULL, "keywords after the refusal") &&
               expect(speech_transcribe(r), SPEECH_OK, NULL, "the same request with keywords it takes");
         const speech_result * with_keywords = speech_request_result(r);
-        if (!with_keywords || speech_result_text(with_keywords)[0] == '\0' || speech_result_segment_count(with_keywords) != 0) {
-            fprintf(stderr, "FAIL: a recognition with keywords has no text, or has segments\n");
+        if (!with_keywords || speech_result_text(with_keywords)[0] == '\0' ||
+            (speech_result_segment_count(with_keywords) != 0) != (takes_timestamps && !rewrites)) {
+            fprintf(stderr, "FAIL: a recognition with keywords has no text, or has segments where its keywords rewrite the text or none where they do not\n");
             ok = 0;
         }
         speech_request_free(r);
@@ -722,6 +730,8 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         return 1;
     }
     const int timestamps = speech_model_info_takes(info, SPEECH_OPT_TIMESTAMPS);
+    // A model with several widths of beam search is one whose dumps hold the text of every search.
+    const int searches = speech_model_info_takes(info, SPEECH_OPT_BEAM_SIZE);
     // A model that takes chunk_size_ms takes its audio a piece at a time as well.
     const int streams = speech_model_info_takes(info, SPEECH_OPT_CHUNK_SIZE_MS);
     const Asked plain = {timestamps, NULL, NULL, NULL, -1};
@@ -835,6 +845,10 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
         if (streams) {
             const StreamAsked pushed = {timestamps, asked.language, asked.transcript_mode, asked.voice, asked.chunk_size_ms, asked.right_context_ms};
             ok = check_transcription_stream(model, audio[d], n, rate, dumps[d], pushed) == 0 && ok;
+            // The greedy decoding of a model whose default is a beam search, whose text settles as the audio arrives.
+            StreamAsked greedy = pushed;
+            greedy.decoding = "greedy";
+            if (searches) ok = check_transcription_stream(model, audio[d], n, rate, dumps[d], greedy) == 0 && ok;
         }
         // The same audio with the dump's text as its draft, whose tokens the model checks against those it writes.
         if (speech_model_info_takes(info, SPEECH_OPT_DRAFT)) {
@@ -882,6 +896,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             free(name);
             free(prompt);
         }
+        if (searches) ok = check_searches(model, audio[d], n, rate, dumps[d]) == 0 && ok;
         // The decodings other than the default.
         for (size_t k = 0; k < speech_model_info_option_choice_count(info, SPEECH_OPT_DECODING); k++) {
             const char * decoding = speech_model_info_option_choice(info, SPEECH_OPT_DECODING, k);
@@ -1000,6 +1015,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
     free(text);
     free(tripled);
     if (check_refusals(model, model_path, audio[shortest], n, rate) != 0) return 1;
+    if (searches && check_search_refusals(model, audio[shortest], n, rate) != 0) return 1;
     if (streams ? check_transcription_stream_once(model, audio[shortest], n, rate) != 0 : check_transcription_refused(model, rate) != 0) {
         return 1;
     }
@@ -1084,7 +1100,7 @@ int check_recognition(int argc, char ** argv) {
         }
     }
     if (n_dumps == 0) {
-        fprintf(stderr, "give at least one dump folder of reference/fastconformer/dump.py or reference/qwen3-asr/dump.py\n");
+        fprintf(stderr, "give at least one dump folder of reference/<model>/dump.py\n");
         return 2;
     }
 

@@ -6,8 +6,8 @@ one second and checks that the text is the dump's, the languages the one qwen-as
 FastConformer, which writes none, a member left out), and the stop complete, for each request a Qwen3-ASR dump holds
 with its forced language and its prompt, each decoding other than the default that a FastConformer dump holds and each
 vocabulary of its words/ as keywords where the model takes them, that
-a language the model only checks changes nothing, and with timestamps, where the model takes them and the request has
-no keywords, that the segments and tokens join into the text in time order, with speakers, for a Nemotron 3.5 Transcribe dump of the model card's
+a language the model only checks changes nothing, each search of a dump of reference/chibi-asr-v2/dump.py, and with
+timestamps, where the model takes them and the request has no keywords that leave it no times, that the segments and tokens join into the text in time order, with speakers, for a Nemotron 3.5 Transcribe dump of the model card's
 prompt for speaker tags, that each segment has its speaker, or where the model cannot time its text, that it says why
 and has neither; that the chunks of two requests may interleave and the requests are
 answered in the order of their transcribes; cancels while a request collects chunks (whose later lines are dropped and
@@ -38,7 +38,7 @@ import os
 import sys
 import time
 
-from worker_client import Worker, dump_requests, pcm16, read_npy, short
+from worker_client import Worker, dump_requests, keywords_timed, pcm16, read_npy, short
 
 args = sys.argv[1:]
 flags = args[args.index("--") + 1:] if "--" in args else []
@@ -115,8 +115,8 @@ for d in dumps:
             if not options["language"]["steers"]:
                 members = {**members, "language": info["languages"][0]}
         id = f"{name}/{request}"
-        # A recognition with keywords has no times, and timestamps with them is refused (below).
-        times = {} if "keywords" in members else timed
+        # Keywords written into the text after the decoding leave it no times, and timestamps with them is refused (below).
+        times = {} if "keywords" in members and not keywords_timed(options) else timed
         t1 = time.perf_counter()
         send_audio(id, audio[name], **members, **times)
         sent = time.perf_counter()
@@ -236,7 +236,7 @@ if "decoding" in options:
 else:
     send_audio("j4", short_pcm, decoding="greedy")
     expect_error("j4", "unsupported", "decoding", "a decoding to a model that takes none")
-if "keywords" in options and timed:
+if "keywords" in options and timed and not keywords_timed(options):
     send_audio("j5", short_pcm, keywords="Haas=ハース", **timed)
     expect_error("j5", "invalid_argument", "timestamps", "timestamps with keywords")
 w.request({"type": "transcribe", "id": "k", "sample_rate": rate})

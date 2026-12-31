@@ -437,6 +437,8 @@ std::unique_ptr<Engine> load_fastconformer(const std::string & path, ggml_backen
 void make_fastconformer_voice(const std::string & model_path, const VoiceRecipe & recipe, const std::string & voice_path, ggml_backend_t backend);
 FamilyInfo describe_kanaria(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_kanaria(const std::string & path, ggml_backend_t backend, int threads);
+FamilyInfo describe_chibi_asr_v2(const std::shared_ptr<const ModelFile> & file);
+std::unique_ptr<Engine> load_chibi_asr_v2(const std::string & path, ggml_backend_t backend, int threads);
 
 FamilyInfo describe_qwen3_asr(const std::shared_ptr<const ModelFile> & file);
 std::unique_ptr<Engine> load_qwen3_asr(const std::string & path, ggml_backend_t backend, int threads);

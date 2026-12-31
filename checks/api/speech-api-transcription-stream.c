@@ -1,15 +1,16 @@
 /*
  * The recognitions of audio given a piece at a time, part of speech-api-check's transcribe mode for a model that takes
- * chunk_size_ms. Each dump's audio, with the options its recognition asks for, is pushed in pieces of one sample, 10 ms,
- * 0.37 s and of random sizes from a fixed seed, and whole, and must give, once ended, the result that speech_transcribe()
- * gives for the same audio and options with chunk_size_ms set to the chunk the transcription streamed in: the text, the
- * stop, the languages and the tokens and segments with their times, exactly. Every text read after a push must be a
- * prefix of the next and of the result's text, and, before the end, the text must hold the tokens the reference ends
- * well before the audio's end, so that it settles as the audio arrives. The time from the end of a token's audio to
- * its settled text, in audio pushed, is printed for pieces of 10 ms. Once per model: the shortest dump in every chunk
- * the model takes, two transcriptions on one model pushed in turn with a request between their pushes, audio at three
- * times the model's rate against a request of the same audio, keywords for a model that takes them, whose texts grow by
- * prefixes to the request's text with the same keywords, and what a transcription refuses.
+ * chunk_size_ms. Each dump's audio, with the options its recognition asks for, is pushed in pieces of one sample, 10
+ * ms, 0.37 s and of random sizes from a fixed seed, and whole, and must give, once ended, the result that
+ * speech_transcribe() gives for the same audio and options with chunk_size_ms set to the chunk the transcription
+ * streamed in: the text, the stop, the languages and the tokens and segments with their times, exactly. Every text read
+ * after a push must be a prefix of the next and of the result's text, and, before the end, the text must hold the
+ * tokens the reference ends well before the audio's end, so that it settles as the audio arrives, but for a beam search
+ * with beam_size, whose text settles only where its hypotheses come to agree. The time from the end of a token's audio
+ * to its settled text, in audio pushed, is printed for pieces of 10 ms. Once per model: the shortest dump in every
+ * chunk the model takes, two transcriptions on one model pushed in turn with a request between their pushes, audio at
+ * three times the model's rate against a request of the same audio, keywords for a model that takes them, whose texts
+ * grow by prefixes to the request's text with the same keywords, and what a transcription refuses.
  */
 
 #include <math.h>
@@ -48,6 +49,7 @@ static speech_status set_asked(speech_request * r, const StreamAsked * asked) {
     if (s == SPEECH_OK && asked->keywords) s = speech_request_set_string(r, SPEECH_OPT_KEYWORDS, asked->keywords);
     if (s == SPEECH_OK && asked->keywords_alpha > 0) s = speech_request_set_float(r, SPEECH_OPT_KEYWORDS_ALPHA, asked->keywords_alpha);
     if (s == SPEECH_OK && asked->unguarded) s = speech_request_set_bool(r, SPEECH_OPT_KEYWORDS_GUARD, 0);
+    if (s == SPEECH_OK && asked->decoding) s = speech_request_set_string(r, SPEECH_OPT_DECODING, asked->decoding);
     return s;
 }
 
@@ -202,7 +204,10 @@ static int lag_ms(const speech_model_info * info, const StreamAsked * asked) {
     return (int) (chunk + right);
 }
 
-/** The chunk a transcription streams in where `asked` sets none: the model's default, or the file's window chunk. */
+/**
+ * The chunk a transcription streams in where `asked` sets none: the model's default, the only one it takes, or the file's
+ * window chunk.
+ */
 static int stream_chunk(const speech_model_info * info, const StreamAsked * asked) {
     if (asked->chunk_size_ms > 0) return asked->chunk_size_ms;
     int64_t chunk = 0;
@@ -210,6 +215,10 @@ static int stream_chunk(const speech_model_info * info, const StreamAsked * aske
         speech_model_info_option_default_int(info, SPEECH_OPT_CHUNK_SIZE_MS, &chunk);
         return (int) chunk;
     }
+    double least = 0, most = 0;
+    int exclusive = 0;
+    speech_model_info_option_range(info, SPEECH_OPT_CHUNK_SIZE_MS, &least, &most, &exclusive);
+    if (least == most) return (int) least;
     if (!strcmp(speech_model_info_architecture(info), "zonos3-small-asr")) return 2000;
     const char * keys[] = {"fastconformer.unified.chunk", "fastconformer.frontend.hop_length", "fastconformer.encoder.subsampling_factor"};
     long values[3] = {0, 0, 0};
@@ -237,6 +246,7 @@ int check_transcription_stream(speech_model * model, const float * samples, size
         speech_model_info_free(info);
         return fail("speech_transcribe() of the audio the transcription takes");
     }
+    const int searches = speech_model_info_takes(info, SPEECH_OPT_BEAM_SIZE) && !(asked.decoding && !strcmp(asked.decoding, "greedy"));
     int ok = 1;
     for (int kind = 0; kind < N_PIECES; kind++) {
         char * found = NULL;
@@ -252,7 +262,7 @@ int check_transcription_stream(speech_model * model, const float * samples, size
         const int same = found && !strcmp(found, want);
         // Every token that ends more than the chunk, its right context and half a second before the end of the audio
         // has been decoded before the end, all but the last of them settled.
-        const size_t settled = text_before(want, seconds - lag / 1000.0 - 0.5);
+        const size_t settled = searches ? 0 : text_before(want, seconds - lag / 1000.0 - 0.5);
         const size_t whole = strlen(strstr(want, "\ntext ") + 6) - strlen(strstr(want, "\nlanguages"));
         const int early = kind == N_PIECES - 1 || growth.before_end >= settled;
         printf("  %s, chunk %d ms, pieces of %s: %.2f s in %.3f s, result %s, texts %s, %zu of %zu bytes settled before the end (%zu due)\n", name,
@@ -371,13 +381,16 @@ int check_transcription_stream_once(speech_model * model, const float * samples,
     free(want);
 
     // Keywords, which Haas-ASR's guard settles as the audio arrives: a vocabulary of names FLEURS' utterances say, at the
-    // default alpha in pieces of every size, and boosted strongly, guarded and not, in pieces of 10 ms and whole. Each
-    // text read must be a prefix of the next and the end the request's text with the same keywords.
+    // default alpha in pieces of every size, and boosted strongly, guarded and, where the model has a guard, not, in
+    // pieces of 10 ms and whole. Each text read must be a prefix of the next and the end the request's text with the same
+    // keywords. A model whose search writes the keywords, without a guard, takes them without readings and with times.
+    const int guards = speech_model_info_takes(info, SPEECH_OPT_KEYWORDS_GUARD);
     if (speech_model_info_takes(info, SPEECH_OPT_KEYWORDS)) {
-        const char * names = "Mendoza=メンドーサ\nSchengen=シェンゲン\nLiggins=リギンズ\nGreenwich=グリニッジ\nセシウム\nヨット=よっと";
-        for (int variant = 0; variant < 3; variant++) {
+        const char * names = guards ? "Mendoza=メンドーサ\nSchengen=シェンゲン\nLiggins=リギンズ\nGreenwich=グリニッジ\nセシウム\nヨット=よっと"
+                                    : "メンドーサ\nシェンゲン\nリギンズ\nグリニッジ\nセシウム\nヨット";
+        for (int variant = 0; variant < (guards ? 3 : 2); variant++) {
             StreamAsked asked = chunked;
-            asked.timestamps = 0;
+            if (guards) asked.timestamps = 0;
             asked.keywords = names;
             asked.keywords_alpha = variant ? 6 : 0;
             asked.unguarded = variant == 2;
@@ -437,8 +450,10 @@ int check_transcription_stream_once(speech_model * model, const float * samples,
     ok &= expect(speech_transcription_start(NULL, rate, &t), SPEECH_ERROR_INVALID_ARGUMENT, NULL, "a transcription of no request") && !t;
     ok &= expect(speech_transcription_start(r, rate, NULL), SPEECH_ERROR_INVALID_ARGUMENT, NULL, "a transcription without its handle");
     ok &= expect(speech_transcription_start(r, 0, &t), SPEECH_ERROR_INVALID_ARGUMENT, "audio", "a transcription at 0 Hz") && !t;
-    ok &= expect(speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, (int64_t) least + 1), SPEECH_OK, NULL, "a chunk within the range");
-    ok &= expect(speech_transcription_start(r, rate, &t), SPEECH_ERROR_OUT_OF_RANGE, "chunk_size_ms", "a chunk the model does not stream in") && !t;
+    if (least < most) {
+        ok &= expect(speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, (int64_t) least + 1), SPEECH_OK, NULL, "a chunk within the range");
+        ok &= expect(speech_transcription_start(r, rate, &t), SPEECH_ERROR_OUT_OF_RANGE, "chunk_size_ms", "a chunk the model does not stream in") && !t;
+    }
     ok &= expect(speech_request_set_int(r, SPEECH_OPT_CHUNK_SIZE_MS, (int64_t) least), SPEECH_OK, NULL, "the least chunk");
     if (speech_model_info_takes(info, SPEECH_OPT_RIGHT_CONTEXT_MS)) {
         ok &= expect(speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, 1), SPEECH_OK, NULL, "a right context within the range") &&
@@ -446,7 +461,7 @@ int check_transcription_stream_once(speech_model * model, const float * samples,
               !t &&
               expect(speech_request_set_int(r, SPEECH_OPT_RIGHT_CONTEXT_MS, 0), SPEECH_OK, NULL, "a right context of none");
     }
-    if (speech_model_info_takes(info, SPEECH_OPT_KEYWORDS)) {
+    if (guards) {
         ok &= expect(speech_request_set_string(r, SPEECH_OPT_KEYWORDS, "Haas=ハース"), SPEECH_OK, NULL, "keywords") &&
               expect(speech_request_set_bool(r, SPEECH_OPT_TIMESTAMPS, 1), SPEECH_OK, NULL, "timestamps") &&
               expect(speech_transcription_start(r, rate, &t), SPEECH_ERROR_INVALID_ARGUMENT, "timestamps", "timestamps with keywords") && !t &&
