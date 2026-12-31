@@ -25,9 +25,10 @@ speech serve chibi-asr-v2                                             # POST /v1
   `Stream`.
 - The default is a beam search that keeps 8 hypotheses. `beam_size` 4 takes less time, and `decoding` `greedy` the
   least.
-- Audio without any speech often gets a short word such as あっ。 or ああ。 from the beam search, as from the official
-  package's: 80 of 120 stretches of silence and faint noise, 0.5 to 20 s long, did when recognized whole, and 20 when
-  streamed. With `decoding` `greedy`, none did. `--vad` passes the model only the audio where it finds speech.
+- Give it audio with speech, such as the stretches `--vad` finds. On audio without any, the beam search often writes a
+  short word such as あっ。 or ああ。, as the official package's does: on 27 of 40 stretches of digital silence and 53 of 80
+  of faint noise, 0.5 to 20 s long, recognized whole. A stream wrote one on none of the silence and on 20 of the noise,
+  or 16 with `decoding` `greedy`, which wrote none on whole audio. With `--vad silero-vad`, none of the 120 got a text.
 - On a GPU, the encoder runs on the GPU and the decoding on the CPU, whose small steps it computes in less time. The
   first request that decodes on the CPU copies the weights the decoding reads into the CPU's memory and keeps them. The
   CPU then computes with `--threads`.
@@ -40,9 +41,10 @@ change. A stream here gives only text that no later audio changes.
 The model writes six fillers as tokens of their own: えー、, あの、, あのー、, えっと、, えーと、 and ええと、. `transcript_mode`
 `clean` leaves those tokens out, and the rest of the text stays as `verbatim`, the default, writes it.
 
-The model sometimes spells a filler in ordinary characters instead. `clean` leaves such a filler out where one of the
-tokens could stand: at the start of the text or right after 、, 。, ？ or ！, also several in a row. A filler spelled
-anywhere else stays, and so does a word without its 、, such as あの before a noun or ええ for yes.
+The model sometimes spells a filler in ordinary characters instead. `clean` leaves such a filler out at the start of the
+text, right after 、, 。, ？ or ！, and right after another filler it leaves out. A filler spelled anywhere else stays, such
+as えっと、 after a word without a mark in 資料はえっと、, and so does a word without its 、, such as あの before a noun or ええ
+for yes.
 
 ## Words to prefer
 

@@ -12,7 +12,7 @@ import os
 REPOSITORY = "simulacra-inc/chibi-asr-v2"
 REVISION = "v0.1.0"
 FILES = {
-    "config.json": (47999, "e64c483d8d1b392efad0950446106d71793d047ec3d64ff2d3817873e6b05692"),
+    "config.json": (48033, "ebba3373cd305d72250d2f6944589013f92cb3f157324e7e1dc6779440f99817"),
     "model.safetensors": (100061160, "e06c6874d84b1cc6345f983186f263187dae9c1038616e797f4b206873cbe7c8"),
 }
 

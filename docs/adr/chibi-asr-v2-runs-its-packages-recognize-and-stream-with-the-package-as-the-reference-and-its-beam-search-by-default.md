@@ -29,7 +29,8 @@ no limit on the length of the audio, and attention over a whole recording takes 
   development sets chose for the width. For greedy search they chose none, so a request with `keywords` there says one.
   The words are part of the search that writes the tokens, so `timestamps` goes with them, unlike Haas's.
 - **`transcript_mode` `clean` drops the fillers the package drops**: the filler tokens, and a filler spelled in
-  characters where such a token could stand, at the start of the text or after 、, 。, ？ or ！. It changes nothing else.
+  characters at the start of the text, after a filler it drops, or after 、, 。, ？ or ！, the marks the checkpoint's
+  `filler_before` gives. It changes nothing else.
 - **The decoding computes on the CPU by default in every weight type.** Its matrices are 256 wide and a step reads one
   frame, which the CPU computes in less time than a round trip to a GPU: on 43.8 s of audio in F32 on an Apple M5, 70 ms
   against 127 ms on Metal greedily, and 180 against 460 ms with a beam of 8.
@@ -50,7 +51,8 @@ The alternatives were turned down:
 - Streaming long audio rather than cutting it. A stream hears nothing of what follows: 6.92% on the same three joins.
 - Leaving out the padding after a whole utterance. Of 120 stretches of silence and faint noise, the beam search of 8 then
   gives none a text, where with the padding it gives 80 a short one such as あっ。. But it is not what the package
-  computes, and two of the eight clips of the reference lose their last 。.
+  computes, which keeps the padding for what it gains on speech and says to give `recognize()` speech alone, and two of
+  the eight clips of the reference lose their last 。.
 - Greedy decoding as the default. The beam search costs little here, 4.0 against 2.9 ms a second of audio in Q8_0 on
   Metal, and it is what the package runs unless told otherwise.
 - Taking any `beam_size`. The blank's penalty was chosen for each width, and no value is known for the others.

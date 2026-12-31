@@ -5,9 +5,9 @@ usage: uv run python convert.py <checkpoint folder> <out dir>
 Writes chibi-asr-<size>-v2-F32.gguf, named under GGUF's naming convention, in layout 1: the log-mel's window, filters
 and normalization, the encoder (its convolutions, its six Zipformer2 stacks with their downsampling weights and
 combiners, and the downsampling of its output), the joiner's projection of it, the stateless predictor and the joiner,
-the vocabulary with the tokens that write a filler and those one can follow, what the development sets chose for each
-beam, every other constant of config.json that the C++ reads, and the model's identity in the GGUF specification's
-general keys.
+the vocabulary with the tokens that write a filler and the marks after which a spelled one is left out, what the
+development sets chose for each beam, every other constant of config.json that the C++ reads, and the model's identity
+in the GGUF specification's general keys.
 
 Tensor shapes follow ggml, whose ne[0] is the last numpy axis: a linear layer's [out, in] weight and a convolution's
 kernel are written as PyTorch holds them. The joint projections of the checkpoint (an attention's query, key and
@@ -27,7 +27,6 @@ import os
 import numpy as np
 from chibi_asr_v2 import config as checkpoint
 from chibi_asr_v2.audio import mel_filters
-from chibi_asr_v2.infer import FILLER_BEFORE
 from gguf import GGUFValueType, GGUFWriter, LlamaFileType, naming_convention, size_label
 
 import pins
@@ -203,9 +202,9 @@ w.add_bool(key("decoder.write_fillers"), decoding.write_fillers)
 
 add_array("tokenizer.tokens", config.tokens, GGUFValueType.STRING)
 add_array("tokenizer.fillers", [config.tokens.index(f) for f in config.fillers], GGUFValueType.INT32)
-# The marks a filler's token can follow, besides the start of the text. The model also spells fillers in characters, and
-# there infer.py's without_fillers() drops these as well.
-add_array("tokenizer.filler_before", [config.tokens.index(c) for c in FILLER_BEFORE], GGUFValueType.INT32)
+# The marks after which infer.py's without_fillers() drops a filler spelled in characters, as it does at the start of the
+# text and after a filler's token.
+add_array("tokenizer.filler_before", [config.tokens.index(c) for c in config.filler_before], GGUFValueType.INT32)
 # speech.cpp's own segments of a recognition with times: they end after a token whose text ends in a mark that ends a
 # sentence, as those of the other Japanese models do; the package gives none.
 add_array("segment.breaks", ["。", "？", "！"], GGUFValueType.STRING)

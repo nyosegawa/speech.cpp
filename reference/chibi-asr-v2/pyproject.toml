@@ -20,4 +20,4 @@ environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'", "sys
 # The repository is private until the model's release. Where the commit is not on GitHub or the account cannot read it,
 # git takes it from a local checkout:
 #   git config --global url."file:///<checkout>".insteadOf "https://github.com/simulacra-inc/chibi-asr-v2"
-chibi-asr-v2 = { git = "https://github.com/simulacra-inc/chibi-asr-v2", rev = "2dd34326833fb04e73604c5c38d1444dc5df191c" }
+chibi-asr-v2 = { git = "https://github.com/simulacra-inc/chibi-asr-v2", rev = "77c68241f2122a02736d6928a2778581c2c62b14" }

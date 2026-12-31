@@ -56,7 +56,7 @@ wheels = [
 [[package]]
 name = "chibi-asr-v2"
 version = "0.1.0"
-source = { git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=2dd34326833fb04e73604c5c38d1444dc5df191c#2dd34326833fb04e73604c5c38d1444dc5df191c" }
+source = { git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=77c68241f2122a02736d6928a2778581c2c62b14#77c68241f2122a02736d6928a2778581c2c62b14" }
 dependencies = [
     { name = "numpy", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32')" },
     { name = "safetensors", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32')" },
@@ -411,7 +411,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "chibi-asr-v2", git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=2dd34326833fb04e73604c5c38d1444dc5df191c" },
+    { name = "chibi-asr-v2", git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=77c68241f2122a02736d6928a2778581c2c62b14" },
     { name = "gguf", specifier = "==0.19.0" },
     { name = "numpy" },
     { name = "safetensors" },

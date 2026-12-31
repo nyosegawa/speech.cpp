@@ -61,13 +61,15 @@ GREEDY_SCORE = 1.5
 # more on these clips but for those of numbers.wav with a beam of 8, 0.000009, which part over one 、.
 NEAR_TIE = 0.0005
 # Texts whose fillers are spelled in characters, but for those in brackets, which are the fillers' tokens: at the start,
-# after each mark, several in a row, begun and not finished, as a part of other words, and around a token.
+# after each mark, after a token, several in a row, begun and not finished, as a part of other words, and with a token
+# between their characters.
 SPELLED = [
     "えー、今日は、あの、晴れです。あのー、明日は？えっと、雨！えーと、たぶん、ええと、雪です。",
     "あの、あのー、えっと、えーと、ええと、えー、はい、えー、えー、そうです。",
     "えーっと、あのね、えーとですね、あのーー、ええ、えっ、えーと",
     "その本は、あの店で見たあの、棚のえー、本です。ええ、そうです。あの",
     "[えー、]あの、今日は[えー、]えー、晴れ。[あの、]えっ[えー、]と、はい、え[あの、][ええと、]ーと、いいえ、[えっと、]あ[えー、]",
+    "資料は[えー、]あのー、えっと、まだ[あの、]えっ、本当に[えー、][あの、]ええ、資料はえっと、明日[えっと、]えーと、[えー、]あの、出します。",
 ]
 
 parser = argparse.ArgumentParser()
