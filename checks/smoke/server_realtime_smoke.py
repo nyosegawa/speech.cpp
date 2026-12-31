@@ -320,9 +320,9 @@ assert ws.event()["type"] == "input_audio_buffer.cleared", "the session did not 
 piece = b"\0" * (1 << 20)
 
 
-def next_error():
-    """The next error event, past the deltas of the readings of the buffer as it grows: a model can read words into
-    silence, as reazonspeech-v2 on Vulkan read 23 MiB of zeros as ピンポン (RTX 2080, 2026-10-08)."""
+def past_deltas():
+    """The next event that is no delta of the readings of the buffer as it grows: a model can read words into silence, as
+    reazonspeech-v2 on Vulkan read 23 MiB of zeros as ピンポン (RTX 2080, 2026-10-08) and chibi-asr-v2 2 s as あっ！."""
     e = ws.event()
     while e["type"] == "conversation.item.input_audio_transcription.delta":
         e = ws.event()
@@ -335,10 +335,10 @@ def fill(limit_pieces):
     for k in range(limit_pieces):
         ws.send({"type": "input_audio_buffer.append", "event_id": f"a{k}", "audio": base64.b64encode(piece).decode()})
         ws.send({"type": "no.such.event", "event_id": f"p{k}"})
-        e = next_error()
+        e = past_deltas()
         if e["error"]["event_id"] == f"a{k}":
             assert e["error"]["param"] == "audio" and e["error"]["code"] == "input_audio_buffer_full", e
-            assert next_error()["error"]["event_id"] == f"p{k}"
+            assert past_deltas()["error"]["event_id"] == f"p{k}"
             return k
         assert e["error"]["event_id"] == f"p{k}", e
     return None
@@ -347,7 +347,7 @@ def fill(limit_pieces):
 taken = fill(512)
 assert taken, "512 MiB of audio appended without a commit were all taken"
 ws.send({"type": "input_audio_buffer.commit"})
-assert ws.event()["type"] == "input_audio_buffer.committed"
+assert past_deltas()["type"] == "input_audio_buffer.committed"
 done = ws.event()
 while not done["type"].endswith((".completed", ".failed")):
     done = ws.event()
@@ -356,7 +356,7 @@ ws.send({"type": "input_audio_buffer.clear"})
 assert ws.event()["type"] == "input_audio_buffer.cleared"
 appended(ws, piece * (taken * 3 // 5), 1 << 20)
 ws.send({"type": "input_audio_buffer.commit"})
-assert ws.event()["type"] == "input_audio_buffer.committed"
+assert past_deltas()["type"] == "input_audio_buffer.committed"
 assert fill(taken) == taken - taken * 3 // 5, "a commit that waits or runs did not count toward the bound"
 while not ws.event()["type"].endswith(".completed"):
     pass
