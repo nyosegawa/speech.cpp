@@ -1,6 +1,8 @@
 // Checks chibi-asr-v2's log-mel against each dump of reference/chibi-asr-v2/dump.py: that of a whole utterance and the
 // zeros after it, and that of a stream, whose audio is followed by the features of silence. The dumps are those of the
-// model, in <reference out dir>/<its general.name>/.
+// model, in <reference out dir>/<its general.name>/. It also checks that a file whose silence after the audio leaves the
+// encoder's convolutions no frame of the shortest audio, one sample, is refused as a file error when it is opened, since
+// ggml aborts the process on such an input.
 //
 // usage: chibi-asr-v2-frontend-check <model.gguf> <reference out dir>
 
@@ -11,10 +13,30 @@
 #include "chibi-asr-v2/frontend.h"
 #include "chibi-asr-v2/layout.h"
 #include "compare.h"
+#include "error.h"
 #include "npy.h"
 #include "reference-dumps.h"
+#include "zipformer-parts.h"
 
 using namespace chibi_asr_v2;
+
+namespace {
+
+/** Whether the model file at `path` opens where `frames` frames of silence follow the audio; a file error says it does not. */
+bool opens_with_tail(const std::string & path, uint32_t frames) {
+    // The file read as of the layout before one that is the same but for the key, which the upgrade sets.
+    const Layout changed = {layout.architecture, layout.version + 1, layout.remedy, layout.tensors,
+                            [&](ModelFile & m) { m.upgrade_u32("chibi-asr-v2.decoder.tail_frames", frames); }};
+    try {
+        const ModelFile model(path, changed);
+        return true;
+    } catch (const Error & e) {
+        if (e.fault() != Fault::File) throw;
+        return false;
+    }
+}
+
+}  // namespace
 
 int main(int argc, char ** argv) {
     const std::vector<std::string> args = utf8_args(argc, argv);
@@ -31,6 +53,12 @@ int main(int argc, char ** argv) {
             const ModelFile model(args[1], backend, layout);
             const Frontend frontend(model);
             const size_t tail = model.u32("chibi-asr-v2.decoder.tail_frames") * (size_t) frontend.hop();
+            // The fewest frames of silence that give one sample the 9 frames the convolutions make one of.
+            uint32_t fewest = 1;
+            while (zipformer::conv_frames(frontend.frames(1 + (size_t) fewest * (size_t) frontend.hop())) == 0) fewest++;
+            const bool refused = !opens_with_tail(args[1], fewest - 1) && opens_with_tail(args[1], fewest);
+            std::printf("a file with fewer than %u frames of silence after the audio: %s\n", fewest, refused ? "refused" : "FAIL: not refused");
+            ok = ok && refused;
             for (const auto & d : reference_dumps(args[2], model)) {
                 const Npy audio = read_npy((d / "audio.npy").u8string());
                 const Npy whole = read_npy((d / "features.npy").u8string()), stream = read_npy((d / "stream_features.npy").u8string());

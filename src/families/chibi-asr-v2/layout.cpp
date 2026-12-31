@@ -47,7 +47,7 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
     check_model_keys(m, "recognition", "checked");
     const std::string p = "chibi-asr-v2.";
     const int n_fft = m.size(p + "frontend.n_fft");
-    m.size(p + "frontend.hop_samples");
+    const int64_t hop = m.size(p + "frontend.hop_samples");
     m.f32(p + "frontend.log_floor");
     const int64_t window = m.width("fe.window", 0), mels = m.width("fe.mean", 0), bins = zipformer::conv_bins(mels);
     require(window <= n_fft && n_fft % 2 == 0, m, "chibi-asr-v2.frontend.n_fft is odd or shorter than fe.window");
@@ -88,7 +88,10 @@ std::vector<TensorSpec> tensors(const ModelFile & m) {
                 p + listed + " holds a token that chibi-asr-v2.tokenizer.tokens does not");
     }
     m.size(p + "decoder.frame_ms");
-    m.size(p + "decoder.tail_frames");
+    // The shortest audio is one sample, whose features are those of the silence after it.
+    const int64_t shortest = 1 + m.size(p + "decoder.tail_frames") * hop;
+    require(shortest >= window && zipformer::conv_frames((shortest - window) / hop + 1) > 0, m,
+            "chibi-asr-v2.decoder.tail_frames of silence after one sample are fewer frames than the encoder's convolutions take");
     m.size(p + "decoder.padding_frames");
     m.boolean(p + "decoder.write_fillers");
     m.str_array(p + "segment.breaks");
