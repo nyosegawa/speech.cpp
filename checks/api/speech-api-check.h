@@ -88,6 +88,13 @@ int progress_rises(const Progress * p, double last, const char * what);
 char * read_whole(const char * path, size_t * size);
 
 /**
+ * Whether `text` is `want`, the reference's text that `path` ("<name>.txt") holds, or that of "<name>_tie.txt" beside it,
+ * which a dump writes where the reference's best two texts lie so close that a device's rounding may choose either; prints
+ * a line where it is the latter.
+ */
+int is_dumped_text(const char * path, const char * text, const char * want);
+
+/**
  * The samples of a dump's audio.npy, a one-dimensional little-endian float32 array in NumPy's format 1.0, or NULL when
  * the file is not one. The caller frees them.
  */

@@ -830,7 +830,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
             return 1;
         }
         if (recognize(model, audio[d], n, rate, asked, &progress, &text, &languages, &stop) != SPEECH_OK) return fail("speech_transcribe");
-        const int equal = !strcmp(text, texts[d]) && stop == want_stop, same_languages = !strcmp(languages, want_languages);
+        const int equal = is_dumped_text(path, text, texts[d]) && stop == want_stop, same_languages = !strcmp(languages, want_languages);
         printf("%s%s%s: %.2f s of audio in %.3f s, text %s, stop %s, languages %s (%s)\n", dumps[d], speaker ? " with the voice " : "",
                speaker ? speaker : "", (double) n / rate, now_seconds() - start,
                equal ? "equal to the dump's" : "DIFFERS", speech_stop_name(stop), same_languages ? "the dump's" : "DIFFER",
@@ -911,7 +911,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
                 fprintf(stderr, "FAIL: %s: no text.txt, or the audio cannot be recognized with the decoding %s\n", dumps[d], decoding);
                 return 1;
             }
-            const int same = !strcmp(text, want), same_languages = !strcmp(languages, want_languages);
+            const int same = is_dumped_text(file, text, want), same_languages = !strcmp(languages, want_languages);
             printf("  decoding %s: text %s, languages %s (%s)\n", decoding, same ? "equal to the dump's" : "DIFFERS",
                    same_languages ? "the dump's" : "DIFFER", languages[0] ? languages : "none");
             if (!same) printf("    got  %s\n    want %s\n", text, want);
@@ -939,7 +939,7 @@ static int check_loaded(speech_model * model, const char * model_path, const cha
                         decode_on_cpu ? "false" : "true");
                 return 1;
             }
-            const int same = !strcmp(text, want);
+            const int same = is_dumped_text(file, text, want);
             printf("  decoding %s with decode_on_cpu %s: text %s\n", decoding ? decoding : "(the model's)", decode_on_cpu ? "false" : "true",
                    same ? "equal to the dump's" : "DIFFERS");
             if (!same) printf("    got  %s\n    want %s\n", text, want);

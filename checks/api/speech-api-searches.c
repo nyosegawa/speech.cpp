@@ -35,12 +35,13 @@ int check_searches(speech_model * model, const float * samples, size_t n, int ra
         snprintf(path, sizeof path, "%s/%s.txt", folder, clean ? "clean" : "text");
         char * want = read_whole(path, &size), * keywords = NULL;
         if (words) {
-            snprintf(path, sizeof path, "%s/words.txt", folder);
-            keywords = read_whole(path, &size);
+            char list[4096 + 16];
+            snprintf(list, sizeof list, "%s/words.txt", folder);
+            keywords = read_whole(list, &size);
         }
         speech_request * r = NULL;
         if (!want || (words && !keywords)) {
-            fprintf(stderr, "FAIL: %s has no %s\n", folder, want ? "words.txt" : path);
+            fprintf(stderr, "FAIL: there is no %s, or no words.txt beside it\n", path);
             return 1;
         }
         if (speech_request_new(model, &r) != SPEECH_OK || speech_request_set_audio(r, samples, n, rate) != SPEECH_OK ||
@@ -48,7 +49,7 @@ int check_searches(speech_model * model, const float * samples, size_t n, int ra
             return fail(folder);
         }
         const char * text = speech_result_text(speech_request_result(r));
-        const int equal = !strcmp(text, want);
+        const int equal = is_dumped_text(path, text, want);
         if (!equal) printf("  %s, %s: the text DIFFERS\n    got  %s\n    want %s\n", folder, clean ? "clean" : "verbatim", text, want);
         asked++;
         same += equal;

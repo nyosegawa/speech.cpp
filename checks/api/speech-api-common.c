@@ -442,6 +442,18 @@ int check_option_refusals(speech_model * model) {
     return ok ? 0 : 1;
 }
 
+int is_dumped_text(const char * path, const char * text, const char * want) {
+    if (!strcmp(text, want)) return 1;
+    char file[4096 + 32];
+    size_t size = 0;
+    snprintf(file, sizeof file, "%.*s_tie.txt", (int) (strlen(path) - strlen(".txt")), path);
+    char * tie = read_whole(file, &size);
+    const int same = tie && !strcmp(text, tie);
+    if (same) printf("  the text of %s, which the reference scores nearly as high as its own\n", file);
+    free(tie);
+    return same;
+}
+
 char * read_whole(const char * path, size_t * size) {
     FILE * f = open_utf8(path, "rb");
     if (!f) return NULL;
