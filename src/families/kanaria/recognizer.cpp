@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <optional>
 
-#include "backend.h"
 #include "error.h"
 #include "layout.h"
 #include "sentence-segments.h"
@@ -28,23 +27,13 @@ bool whitespace(uint32_t c) {
 
 }  // namespace
 
-Recognizer::OnCpu::OnCpu(const ModelFile & device, int threads)
-    : backend(start_device(find_device("cpu"), threads), ggml_backend_free),
-      model(device, backend.get(), [](const std::string & name) { return name.rfind("dec.", 0) == 0 || name.rfind("joint.", 0) == 0; }),
-      transducer(model),
-      decoder(transducer, backend.get()) {
-    pool = CpuThreadpool(backend.get(), threads, "the decoding");
-}
-
 Recognizer::Recognizer(const std::string & path, ggml_backend_t backend, int threads, std::optional<Attention> attention)
     : backend_(backend),
-      on_cpu_(ggml_backend_dev_type(ggml_backend_get_device(backend)) == GGML_BACKEND_DEVICE_TYPE_CPU),
-      threads_(threads),
       model_(path, backend, layout),
       frontend_(model_),
       encoder_(model_, backend, attention),
-      transducer_(model_),
-      decoder_(std::make_unique<Decoder>(transducer_, backend)),
+      places_(model_, "kanaria.", backend, threads),
+      beam_size_((int) model_.u32("kanaria.decoder.beam_size")),
       splitter_(model_, "kanaria."),
       pieces_(model_.str_array("kanaria.tokenizer.tokens")),
       frame_ms_((int) model_.u32("kanaria.decoder.frame_ms")),
@@ -68,12 +57,8 @@ std::vector<float> Recognizer::encode(const std::vector<float> & samples) {
 }
 
 Decoding Recognizer::decode(const std::vector<float> & encoded, DecodingKind kind, DecodeOn on, const DecodingProgress & progress) {
-    Decoder * d = decoder_.get();
-    if (on == DecodeOn::Cpu && !on_cpu_) {
-        if (!cpu_) cpu_ = std::make_unique<OnCpu>(model_, threads_);
-        d = &cpu_->decoder;
-    }
-    return kind == DecodingKind::Beam ? d->beam(encoded, progress) : d->greedy(encoded, progress);
+    Decoder decoder(places_.on(on), beam_size_);
+    return kind == DecodingKind::Beam ? decoder.beam(encoded, progress) : decoder.greedy(encoded, progress);
 }
 
 Transcript Recognizer::recognize(const std::vector<float> & samples, DecodingKind kind) {

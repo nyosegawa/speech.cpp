@@ -1,25 +1,21 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "backend.h"
 #include "encoder.h"
 #include "energy-split.h"
 #include "frontend.h"
 #include "model-file.h"
+#include "stateless-transducer.h"
 #include "transducer.h"
 
 namespace kanaria {
 
 /** The decodings a request chooses from by the option decoding, the model card's first. */
 enum class DecodingKind { Greedy, Beam };
-
-/** Where a decoding computes: on the CPU, from a copy of the tensors it reads there, or on the model's device. */
-enum class DecodeOn { Cpu, Device };
 
 /** What recognize() found: the decoding's tokens and their text. */
 struct Transcript {
@@ -94,33 +90,18 @@ public:
     const ModelFile & model() const { return model_; }
     const Frontend & frontend() const { return frontend_; }
     const Encoder & encoder() const { return encoder_; }
-    const Transducer & transducer() const { return transducer_; }
+    const StatelessTransducer & transducer() const { return places_.transducer(); }
     ggml_backend_t backend() const { return backend_; }
     /** Whether the model is on the CPU, where DecodeOn::Device decodes too. */
-    bool on_cpu() const { return on_cpu_; }
+    bool on_cpu() const { return places_.on_cpu(); }
 
 private:
-    /** The CPU's backend, with threads that wait between graphs, its copy of the decoding's tensors and its decoder. */
-    struct OnCpu {
-        OnCpu(const ModelFile & device, int threads);
-
-        CpuThreadpool pool;
-        std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend;
-        ModelFile model;
-        Transducer transducer;
-        Decoder decoder;
-    };
-
     ggml_backend_t backend_;
-    bool on_cpu_;
-    int threads_;
     ModelFile model_;
     Frontend frontend_;
     Encoder encoder_;
-    Transducer transducer_;
-    std::unique_ptr<Decoder> decoder_;
-    /** The copy on the CPU, made when a decoding first computes there on a model on another device. */
-    std::unique_ptr<OnCpu> cpu_;
+    StatelessPlaces places_;
+    int beam_size_;
     EnergySplitter splitter_;
     std::vector<std::string> pieces_;
     int frame_ms_;

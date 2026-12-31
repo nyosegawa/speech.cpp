@@ -110,7 +110,7 @@ int main(int argc, char ** argv) {
         {
             Recognizer recognizer(args[1], backend, default_threads(), forced_attention(args));
             std::printf("encoder: %s\n", attention_name(recognizer.encoder().attention()));
-            const Transducer & t = recognizer.transducer();
+            const StatelessTransducer & t = recognizer.transducer();
             const int width = t.width(), vocab = t.vocab();
             ggml_gallocr_t allocr = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
             for (const auto & d : reference_dumps(args[2], recognizer.model())) {

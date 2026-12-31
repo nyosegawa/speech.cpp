@@ -4,20 +4,9 @@
 #include <cmath>
 #include <complex>
 
-#include "error.h"
+#include "graph.h"
 
 namespace kanaria {
-
-namespace {
-
-std::vector<float> read_tensor(const ModelFile & m, const std::string & name) {
-    ggml_tensor * t = m.tensor(name);
-    std::vector<float> f(ggml_nelements(t));
-    ggml_backend_tensor_get(t, f.data(), 0, ggml_nbytes(t));
-    return f;
-}
-
-}  // namespace
 
 Frontend::Frontend(const ModelFile & m)
     : sample_rate_((int) m.u32("speech.sample_rate")),
@@ -29,8 +18,8 @@ Frontend::Frontend(const ModelFile & m)
       fade_(m.u32("kanaria.frontend.edge_fade_samples")),
       preemphasis_(m.f32("kanaria.frontend.preemphasis")),
       floor_(m.f32("kanaria.frontend.energy_floor")),
-      window_(read_tensor(m, "fe.window")),
-      filterbank_(read_tensor(m, "fe.filterbank")),
+      window_(Graph::read(m.tensor("fe.window"))),
+      filterbank_(Graph::read(m.tensor("fe.filterbank"))),
       fft_(n_fft_) {
     const int64_t bins = n_fft_ / 2 + 1;
     for (int b = 0; b < mels_; b++) {

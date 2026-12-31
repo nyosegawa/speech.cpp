@@ -15,7 +15,7 @@ public:
     Recognized transcribe(const std::vector<float> & samples, const RequestValues & values, Run & run) override {
         if (samples.empty()) throw Error(Fault::OutOfRange, "the audio has no samples; the model needs at least one", "audio");
         const kanaria::DecodingKind kind = values.string(SPEECH_OPT_DECODING) == "beam" ? kanaria::DecodingKind::Beam : kanaria::DecodingKind::Greedy;
-        const kanaria::DecodeOn on = values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? kanaria::DecodeOn::Cpu : kanaria::DecodeOn::Device;
+        const DecodeOn on = values.boolean(SPEECH_OPT_DECODE_ON_CPU) ? DecodeOn::Cpu : DecodeOn::Device;
         const kanaria::Recognition found = recognizer_.transcribe(samples, kind, on, [&](double done) { return run.progress(done); });
         if (run.stopped()) return {};
         Recognized out;
@@ -43,8 +43,8 @@ public:
         // encoder and for a decoding on the device, which a request can ask for. Where requests decode on the CPU by
         // default, a decoding there makes the CPU's copy of the decoding's tensors.
         const std::vector<float> encoded = recognizer_.encode(std::vector<float>((size_t) recognizer_.sample_rate(), 0.0f));
-        recognizer_.decode(encoded, kanaria::DecodingKind::Greedy, kanaria::DecodeOn::Device);
-        if (kanaria::quantized_decoding(recognizer_.model())) recognizer_.decode(encoded, kanaria::DecodingKind::Greedy, kanaria::DecodeOn::Cpu);
+        recognizer_.decode(encoded, kanaria::DecodingKind::Greedy, DecodeOn::Device);
+        if (StatelessTransducer::quantized(recognizer_.model())) recognizer_.decode(encoded, kanaria::DecodingKind::Greedy, DecodeOn::Cpu);
     }
 
     bool computes_on_cpu() const override { return true; }
@@ -73,7 +73,7 @@ FamilyInfo describe_kanaria(const std::shared_ptr<const ModelFile> & file) {
         {SPEECH_OPT_LANGUAGE, false, false, std::string("auto")},
         {SPEECH_OPT_TIMESTAMPS, false, true, false},
         decoding,
-        {SPEECH_OPT_DECODE_ON_CPU, false, true, kanaria::quantized_decoding(*file)},
+        {SPEECH_OPT_DECODE_ON_CPU, false, true, StatelessTransducer::quantized(*file)},
     };
     return info;
 }

@@ -83,6 +83,8 @@ add_library(speechcommon STATIC
     src/common/log.cpp
     src/common/modernbert.cpp
     src/common/energy-split.cpp
+    src/common/stateless-transducer.cpp
+    src/common/zipformer-parts.cpp
     src/common/qwen3-decoder.cpp
     src/common/delta-net.cpp
     src/common/qwen35-decoder.cpp

@@ -84,10 +84,6 @@ private:
     /** One layer of stack `s` on `x` [width, t], with the positions `pos` of its rotary embeddings. */
     ggml_tensor * layer(ggml_context * ctx, ggml_tensor * x, ggml_tensor * pos, int s, const std::string & name) const;
     ggml_tensor * feed_forward(ggml_context * ctx, ggml_tensor * x, const std::string & name) const;
-    /** The weighted sum of each run of weights.size() frames of `x` [width, t], the last frame repeated to fill the last. */
-    ggml_tensor * downsample(ggml_context * ctx, ggml_tensor * x, const std::vector<float> & weights) const;
-    /** Each frame of `x` repeated `factor` times, the first `t` of them. */
-    ggml_tensor * upsample(ggml_context * ctx, ggml_tensor * x, int factor, int64_t t) const;
 
     const ModelFile & m_;
     std::vector<int32_t> layers_, heads_, kernels_, factors_;
